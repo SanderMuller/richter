@@ -112,14 +112,20 @@ final class TestSupportUsers
         return in_array($file, $this->declaredIn, strict: true);
     }
 
-    /** Whether a file is a test, or declares a class, a trait or a function whose users can be followed. */
+    private function declaresClassOrFunction(string $file): bool
+    {
+        return isset($this->functionsIn[$file]) || $this->declaresClass($file);
+    }
+
+    /**
+     * Whether a file is a test, or declares a class, a trait or a function whose users can be
+     * followed. Code the file runs on load, itself or through an include, reaches tests that never
+     * use what it declares.
+     */
     private function followable(string $file): bool
     {
-        if (isset($this->classless[$file])) {
-            return false;
-        }
-
-        return TestReferenceIndex::runnableOnly([$file]) !== [] || $this->declaresClass($file) || (isset($this->functionsIn[$file]) && $this->blockingInclude($file) === null);
+        return TestReferenceIndex::runnableOnly([$file]) !== []
+            || (! isset($this->codeOnLoad[$file]) && $this->declaresClassOrFunction($file) && $this->blockingInclude($file) === null);
     }
 
     /**
@@ -259,7 +265,8 @@ final class TestSupportUsers
         return match (true) {
             isset($this->classless[$file]) => "{$file} applies a support class to a directory through a Pest call",
             isset($this->topLevelCode[$file]) => "{$file} runs top-level code, so the tests it reaches are not known",
-            isset($this->functionsIn[$file]) => "{$file} includes " . $this->blockingInclude($file) . ', which runs top-level code, declares an enum or interface, or is not in the test suite',
+            isset($this->codeOnLoad[$file]) => "{$file} does not parse",
+            $this->blockingInclude($file) !== null => "{$file} includes " . $this->blockingInclude($file) . ', which runs top-level code, declares an enum or interface, or is not in the test suite',
             default => "{$file} is no test and declares no class or function",
         };
     }

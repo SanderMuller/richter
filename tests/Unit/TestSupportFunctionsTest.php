@@ -411,6 +411,51 @@ final class TestSupportFunctionsTest extends TestCase
         $this->assertFalse($selection['determinable']);
     }
 
+    /** @return Iterator<string, array{string, array<string, string>, non-empty-string}> */
+    public static function classFilesThatRunCode(): Iterator
+    {
+        yield 'top-level code' => ["<?php\nnamespace Tests\\Support;\nclass Boot {}\nrunMaintenance();\n", [], 'tests/Support/Boot.php runs top-level code, so the tests it reaches are not known'];
+        yield 'an include of a file with top-level code' => [
+            "<?php\nnamespace Tests\\Support;\nrequire_once __DIR__ . '/boot.php';\nclass Boot {}\n",
+            ['tests/Support/boot.php' => "<?php\nrunMaintenance();\n"],
+            'tests/Support/Boot.php includes tests/Support/boot.php, which runs top-level code, declares an enum or interface, or is not in the test suite',
+        ];
+        yield 'a file that does not parse' => ["<?php\nnamespace Tests\\Support;\nclass Boot {\nrunMaintenance();\n", [], 'tests/Support/Boot.php does not parse'];
+    }
+
+    /**
+     * A test that loads the class file runs its code without using the class, so the users of the
+     * class are not all the tests the code reaches.
+     *
+     * @param  array<string, string>  $siblings
+     * @param  non-empty-string  $why
+     */
+    #[Test]
+    #[DataProvider('classFilesThatRunCode')]
+    public function a_class_file_that_runs_code_keeps_the_veto(string $classFile, array $siblings, string $why): void
+    {
+        $index = new TestReferenceIndex();
+        $index->addSource($classFile, 'tests/Support/Boot.php');
+
+        foreach ([...$siblings, 'tests/Feature/LoadsTest.php' => "<?php\nrequire_once __DIR__ . '/../Support/Boot.php';\nit('loads', fn () => true);\n"] as $file => $source) {
+            $index->addSource($source, $file);
+        }
+
+        $this->assertNull($index->runnableUsersOf(['tests/Support/Boot.php']));
+        $this->assertStringStartsWith($why, $index->whySupportUnmapped(['tests/Support/Boot.php']));
+    }
+
+    #[Test]
+    public function a_class_file_that_only_declares_is_followed(): void
+    {
+        $index = new TestReferenceIndex();
+        $index->addSource("<?php\nnamespace Tests\\Support;\nrequire_once __DIR__ . '/Shared.php';\nclass Boot {}\n", 'tests/Support/Boot.php');
+        $index->addSource("<?php\nfunction shared(): int { return 1; }\n", 'tests/Support/Shared.php');
+        $index->addSource("<?php\nuse Tests\\Support\\Boot;\nit('boots', fn () => new Boot());\n", 'tests/Feature/BootTest.php');
+
+        $this->assertSame(['tests/Feature/BootTest.php'], $index->runnableUsersOf(['tests/Support/Boot.php']));
+    }
+
     #[Test]
     public function a_function_wrapped_in_a_function_exists_guard_is_followed(): void
     {

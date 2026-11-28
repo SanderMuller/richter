@@ -250,7 +250,7 @@ A config file is reached through its key. `config/plans.php` is read by `config(
 
 A mapping holds only when richter can list everything it covers. These make the selection not determinable:
 
-- a support file under `tests/` with top-level code, a file of helper functions that includes such a file, `tests/Pest.php`, a support class no test is seen to use, and one that a Pest directory call binds (`pest()->extend(TestCase::class)->in('Feature')`);
+- a support file under `tests/` with top-level code, or a class or helper file that includes such a file, `tests/Pest.php`, a support class no test is seen to use, and one that a Pest directory call binds (`pest()->extend(TestCase::class)->in('Feature')`);
 - a factory richter cannot tie to a model, and one that application code builds models through;
 - a config key that nothing names, one named by a file richter cannot analyse, such as another config file or a provider's bootstrap, and a config file a package provider merges or publishes;
 - a fixture under `tests/` that no test names;
