@@ -2,7 +2,11 @@
 
 namespace SanderMuller\Richter\Analysis;
 
+use FilesystemIterator;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
 use SanderMuller\Richter\Support\ComposerAutoloadPaths;
+use SplFileInfo;
 
 /**
  * What a changed file means for a test selection, for the files that are reached by NAME: a config
@@ -44,6 +48,9 @@ final class NamedFileImpact
     /** The most files of a fixture directory one pattern lists; see {@see notAnotherFileOf()}. */
     private const int MAX_LISTED_FILES = 200;
 
+    /** The most bytes {@see notReferringTo()} reads before it keeps every file of the directory. */
+    private const int MAX_READ_BYTES = 32_000_000;
+
     /**
      * Code that runs the default seeder: the test property, the bare call, or the artisan forms.
      * Read in `tests/`, `app/` and `routes/` only: a migration or another seeder that holds one of
@@ -64,6 +71,9 @@ final class NamedFileImpact
 
     /** @var list<string>|null the paths Composer loads PHP from, read once */
     private ?array $autoloaded = null;
+
+    /** @var array<string, string>|false|null false when they are too large to read */
+    private array|false|null $dataFiles = null;
 
     public function __construct(private readonly string $projectRoot) {}
 
@@ -329,19 +339,24 @@ final class NamedFileImpact
     }
 
     /**
-     * The files that do not name the changed one, directly or through another file of the
-     * directory: a schema with `{"$ref": "address.json"}` loads `address.json`, and only PHP files
-     * are scanned for mentions.
+     * The files of the directory that do not name the changed one, directly or through another
+     * file: a schema with `{"$ref": "address.json"}` loads `address.json`, and only PHP files are
+     * scanned for mentions. The files read are the directory's and every other file under `tests/`
+     * that is no PHP file, matched by file name. None is left out when they are too large to read.
      *
      * @param  list<string>  $others
      * @return list<string>
      */
     private function notReferringTo(string $name, array $others, string $directory): array
     {
-        $sources = [];
+        $sources = $this->dataFilesUnderTests();
+
+        if ($sources === false) {
+            return [];
+        }
 
         foreach ($others as $other) {
-            $sources[$other] = (string) file_get_contents("{$directory}/{$other}");
+            $sources["{$directory}/{$other}"] ??= (string) file_get_contents("{$directory}/{$other}");
         }
 
         $referring = [$name];
@@ -351,11 +366,44 @@ final class NamedFileImpact
                 $referring,
                 static fn (string $referred): bool => str_contains($source, $referred),
             )));
-            $referring = [...$referring, ...$found];
+            $referring = [...$referring, ...array_map(basename(...), $found)];
             $sources = array_diff_key($sources, array_flip($found));
         } while ($found !== []);
 
-        return array_keys($sources);
+        return array_values(array_filter($others, static fn (string $other): bool => isset($sources["{$directory}/{$other}"])));
+    }
+
+    /**
+     * Every file under `tests/` that is no PHP file, by its path, read once. False when they are
+     * too large to read.
+     *
+     * @return array<string, string>|false
+     */
+    private function dataFilesUnderTests(): array|false
+    {
+        if ($this->dataFiles !== null) {
+            return $this->dataFiles;
+        }
+
+        $files = [];
+        $bytes = 0;
+        $root = "{$this->projectRoot}/tests";
+
+        foreach (is_dir($root) ? new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS)) : [] as $file) {
+            if (! $file instanceof SplFileInfo || ! $file->isFile() || $file->getExtension() === 'php') {
+                continue;
+            }
+
+            $bytes += $file->getSize();
+
+            if ($bytes > self::MAX_READ_BYTES) {
+                return $this->dataFiles = false;
+            }
+
+            $files[$file->getPathname()] = (string) file_get_contents($file->getPathname());
+        }
+
+        return $this->dataFiles = $files;
     }
 
     /** Whether Composer loads the file: it is one of its paths, or sits under one. */

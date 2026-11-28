@@ -2,9 +2,15 @@
 
 namespace SanderMuller\Richter\Analysis;
 
+use Closure;
+use PhpParser\Node\Expr\Include_;
+use PhpParser\NodeFinder;
+use PhpParser\PrettyPrinter\Standard;
+use SanderMuller\Richter\Support\AppFiles;
+
 /**
- * Which files an include reaches, and which changed files changed an include line. An include can
- * make another file's functions available to code that never loads that file itself.
+ * Which files an include reaches, and which changed files changed an include. An include can make
+ * another file's functions available to code that never loads that file itself.
  *
  * @internal
  */
@@ -14,39 +20,66 @@ final class IncludedFiles
     public const string KEYWORD = '/\b(?:include|require)(?:_once)?\b/i';
 
     /**
-     * A line that can be part of an include: the keyword, or a PHP file name in quotes, which is
-     * the line a multi-line `require_once` changes when only its path changes.
-     */
-    private const string LINE = '/\b(?:include|require)(?:_once)?\b|\.php[\'"]/i';
-
-    /**
-     * The changed files whose diff adds or removes a line that can be part of an include.
+     * The changed PHP files under `tests/` whose includes differ between the base and the head
+     * revision, and those of them that lost an include. What a lost include loaded is in the base
+     * revision only, so a test that used it is not found from the file as it is now. A revision
+     * that does not parse counts as a lost include.
      *
-     * @param  array<string, array{added: list<array{line: int, text: string}>, removed: list<array{line: int, text: string}>, ...}>  $hunks  file => its hunk
-     * @return list<string>
+     * @param  array<string, string>  $files  file => its path in the base revision
+     * @param  Closure(string): ?string  $baseSource  null when the file is new
+     * @param  Closure(string): ?string  $headSource  null when the file is gone
+     * @return array{changed: list<string>, removed: list<string>}
      */
-    public static function withChangedIncludes(array $hunks): array
+    public static function changesIn(array $files, Closure $baseSource, Closure $headSource): array
     {
-        return array_keys(array_filter(
-            $hunks,
-            static fn (array $hunk): bool => preg_grep(self::LINE, array_column([...$hunk['added'], ...$hunk['removed']], 'text')) !== [],
-        ));
+        $changed = [];
+        $removed = [];
+
+        foreach ($files as $file => $basePath) {
+            if (! str_starts_with($file, 'tests/') || ! str_ends_with($file, '.php')) {
+                continue;
+            }
+
+            $base = self::includesOf($baseSource($basePath));
+            $head = self::includesOf($headSource($file));
+
+            if ($base === $head) {
+                continue;
+            }
+
+            $changed[] = $file;
+
+            if ($base === null || $head === null || array_diff($base, $head) !== [] || count($base) > count($head)) {
+                $removed[] = $file;
+            }
+        }
+
+        return ['changed' => $changed, 'removed' => $removed];
     }
 
     /**
-     * The changed files whose diff removes a line that can be part of an include. What the removed
-     * include loaded is in the base revision only, and a test that used it is not found from the
-     * file as it is now.
+     * Every include expression of a source as printed code, sorted. An empty list for a missing
+     * file, null for one that does not parse.
      *
-     * @param  array<string, array{removed: list<array{line: int, text: string}>, ...}>  $hunks  file => its hunk
-     * @return list<string>
+     * @return list<string>|null
      */
-    public static function withRemovedIncludes(array $hunks): array
+    private static function includesOf(?string $source): ?array
     {
-        return array_keys(array_filter(
-            $hunks,
-            static fn (array $hunk): bool => preg_grep(self::LINE, array_column($hunk['removed'], 'text')) !== [],
-        ));
+        if ($source === null) {
+            return [];
+        }
+
+        $statements = AppFiles::parse($source);
+
+        if ($statements === null) {
+            return null;
+        }
+
+        $printer = new Standard();
+        $includes = array_map($printer->prettyPrintExpr(...), new NodeFinder()->findInstanceOf($statements, Include_::class));
+        sort($includes);
+
+        return $includes;
     }
 
     /**

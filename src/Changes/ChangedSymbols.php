@@ -96,8 +96,8 @@ final class ChangedSymbols
 
         $changed = [];
         $outOfScope = [];
-        // The hunks of the files no lane reads, for the include lines they change.
-        $outOfScopeHunks = [];
+        // The files no lane reads => their base path, for the includes they change.
+        $outOfScopeBasePaths = [];
 
         // One checker shared across every classified file: its instance cache bounds the model
         // scan to once per invocation, while a fresh run always rebuilds the set — a relation
@@ -165,7 +165,7 @@ final class ChangedSymbols
             // reporting it would make the note noisiest on exactly the churn the user silenced.
             if (! $frontendChanges->isDeliberatelyIgnored($file)) {
                 $outOfScope[] = $file;
-                $outOfScopeHunks[$file] = $hunk;
+                $outOfScopeBasePaths[$file] = $hunk['oldPath'];
             }
         }
 
@@ -189,7 +189,13 @@ final class ChangedSymbols
             static fn (string $file): ?string => self::headSource($head, $file, $prefix),
         ));
 
-        return ['changed' => $changed, 'outOfScope' => $outOfScope, 'includeChanged' => IncludedFiles::withChangedIncludes($outOfScopeHunks), 'includeRemoved' => IncludedFiles::withRemovedIncludes($outOfScopeHunks)];
+        $includes = IncludedFiles::changesIn(
+            $outOfScopeBasePaths,
+            static fn (string $file): ?string => self::baseSource($mergeBase, $file, $prefix),
+            static fn (string $file): ?string => self::headSource($head, $file, $prefix),
+        );
+
+        return ['changed' => $changed, 'outOfScope' => $outOfScope, 'includeChanged' => $includes['changed'], 'includeRemoved' => $includes['removed']];
     }
 
     /**

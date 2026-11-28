@@ -313,7 +313,7 @@ final class TestReferenceIndex
      * helper functions under `tests/` that a reference was found in. Null when a user cannot be mapped ({@see TestSupportUsers}).
      *
      * @param  list<string>  $files
-     * @param  bool  $includesChanged  whether the files' include lines changed, so the callers of
+     * @param  bool  $includesChanged  whether the files' includes changed, so the callers of
      *   what they include are reached too
      * @return list<string>|null
      */

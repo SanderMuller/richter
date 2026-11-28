@@ -1133,18 +1133,25 @@ final class ChangedSymbolsTest extends TestCase
     }
 
     #[Test]
-    public function a_changed_file_whose_include_lines_changed_is_reported(): void
+    public function a_changed_file_whose_includes_changed_is_reported(): void
     {
-        $diff = "diff --git a/tests/Feature/AddsTest.php b/tests/Feature/AddsTest.php\n--- a/tests/Feature/AddsTest.php\n+++ b/tests/Feature/AddsTest.php\n@@ -0,0 +1,1 @@\n+require_once __DIR__ . '/../Support/Helpers.php';\n"
-            . "diff --git a/tests/Feature/DropsTest.php b/tests/Feature/DropsTest.php\n--- a/tests/Feature/DropsTest.php\n+++ b/tests/Feature/DropsTest.php\n@@ -1,1 +0,0 @@\n-include __DIR__ . '/boot.php';\n"
-            . "diff --git a/tests/Feature/PathTest.php b/tests/Feature/PathTest.php\n--- a/tests/Feature/PathTest.php\n+++ b/tests/Feature/PathTest.php\n@@ -3,1 +3,1 @@\n-    __DIR__ . '/../Support/Old.php'\n+    __DIR__ . '/../Support/New.php'\n"
-            . $this->addedLineDiff('tests/Feature/BodyTest.php');
+        $test = "<?php\nit('runs', fn () => expect(\$path)->toBe('app/User.php'));\n";
+        $sources = [
+            // base => head
+            'tests/Feature/AddsTest.php' => [$test, "<?php\nrequire_once __DIR__ . '/../Support/Helpers.php';\n" . substr($test, 6)],
+            'tests/Feature/DropsTest.php' => ["<?php\ninclude __DIR__ . '/boot.php';\n" . substr($test, 6), $test],
+            'tests/Feature/PathTest.php' => ["<?php\nrequire_once\n    __DIR__ . '/../Support/Helpers.php';\n", "<?php\nrequire_once\n    dirname(__DIR__) . '/Support/Helpers.php';\n"],
+            'tests/Feature/BodyTest.php' => ["<?php\nrequire_once __DIR__ . '/boot.php';\n" . substr($test, 6), "<?php\nrequire_once __DIR__ . '/boot.php';\nit('runs', fn () => true);\n"],
+            'tests/Feature/AssertTest.php' => [$test, str_replace('User.php', 'Post.php', $test)],
+        ];
+        $fakes = ['*merge-base*' => Process::result("abc123\n"), '*diff*' => Process::result(implode('', array_map($this->addedLineDiff(...), array_keys($sources))))];
 
-        $this->fakeGit([
-            '*merge-base*' => Process::result("abc123\n"),
-            '*diff*' => Process::result($diff),
-            '*show*' => Process::result(''),
-        ]);
+        foreach ($sources as $file => [$base, $head]) {
+            $fakes["*show*abc123:{$file}*"] = Process::result($base);
+            $fakes["*show*head-ref:{$file}*"] = Process::result($head);
+        }
+
+        $this->fakeGit($fakes);
 
         $resolved = ChangedSymbols::resolveWithScope('base-ref', 'head-ref');
 

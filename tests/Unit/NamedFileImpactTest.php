@@ -278,8 +278,8 @@ final class NamedFileImpactTest extends TestCase
     {
         $impact = $this->assess(['tests/Schemas/address.json'], [
             'tests/Schemas/address.json' => '{}',
-            'tests/Schemas/point.json' => '{"$ref": "address.json"}',
-            'tests/Schemas/order.json' => '{"$ref": "point.json"}',
+            'tests/Schemas/shared/point.json' => '{"$ref": "../address.json"}',
+            'tests/Schemas/order.json' => '{"$ref": "shared/point.json"}',
             'tests/Schemas/item.json' => '{}',
             'tests/Feature/AddressTest.php' => "<?php\n\$schema = base_path('tests/Schemas/address.json');\n",
             'tests/Feature/OrderTest.php' => "<?php\n\$schema = base_path('tests/Schemas/order.json');\n",
@@ -288,6 +288,19 @@ final class NamedFileImpactTest extends TestCase
 
         $this->assertSame([], $impact['vetoed']);
         $this->assertEqualsCanonicalizing(['tests/Feature/AddressTest.php', 'tests/Feature/OrderTest.php'], $impact['selected']);
+    }
+
+    #[Test]
+    public function every_path_into_the_directory_names_the_changed_file_when_the_data_files_are_too_large_to_read(): void
+    {
+        $impact = $this->assess(['tests/Fixtures/prices/basic.json'], [
+            'tests/Fixtures/prices/basic.json' => '{}',
+            'tests/Fixtures/prices/premium.json' => '{}',
+            'tests/Fixtures/media/video.bin' => str_repeat('0', 32_000_001),
+            'tests/Feature/PremiumTest.php' => "<?php\n\$json = file_get_contents(base_path('tests/Fixtures/prices/premium.json'));\n",
+        ]);
+
+        $this->assertSame(['tests/Feature/PremiumTest.php'], $impact['selected']);
     }
 
     #[Test]

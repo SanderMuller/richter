@@ -58,7 +58,7 @@ Only conventionally-named `*Test.php` files are selected; helpers and fixtures u
 
 A file of helper functions selects each test that calls one of its functions, directly or through another helper or support class. The helper can also hold imports, upper-case constants and a `require_once __DIR__ . '/Other.php'` of a sibling that only declares functions, classes and constants. A test that reads one of the helper's constants counts as a user.
 
-When the helper's include lines change, a test that reads a constant or calls a function of the sibling counts too. When a Pest `uses()->in()` call applies it to a directory, or a file that is no test and declares nothing, such as a Pest dataset, calls the helper, the selection is not determinable.
+When the helper's includes change, a test that reads a constant or calls a function of the sibling counts too. When a Pest `uses()->in()` call applies it to a directory, or a file that is no test and declares nothing, such as a Pest dataset, calls the helper, the selection is not determinable.
 
 The reason names the file that stopped the mapping. A file with top-level code, such as a script a test starts in a child process, a data file or a Pest dataset, always stops it. The file can run in the test process, in a child process, through a directory loader or for every test, and a scan of `tests/` cannot list all of those.
 
@@ -258,7 +258,7 @@ A mapping holds only when richter can list everything it covers. These make the 
 - a support file under `tests/` with top-level code, or a class or helper file that includes such a file, `tests/Pest.php`, a support class no test is seen to use, and one that a Pest directory call binds (`pest()->extend(TestCase::class)->in('Feature')`);
 - a factory richter cannot tie to a model, and one that application code builds models through;
 - a config key that nothing names, one named by a file richter cannot analyse, such as another config file or a provider's bootstrap, and a config file a package provider merges or publishes;
-- a changed file under `tests/` whose diff removes an include, and one whose include lines changed while it includes a file by a path that is not a literal;
+- a changed file under `tests/` that drops or rewrites an include, and one that adds an include while it includes a file by a path that is not a literal;
 - a fixture under `tests/` that no test names;
 - a base test case that seeds by default.
 

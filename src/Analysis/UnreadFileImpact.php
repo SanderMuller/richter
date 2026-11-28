@@ -97,7 +97,7 @@ final class UnreadFileImpact
      * @param  Closure(string): ?string  $sourceOf  a file's source on disk, or null when it is gone
      * @param  string  $projectRoot  where {@see NamedFileImpact} reads who names a file
      * @param  list<string>  $changedTests  the runnable tests the diff changed, which other tests may extend
-     * @param  list<string>  $includeChanged  the changed files whose diff adds or removes an include
+     * @param  list<string>  $includeChanged  the changed files whose includes changed
      * @param  list<string>  $includeRemoved  the changed files whose diff removes an include: their
      *   users are not known
      * @return UnreadImpact

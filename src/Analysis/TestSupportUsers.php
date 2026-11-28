@@ -167,7 +167,7 @@ final class TestSupportUsers
      * `uses()->in()` call in `tests/Pest.php` or a Pest dataset file, applies to tests this scan does
      * not resolve. That holds for a given file as much as for a user found on the way.
      *
-     * When the files' include lines changed, the files they include count as changed as well: an
+     * When the files' includes changed, the files they include count as changed as well: an
      * include can make another file's functions available to code that never loads it itself.
      *
      * @param  list<string>  $files

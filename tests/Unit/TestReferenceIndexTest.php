@@ -77,6 +77,7 @@ final class TestReferenceIndexTest extends TestCase
         $index->addSource("<?php\nit('detects', fn () => \$this->artisan('code:changes'));\n", 'tests/Feature/AliasTest.php');
 
         $this->assertSame(['tests/Feature/AliasTest.php'], $index->testsReferencing(CodeDetectChangesCommand::class));
+        $this->assertSame(['tests/Feature/AliasTest.php'], $index->testsReferencing('command::code:detect-changes'));
     }
 
     #[Test]

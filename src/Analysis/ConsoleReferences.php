@@ -57,6 +57,12 @@ final readonly class ConsoleReferences
             $tests = [...$tests, ...$this->classes[$command::class]];
         }
 
+        // A test may run the command by one of its aliases.
+        foreach ($command instanceof Command ? array_filter($command->getAliases(), is_string(...)) : [] as $alias) {
+            $referenced = $referenced || isset($this->artisanNames[$alias]);
+            $tests = [...$tests, ...$this->artisanNames[$alias] ?? []];
+        }
+
         return ['referenced' => $referenced, 'tests' => $this->unique($tests)];
     }
 
