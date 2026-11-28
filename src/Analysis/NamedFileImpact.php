@@ -315,11 +315,47 @@ final class NamedFileImpact
 
         foreach ($entries === false ? [] : $entries as $entry) {
             if (is_file("{$directory}/{$entry}") && ! str_starts_with($name, $entry)) {
-                $others[] = preg_quote($entry, '/');
+                $others[] = $entry;
             }
         }
 
-        return $others === [] || count($others) > self::MAX_LISTED_FILES ? '' : '(?!(?:' . implode('|', $others) . '))';
+        if ($others === [] || count($others) > self::MAX_LISTED_FILES) {
+            return '';
+        }
+
+        $others = $this->notReferringTo($name, $others, $directory);
+
+        return $others === [] ? '' : '(?!(?:' . implode('|', array_map(static fn (string $other): string => preg_quote($other, '/'), $others)) . '))';
+    }
+
+    /**
+     * The files that do not name the changed one, directly or through another file of the
+     * directory: a schema with `{"$ref": "address.json"}` loads `address.json`, and only PHP files
+     * are scanned for mentions.
+     *
+     * @param  list<string>  $others
+     * @return list<string>
+     */
+    private function notReferringTo(string $name, array $others, string $directory): array
+    {
+        $sources = [];
+
+        foreach ($others as $other) {
+            $sources[$other] = (string) file_get_contents("{$directory}/{$other}");
+        }
+
+        $referring = [$name];
+
+        do {
+            $found = array_keys(array_filter($sources, static fn (string $source): bool => array_any(
+                $referring,
+                static fn (string $referred): bool => str_contains($source, $referred),
+            )));
+            $referring = [...$referring, ...$found];
+            $sources = array_diff_key($sources, array_flip($found));
+        } while ($found !== []);
+
+        return array_keys($sources);
     }
 
     /** Whether Composer loads the file: it is one of its paths, or sits under one. */

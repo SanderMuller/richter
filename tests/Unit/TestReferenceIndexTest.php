@@ -3,6 +3,7 @@
 namespace SanderMuller\Richter\Tests\Unit;
 
 use App\Console\Commands\CodeDetectChangesCommand;
+use App\Tools\RawCommand;
 use Illuminate\Foundation\Application;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Artisan;
@@ -79,6 +80,17 @@ final class TestReferenceIndexTest extends TestCase
     }
 
     #[Test]
+    public function a_symfony_command_outside_the_commands_directory_is_referenced_by_its_name(): void
+    {
+        Artisan::registerCommand(new RawCommand('tools:raw'));
+
+        $index = new TestReferenceIndex();
+        $index->addSource("<?php\nit('runs', fn () => \$this->artisan('tools:raw'));\n", 'tests/Feature/RawTest.php');
+
+        $this->assertSame(['tests/Feature/RawTest.php'], $index->testsReferencing(RawCommand::class));
+    }
+
+    #[Test]
     public function an_entry_class_that_fails_to_load_is_not_answered(): void
     {
         $loader = static function (string $class): void {
@@ -89,7 +101,7 @@ final class TestReferenceIndexTest extends TestCase
         spl_autoload_register($loader);
 
         try {
-            $this->assertNull(new TestReferenceIndex()->hasReference('App\\Listeners\\BrokenListener'));
+            $this->assertNull(new TestReferenceIndex()->hasReference('App\Listeners\BrokenListener'));
         } finally {
             spl_autoload_unregister($loader);
         }

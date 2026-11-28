@@ -2,7 +2,6 @@
 
 namespace SanderMuller\Richter\Analysis;
 
-use Illuminate\Console\Command as IlluminateCommand;
 use Illuminate\Support\Facades\Artisan;
 use SanderMuller\Richter\Graph\CodeGraph;
 use Symfony\Component\Console\Command\Command;
@@ -71,7 +70,7 @@ final readonly class ConsoleReferences
     public function resolveClass(string $class): ?array
     {
         try {
-            if (! str_contains($class, '\\Console\\Commands\\') && ! is_subclass_of($class, IlluminateCommand::class)) {
+            if (! str_contains($class, '\\Console\\Commands\\') && ! is_subclass_of($class, Command::class)) {
                 return ['referenced' => isset($this->classes[$class]), 'tests' => $this->classes[$class] ?? []];
             }
 

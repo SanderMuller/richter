@@ -274,6 +274,23 @@ final class NamedFileImpactTest extends TestCase
     }
 
     #[Test]
+    public function a_path_to_a_file_of_the_directory_that_refers_to_the_changed_one_still_names_it(): void
+    {
+        $impact = $this->assess(['tests/Schemas/address.json'], [
+            'tests/Schemas/address.json' => '{}',
+            'tests/Schemas/point.json' => '{"$ref": "address.json"}',
+            'tests/Schemas/order.json' => '{"$ref": "point.json"}',
+            'tests/Schemas/item.json' => '{}',
+            'tests/Feature/AddressTest.php' => "<?php\n\$schema = base_path('tests/Schemas/address.json');\n",
+            'tests/Feature/OrderTest.php' => "<?php\n\$schema = base_path('tests/Schemas/order.json');\n",
+            'tests/Feature/ItemTest.php' => "<?php\n\$schema = base_path('tests/Schemas/item.json');\n",
+        ]);
+
+        $this->assertSame([], $impact['vetoed']);
+        $this->assertEqualsCanonicalizing(['tests/Feature/AddressTest.php', 'tests/Feature/OrderTest.php'], $impact['selected']);
+    }
+
+    #[Test]
     public function a_file_whose_name_begins_the_changed_one_does_not_hide_a_path_to_it(): void
     {
         $impact = $this->assess(['tests/Fixtures/prices/basic.json.dist'], [

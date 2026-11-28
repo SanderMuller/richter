@@ -343,7 +343,7 @@ final class TestSupportFunctionsTest extends TestCase
         $index->addSource("<?php\nit('names the command', fn () => expect(MAINTENANCE_COMMAND)->toBe('demo:maintain'));\n", 'tests/Feature/CommandTest.php');
         $index->addSource("<?php\nit('runs', fn () => expect(Foo::MAINTENANCE_COMMAND)->toBeString());\n", 'tests/Feature/OtherTest.php');
 
-        $this->assertSame(['tests/Feature/CommandTest.php'], $index->runnableUsersOf(['tests/Support/Maintenance.php'], includesChanged: true));
+        $this->assertSame(['tests/Feature/CommandTest.php'], $index->runnableUsersOf(['tests/Support/Maintenance.php']));
     }
 
     /** @return Iterator<string, array{array<string, string>, bool}> */
@@ -385,7 +385,7 @@ final class TestSupportFunctionsTest extends TestCase
         }
     }
 
-    /** @return Iterator<string, array{array<string, string>}> */
+    /** @return Iterator<string, array{array<string, string>, bool}> */
     public static function constantReads(): Iterator
     {
         $helper = str_replace('<?php', "<?php\n\nrequire_once __DIR__ . '/Shared.php';", self::HELPER);
@@ -393,22 +393,26 @@ final class TestSupportFunctionsTest extends TestCase
         yield 'a named argument' => [[
             'tests/Support/Maintenance.php' => str_replace("\nfunction", "\nconst MAINTENANCE_COMMAND = 'demo:maintain';\n\nfunction", self::HELPER),
             'tests/Feature/CommandTest.php' => "<?php\nit('runs', fn () => Illuminate\\Support\\Facades\\Artisan::call(command:MAINTENANCE_COMMAND));\n",
-        ]];
+        ], false];
         yield 'a read right after an arrow' => [[
             'tests/Support/Maintenance.php' => str_replace("\nfunction", "\nconst MAINTENANCE_COMMAND = 'demo:maintain';\n\nfunction", self::HELPER),
             'tests/Feature/CommandTest.php' => "<?php\nit('names the command', fn () =>MAINTENANCE_COMMAND);\n",
-        ]];
+        ], false];
         yield 'a constant of a sibling that declares no function' => [[
             'tests/Support/Maintenance.php' => $helper,
             'tests/Support/Shared.php' => "<?php\nconst MAINTENANCE_COMMAND = 'demo:maintain';\n",
             'tests/Feature/CommandTest.php' => "<?php\nrequire_once __DIR__ . '/../Support/Maintenance.php';\nit('names the command', fn () => expect(MAINTENANCE_COMMAND)->toBeString());\n",
-        ]];
+        ], true];
     }
 
-    /** @param  array<string, string>  $sources */
+    /**
+     * A constant of the sibling is reached only when the helper's include lines changed.
+     *
+     * @param  array<string, string>  $sources
+     */
     #[Test]
     #[DataProvider('constantReads')]
-    public function a_test_that_reads_a_constant_is_selected(array $sources): void
+    public function a_test_that_reads_a_constant_is_selected(array $sources, bool $includesChanged): void
     {
         $index = new TestReferenceIndex();
 
@@ -416,7 +420,7 @@ final class TestSupportFunctionsTest extends TestCase
             $index->addSource($source, $file);
         }
 
-        $this->assertSame(['tests/Feature/CommandTest.php'], $index->runnableUsersOf(['tests/Support/Maintenance.php'], includesChanged: true));
+        $this->assertSame(['tests/Feature/CommandTest.php'], $index->runnableUsersOf(['tests/Support/Maintenance.php'], $includesChanged));
     }
 
     #[Test]
