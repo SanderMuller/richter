@@ -59,6 +59,9 @@ final class TestSupportUsers
     /** @var array<string, true> files that are no test and parse, but run top-level code */
     private array $topLevelCode = [];
 
+    /** @var array<string, bool> file => whether it declares an enum or interface, whose users the index does not track */
+    private array $untracked = [];
+
     public function add(string $source, string $file): void
     {
         $namespace = preg_match('/^namespace\s+([\w\\\\]+)\s*;/m', $source, $match) === 1 ? $match[1] . '\\' : '';
@@ -125,7 +128,7 @@ final class TestSupportUsers
      *
      * @param  array<string, true>  $seen
      */
-    private function blockingInclude(string $file, array $seen = []): ?string
+    private function blockingInclude(string $file, array &$seen = []): ?string
     {
         $seen[$file] = true;
 
@@ -134,7 +137,7 @@ final class TestSupportUsers
                 continue;
             }
 
-            if (! isset($this->known[$included]) || isset($this->codeOnLoad[$included]) || TestReferenceIndex::runnableOnly([$included]) !== []) {
+            if (! isset($this->known[$included]) || isset($this->codeOnLoad[$included]) || ($this->untracked[$included] ?? false) || TestReferenceIndex::runnableOnly([$included]) !== []) {
                 return $included;
             }
 
@@ -256,7 +259,7 @@ final class TestSupportUsers
         return match (true) {
             isset($this->classless[$file]) => "{$file} applies a support class to a directory through a Pest call",
             isset($this->topLevelCode[$file]) => "{$file} runs top-level code, so the tests it reaches are not known",
-            isset($this->functionsIn[$file]) => "{$file} includes " . $this->blockingInclude($file) . ', which runs top-level code or is not in the test suite',
+            isset($this->functionsIn[$file]) => "{$file} includes " . $this->blockingInclude($file) . ', which runs top-level code, declares an enum or interface, or is not in the test suite',
             default => "{$file} is no test and declares no class or function",
         };
     }
@@ -269,7 +272,7 @@ final class TestSupportUsers
      * @param  array<string, true>  $seen
      * @return list<string>
      */
-    private function dependentsOf(string $file, array $seen = []): array
+    private function dependentsOf(string $file, array &$seen = []): array
     {
         $seen[$file] = true;
         $dependents = [];
@@ -311,7 +314,7 @@ final class TestSupportUsers
         }
 
         // A constant is read as a bare upper-case word; a class constant follows `::`.
-        if (preg_match_all('/(?<![\w$>])(?<!::)[A-Z][A-Z0-9_]*(?![\w(\\\\])/', $source, $constants) > 0) {
+        if (preg_match_all('/(?<![\w$])(?<!->)(?<!::)[A-Z][A-Z0-9_]*(?![\w(\\\\])/', $source, $constants) > 0) {
             foreach (array_unique($constants[0]) as $constant) {
                 $this->constantReaders[$constant][] = $file;
             }
@@ -338,6 +341,8 @@ final class TestSupportUsers
         }
 
         $this->includesOf[$file] = $helper['includes'];
+
+        $this->untracked[$file] = $helper['untracked'];
 
         // A test runs its own top-level code, and its callers are followed like any helper's.
         if (! $helper['runsCode'] || $runnable) {

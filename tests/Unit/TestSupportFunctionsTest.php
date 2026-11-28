@@ -274,6 +274,16 @@ final class TestSupportFunctionsTest extends TestCase
     }
 
     #[Test]
+    public function a_constant_built_with_new_keeps_the_veto(): void
+    {
+        $selection = $this->select([
+            'tests/Feature/MaintenanceTest.php' => "<?php\nit('runs maintenance', fn () => runMaintenance());\n",
+        ], str_replace("\nfunction", "\nconst STATE = new ArrayObject();\n\nfunction", self::HELPER));
+
+        $this->assertFalse($selection['determinable']);
+    }
+
+    #[Test]
     public function a_test_that_loads_the_helper_for_a_function_of_its_sibling_uses_it(): void
     {
         $index = new TestReferenceIndex();
@@ -310,6 +320,7 @@ final class TestSupportFunctionsTest extends TestCase
             'tests/Support/Shared.php' => str_replace('<?php', "<?php\nrequire_once __DIR__ . '/../Fixtures/boot.php';", $declares),
             'tests/Fixtures/boot.php' => "<?php\nputenv('MODE=test');\n",
         ], false];
+        yield 'a sibling that declares an enum' => [['tests/Support/Shared.php' => "<?php\nenum Status\n{\n    case Done;\n}\n"], false];
         yield 'a sibling the suite does not hold' => [[], false];
     }
 
@@ -342,6 +353,10 @@ final class TestSupportFunctionsTest extends TestCase
         yield 'a named argument' => [[
             'tests/Support/Maintenance.php' => str_replace("\nfunction", "\nconst MAINTENANCE_COMMAND = 'demo:maintain';\n\nfunction", self::HELPER),
             'tests/Feature/CommandTest.php' => "<?php\nit('runs', fn () => Illuminate\\Support\\Facades\\Artisan::call(command:MAINTENANCE_COMMAND));\n",
+        ]];
+        yield 'a read right after an arrow' => [[
+            'tests/Support/Maintenance.php' => str_replace("\nfunction", "\nconst MAINTENANCE_COMMAND = 'demo:maintain';\n\nfunction", self::HELPER),
+            'tests/Feature/CommandTest.php' => "<?php\nit('names the command', fn () =>MAINTENANCE_COMMAND);\n",
         ]];
         yield 'a constant of a sibling that declares no function' => [[
             'tests/Support/Maintenance.php' => $helper,

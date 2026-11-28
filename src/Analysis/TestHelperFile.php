@@ -7,6 +7,7 @@ use PhpParser\Node\Expr\BinaryOp\Concat;
 use PhpParser\Node\Expr\BooleanNot;
 use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\Include_;
+use PhpParser\Node\Expr\New_;
 use PhpParser\Node\Name;
 use PhpParser\Node\Scalar\MagicConst\Dir;
 use PhpParser\Node\Scalar\String_;
@@ -14,13 +15,16 @@ use PhpParser\Node\Stmt;
 use PhpParser\Node\Stmt\ClassLike;
 use PhpParser\Node\Stmt\Const_;
 use PhpParser\Node\Stmt\Declare_;
+use PhpParser\Node\Stmt\Enum_;
 use PhpParser\Node\Stmt\Expression;
 use PhpParser\Node\Stmt\Function_;
 use PhpParser\Node\Stmt\GroupUse;
 use PhpParser\Node\Stmt\If_;
+use PhpParser\Node\Stmt\Interface_;
 use PhpParser\Node\Stmt\Namespace_;
 use PhpParser\Node\Stmt\Nop;
 use PhpParser\Node\Stmt\Use_;
+use PhpParser\NodeFinder;
 use SanderMuller\Richter\Support\AppFiles;
 
 /**
@@ -38,7 +42,7 @@ final class TestHelperFile
     /**
      * Null when the file does not parse.
      *
-     * @return array{functions: list<string>, constants: list<string>, includes: list<string>, runsCode: bool}|null
+     * @return array{functions: list<string>, constants: list<string>, includes: list<string>, runsCode: bool, untracked: bool}|null
      */
     public static function read(string $source, string $file): ?array
     {
@@ -48,7 +52,7 @@ final class TestHelperFile
             return null;
         }
 
-        $shape = ['functions' => [], 'constants' => [], 'includes' => [], 'runsCode' => false];
+        $shape = ['functions' => [], 'constants' => [], 'includes' => [], 'runsCode' => false, 'untracked' => false];
         self::walk($statements, dirname($file), $shape);
 
         return $shape;
@@ -56,8 +60,8 @@ final class TestHelperFile
 
     /**
      * @param  array<Stmt>  $statements
-     * @param  array{functions: list<string>, constants: list<string>, includes: list<string>, runsCode: bool}  $shape
-     * @param-out array{functions: list<string>, constants: list<string>, includes: list<string>, runsCode: bool}  $shape
+     * @param  array{functions: list<string>, constants: list<string>, includes: list<string>, runsCode: bool, untracked: bool}  $shape
+     * @param-out array{functions: list<string>, constants: list<string>, includes: list<string>, runsCode: bool, untracked: bool}  $shape
      */
     private static function walk(array $statements, string $directory, array &$shape): void
     {
@@ -71,8 +75,10 @@ final class TestHelperFile
             if ($statement instanceof Const_) {
                 foreach ($statement->consts as $constant) {
                     $shape['constants'][] = $constant->name->toString();
-                    // Its readers are found by an upper-case word scan, which cannot see this name.
-                    $shape['runsCode'] = $shape['runsCode'] || preg_match('/^[A-Z][A-Z0-9_]*$/', $constant->name->toString()) !== 1;
+                    // Its readers are found by an upper-case word scan, which cannot see another name,
+                    // and a `new` in its value runs a constructor on load.
+                    $shape['runsCode'] = $shape['runsCode'] || preg_match('/^[A-Z][A-Z0-9_]*$/', $constant->name->toString()) !== 1
+                        || new NodeFinder()->findFirstInstanceOf($constant->value, New_::class) !== null;
                 }
 
                 continue;
@@ -82,6 +88,12 @@ final class TestHelperFile
 
             if ($included !== null) {
                 $shape['includes'][] = $included;
+
+                continue;
+            }
+
+            if ($statement instanceof Enum_ || $statement instanceof Interface_) {
+                $shape['untracked'] = true;
 
                 continue;
             }
