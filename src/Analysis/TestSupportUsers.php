@@ -56,13 +56,6 @@ final class TestSupportUsers
     /** @var array<string, true> files that are no test and parse, but run top-level code */
     private array $topLevelCode = [];
 
-    private readonly TestFileLoaders $loaders;
-
-    public function __construct()
-    {
-        $this->loaders = new TestFileLoaders();
-    }
-
     public function add(string $source, string $file): void
     {
         $namespace = preg_match('/^namespace\s+([\w\\\\]+)\s*;/m', $source, $match) === 1 ? $match[1] . '\\' : '';
@@ -104,19 +97,7 @@ final class TestSupportUsers
             $this->classless[$file] = true;
         }
 
-        $this->loaders->add($source, $file);
         $this->addFunctionUse($source, $file);
-    }
-
-    /**
-     * The files that are loaded for every test without an include in `tests/`: Composer's `files`
-     * and the PHPUnit bootstrap.
-     *
-     * @param  list<string>  $files  project-relative paths
-     */
-    public function loadedForEveryTest(array $files): void
-    {
-        $this->loaders->loadedForEveryTest($files);
     }
 
     /** Whether the file declares a class or trait, so that its users can be followed. */
@@ -132,8 +113,7 @@ final class TestSupportUsers
             return false;
         }
 
-        return TestReferenceIndex::runnableOnly([$file]) !== [] || $this->declaresClass($file) || (isset($this->functionsIn[$file]) && $this->blockingInclude($file) === null)
-            || (isset($this->topLevelCode[$file]) && $this->loaders->obstacle($file) === null);
+        return TestReferenceIndex::runnableOnly([$file]) !== [] || $this->declaresClass($file) || (isset($this->functionsIn[$file]) && $this->blockingInclude($file) === null);
     }
 
     /**
@@ -200,7 +180,7 @@ final class TestSupportUsers
 
         $names = $this->namesUsed($blocked, $via);
 
-        return $this->obstacle($blocked) . ($names === [] ? " (it names the path of {$via})" : ' (it uses ' . implode(', ', $names) . " from {$via})");
+        return $this->obstacle($blocked) . ($names === [] ? '' : ' (it uses ' . implode(', ', $names) . " from {$via})");
     }
 
     /**
@@ -272,20 +252,23 @@ final class TestSupportUsers
     {
         return match (true) {
             isset($this->classless[$file]) => "{$file} applies a support class to a directory through a Pest call",
-            isset($this->topLevelCode[$file]) => "{$file} runs top-level code, and " . $this->loaders->obstacle($file),
+            isset($this->topLevelCode[$file]) => "{$file} runs top-level code, so the tests it reaches are not known",
             isset($this->functionsIn[$file]) => "{$file} includes " . $this->blockingInclude($file) . ', which runs top-level code or is not in the test suite',
             default => "{$file} is no test and declares no class or function",
         };
     }
 
     /**
-     * The files whose code runs the given file's code: the users of the classes it declares and the
-     * callers of its functions.
+     * The files whose code runs the given file's code: the users of the classes it declares, and the
+     * callers of its functions and constants and of those of the files it includes. A test can load
+     * a helper only to reach a function of a file the helper includes.
      *
+     * @param  array<string, true>  $seen
      * @return list<string>
      */
-    private function dependentsOf(string $file): array
+    private function dependentsOf(string $file, array $seen = []): array
     {
+        $seen[$file] = true;
         $dependents = [];
 
         foreach (array_keys($this->declaredIn, $file, strict: true) as $class) {
@@ -296,8 +279,10 @@ final class TestSupportUsers
             array_push($dependents, ...$this->callers[$function] ?? []);
         }
 
-        if (isset($this->topLevelCode[$file])) {
-            array_push($dependents, ...$this->loaders->of($file));
+        foreach ($this->includesOf[$file] ?? [] as $included) {
+            if (! isset($seen[$included])) {
+                array_push($dependents, ...$this->dependentsOf($included, $seen));
+            }
         }
 
         return array_values(array_diff(array_unique($dependents), [$file]));
@@ -312,25 +297,22 @@ final class TestSupportUsers
     {
         $this->known[$file] = true;
 
-        foreach ($this->calledNames($source, $this->readHelper($source, $file)) as $name) {
+        $this->readHelper($source, $file);
+
+        foreach ($this->calledNames($source) as $name) {
             $this->callers[$name][] = $file;
         }
     }
 
-    /**
-     * Records what the file declares and includes, and whether it runs code on load. Returns the
-     * names it only compares, for a file with top-level code: such a name is no call from it.
-     *
-     * @return list<string>
-     */
-    private function readHelper(string $source, string $file): array
+    /** Records what the file declares and includes, and whether it runs code on load. */
+    private function readHelper(string $source, string $file): void
     {
         $runnable = TestReferenceIndex::runnableOnly([$file]) !== [];
 
         // A test is parsed only for the functions it declares. Every other file is read whole: an
         // include of it is only safe when it runs no code of its own.
         if ($runnable && preg_match('/^\s*function\s+\w+\s*\(/m', $source) !== 1) {
-            return [];
+            return;
         }
 
         $helper = TestHelperFile::read($source, $file);
@@ -338,7 +320,7 @@ final class TestSupportUsers
         if ($helper === null) {
             $this->codeOnLoad[$file] = true;
 
-            return [];
+            return;
         }
 
         $this->includesOf[$file] = $helper['includes'];
@@ -352,24 +334,20 @@ final class TestSupportUsers
         }
 
         if (! $helper['runsCode'] || $runnable) {
-            return [];
+            return;
         }
 
         $this->codeOnLoad[$file] = true;
         $this->topLevelCode[$file] = true;
-
-        return $helper['compared'];
     }
 
     /**
      * The function calls and string callables in a source, lower case. A name in a `use function`
-     * statement counts, so an alias or a group still counts. A string the file only compares is
-     * left out, unless the file also calls the name.
+     * statement counts, so an alias or a group still counts.
      *
-     * @param  list<string>  $compared
      * @return list<string>
      */
-    private function calledNames(string $source, array $compared): array
+    private function calledNames(string $source): array
     {
         $calls = [];
         $strings = [];
@@ -393,7 +371,7 @@ final class TestSupportUsers
             array_push($calls, ...array_map(strtolower(...), $names[0]));
         }
 
-        return array_values(array_unique([...$calls, ...array_diff($strings, $compared)]));
+        return array_values(array_unique([...$calls, ...$strings]));
     }
 
     /** @return array<string, string> alias => imported FQCN */

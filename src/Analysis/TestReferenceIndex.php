@@ -7,7 +7,6 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use SanderMuller\Richter\Graph\CodeGraph;
 use SanderMuller\Richter\Support\AppNamespace;
-use SanderMuller\Richter\Support\LoadedForEveryTest;
 use SanderMuller\Richter\Support\RichterConfig;
 use SanderMuller\Richter\Tracers\McpServerTracer;
 use Symfony\Component\Finder\Finder;
@@ -140,20 +139,7 @@ final class TestReferenceIndex
             $index->addSource((string) file_get_contents($file->getPathname()), $path);
         }
 
-        $index->loadedForEveryTest(LoadedForEveryTest::in($projectRoot));
-
         return $index;
-    }
-
-    /**
-     * The files that are loaded for every test without an include in `tests/`, such as Composer's
-     * `files` and the PHPUnit bootstrap. A support file among them cannot be mapped to tests.
-     *
-     * @param  list<string>  $files  project-relative paths
-     */
-    public function loadedForEveryTest(array $files): void
-    {
-        $this->supportUsers->loadedForEveryTest($files);
     }
 
     /**
