@@ -55,6 +55,25 @@ final class TestReferenceIndexTest extends TestCase
     }
 
     #[Test]
+    public function a_command_class_listed_as_its_own_entry_point_is_referenced_by_its_artisan_name(): void
+    {
+        $index = new TestReferenceIndex();
+        $index->addSource("<?php\nit('detects', fn () => \$this->artisan('code:detect-changes'));\n", 'tests/Feature/DetectTest.php');
+
+        $this->assertTrue($index->hasReference(CodeDetectChangesCommand::class));
+        $this->assertSame(['tests/Feature/DetectTest.php'], $index->testsReferencing(CodeDetectChangesCommand::class));
+    }
+
+    #[Test]
+    public function a_command_class_the_console_does_not_know_is_not_answered(): void
+    {
+        $index = new TestReferenceIndex();
+        $index->addSource("<?php\nit('runs', fn () => true);\n", 'tests/Feature/OtherTest.php');
+
+        $this->assertNull($index->hasReference('App\\Console\\Commands\\UnregisteredCommand'));
+    }
+
+    #[Test]
     public function the_project_index_is_bound_to_the_graph_and_records_project_relative_paths(): void
     {
         // The one production constructor: scan `tests/`, record each file as a test runner names it,
@@ -318,7 +337,7 @@ final class TestReferenceIndexTest extends TestCase
         $index = $this->index("<?php\nuse App\Console\Commands\{CodeDetectChangesCommand as DetectCmd};\n");
 
         $this->assertTrue($index->hasReference('command::code:detect-changes {--base=origin/develop : x}'));
-        $this->assertFalse($index->hasReference('App\Console\Commands\DetectCmd'));
+        $this->assertNotTrue($index->hasReference('App\Console\Commands\DetectCmd'));
     }
 
     #[Test]

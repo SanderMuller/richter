@@ -258,6 +258,8 @@ final class CodeGraphBuilder
             $edges[] = $declaresEdge;
         }
 
+        array_push($edges, ...CommandHandlerEdges::from($analysis->fullGraph->nodes(), $canonical));
+
         // Last, over the whole merged set: a method a class inherits without overriding runs in the
         // parent, but every call resolves against the receiver's static type and lands on the
         // subclass node. Drawn only for member nodes something already references.

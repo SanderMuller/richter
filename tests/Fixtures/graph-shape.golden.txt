@@ -190,6 +190,7 @@ App\Services\ReviewAuditor::label	constructs	App\Models\Review::__construct
 App\Services\ReviewAuditor::label	instance-call	App\Models\Review::auditName
 App\Services\YoutubePublisher	implements	App\Contracts\PostPublisher
 App\Services\YoutubePublisher	declares	App\Services\YoutubePublisher::publish
+command::code:detect-changes {--base=origin/develop : Git ref to diff against}	command-handler	App\Console\Commands\CodeDetectChangesCommand::handle
 route::GET::/auth/login	route-to-controller	App\Http\Controllers\Auth\SocialAuthController
 route::GET::/dashboard/search	route-to-controller	App\Http\Controllers\Post\DashboardSearchController
 route::GET::/posts/{post}/edit	route-to-controller	App\Http\Controllers\Post\ReviewController

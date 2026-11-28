@@ -2,6 +2,7 @@
 
 namespace SanderMuller\Richter\Analysis;
 
+use Illuminate\Console\Command as IlluminateCommand;
 use Illuminate\Support\Facades\Artisan;
 use SanderMuller\Richter\Graph\CodeGraph;
 use Symfony\Component\Console\Command\Command;
@@ -58,6 +59,28 @@ final readonly class ConsoleReferences
         }
 
         return ['referenced' => $referenced, 'tests' => $this->unique($tests)];
+    }
+
+    /**
+     * An app class listed as its own entry point: the tests that import it, and for a console
+     * command also the tests that run it by name. A command whose name the console kernel cannot
+     * give is not answered, because a test may run it by that name.
+     *
+     * @return array{referenced: bool, tests: list<string>}|null
+     */
+    public function resolveClass(string $class): ?array
+    {
+        if (! str_contains($class, '\\Console\\Commands\\') && ! is_subclass_of($class, IlluminateCommand::class)) {
+            return ['referenced' => isset($this->classes[$class]), 'tests' => $this->classes[$class] ?? []];
+        }
+
+        try {
+            $name = array_search($class, array_map(get_class(...), Artisan::all()), strict: true);
+        } catch (Throwable) {
+            return null;
+        }
+
+        return is_string($name) ? $this->resolveName($name) : null;
     }
 
     /**

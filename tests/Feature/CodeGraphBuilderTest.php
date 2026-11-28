@@ -54,6 +54,16 @@ final class CodeGraphBuilderTest extends TestCase
     }
 
     #[Test]
+    public function a_change_to_a_command_handle_reaches_its_command_node(): void
+    {
+        // Brain folds handle() into the command node: the node carries handle()'s callees, and no
+        // edge leads from the class back to it. A change to the body itself must still reach it.
+        $callers = new ImpactAnalyzer($this->graph())->impact('App\\Console\\Commands\\CodeDetectChangesCommand::handle')['callers'];
+
+        $this->assertContains('command::code:detect-changes {--base=origin/develop : Git ref to diff against}', array_column($callers, 'node'));
+    }
+
+    #[Test]
     public function a_route_node_carries_its_defining_file_from_brain(): void
     {
         $location = $this->graph()->locationOf('route::GET::/posts/{post}/edit');

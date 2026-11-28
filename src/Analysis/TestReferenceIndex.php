@@ -386,10 +386,7 @@ final class TestReferenceIndex
         $class = McpServerTracer::serverOf($entryPointNode) ?? $entryPointNode;
 
         if (AppNamespace::isAppClass($class)) {
-            return [
-                'referenced' => isset($this->classes[$class]),
-                'tests' => $this->classes[$class] ?? [],
-            ];
+            return $this->console()->resolveClass($class);
         }
 
         return null;
