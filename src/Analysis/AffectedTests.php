@@ -69,7 +69,7 @@ final class AffectedTests
      *   pass it, and it can change in a minor release
      * @param-out TestReferenceIndex|null $testsUsed
      *
-     * @return array{base: string, determinable: bool, reasons: list<string>, tests: list<string>, testsTotal: int, testsShare: float, testsExcluded: int, frontendTests: list<string>, unreferencedEntryPoints: int, unresolvedDispatchSites: list<array{file: string, line: int, dispatcher: string}>, untrackedFiles: list<string>}
+     * @return array{base: string, determinable: bool, reasons: list<string>, tests: list<string>, testsTotal: int, testsShare: float, testsExcluded: int, frontendTests: list<string>, unreferencedEntryPoints: int, unresolvedDispatchSites: list<array{file: string, line: int, dispatcher: string}>, unreadFiles: list<string>, untrackedFiles: list<string>}
      */
     public static function selectForCurrentDiff(GraphCache $graphs, ?string $requestedBase, bool $fresh = false, ?string $requestedHead = null, bool $fullAnalysis = false, ?array &$analysisUsed = null, ?SelectionProvenance &$provenance = null, ?TestReferenceIndex &$testsUsed = null): array
     {
@@ -166,7 +166,7 @@ final class AffectedTests
 
             return ['base' => $base, 'determinable' => $reasons === [], 'reasons' => $reasons, 'tests' => $kept]
                 + self::sizeSignal($kept, $suiteRunnable, $unrunnable, count($candidates) - count($kept))
-                + ['frontendTests' => $changedFrontendTests, 'unreferencedEntryPoints' => 0, 'unresolvedDispatchSites' => [], 'untrackedFiles' => $untracked];
+                + ['frontendTests' => $changedFrontendTests, 'unreferencedEntryPoints' => 0, 'unresolvedDispatchSites' => [], 'unreadFiles' => $unread['vetoed'], 'untrackedFiles' => $untracked];
         }
 
         $graph = $graphOnce();
@@ -258,7 +258,7 @@ final class AffectedTests
     /**
      * @param  list<string>  $reasons
      * @param  list<string>  $untracked
-     * @return array{base: string, determinable: bool, reasons: list<string>, tests: list<string>, testsTotal: int, testsShare: float, testsExcluded: int, frontendTests: list<string>, unreferencedEntryPoints: int, unresolvedDispatchSites: list<array{file: string, line: int, dispatcher: string}>, untrackedFiles: list<string>}
+     * @return array{base: string, determinable: bool, reasons: list<string>, tests: list<string>, testsTotal: int, testsShare: float, testsExcluded: int, frontendTests: list<string>, unreferencedEntryPoints: int, unresolvedDispatchSites: list<array{file: string, line: int, dispatcher: string}>, unreadFiles: list<string>, untrackedFiles: list<string>}
      */
     private static function undeterminedForCurrentDiff(string $base, array $reasons, array $untracked): array
     {
@@ -269,7 +269,7 @@ final class AffectedTests
 
         return ['base' => $base, 'determinable' => false, 'reasons' => $reasons, 'tests' => []]
             + self::sizeSignal([], TestReferenceIndex::runnableFiles(base_path('tests'), base_path()), $unrunnable, 0)
-            + ['frontendTests' => [], 'unreferencedEntryPoints' => 0, 'unresolvedDispatchSites' => [], 'untrackedFiles' => $untracked];
+            + ['frontendTests' => [], 'unreferencedEntryPoints' => 0, 'unresolvedDispatchSites' => [], 'unreadFiles' => [], 'untrackedFiles' => $untracked];
     }
 
     /**
@@ -422,7 +422,7 @@ final class AffectedTests
      * @param-out SelectionProvenance $provenance
      * @param  UnreadImpact  $unread  what the changed files no lane read mean for the selection
      *   ({@see UnreadFileImpact}): the tests they reach, and the files that withdraw the verdict
-     * @return array{determinable: bool, reasons: list<string>, tests: list<string>, testsTotal: int, testsShare: float, testsExcluded: int, frontendTests: list<string>, unreferencedEntryPoints: int, unresolvedDispatchSites: list<array{file: string, line: int, dispatcher: string}>}
+     * @return array{determinable: bool, reasons: list<string>, tests: list<string>, testsTotal: int, testsShare: float, testsExcluded: int, frontendTests: list<string>, unreferencedEntryPoints: int, unresolvedDispatchSites: list<array{file: string, line: int, dispatcher: string}>, unreadFiles: list<string>}
      */
     public static function select(array $result, array $changed, TestReferenceIndex $tests, array $unresolvedDispatchSites, ?CodeGraph $graph = null, ?FrontendTestIndex $frontendTests = null, bool $hasUnparseableFiles = false, array $changedTests = [], array $changedFrontendTests = [], array $suiteRunnableFiles = [], array $unrunnablePaths = [], ?SelectionProvenance &$provenance = null, array $unread = ['selected' => [], 'vetoed' => [], 'readers' => []]): array
     {
@@ -577,6 +577,8 @@ final class AffectedTests
             // selection determinable and belong in no reason, so listing them here would report
             // work nobody has to do. `richter://graph/stats` carries the project-wide list.
             'unresolvedDispatchSites' => $blockingSites,
+            // The same split for the reason about unread files: it names the first few, this all.
+            'unreadFiles' => $unread['vetoed'],
         ];
     }
 

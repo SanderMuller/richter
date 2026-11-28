@@ -428,7 +428,7 @@ final class UnreadFileImpactTest extends TestCase
     }
 
     #[Test]
-    public function a_long_list_of_withdrawing_files_is_capped_in_the_reason(): void
+    public function a_long_list_of_withdrawing_files_is_capped_in_the_reason_and_listed_in_full(): void
     {
         $files = array_map(static fn (int $i): string => "config/file{$i}.php", range(1, 17));
 
@@ -442,5 +442,6 @@ final class UnreadFileImpactTest extends TestCase
 
         $this->assertStringContainsString('config/file15.php, … and 2 more', $selection['reasons'][0]);
         $this->assertStringNotContainsString('config/file16.php', $selection['reasons'][0]);
+        $this->assertSame($files, $selection['unreadFiles']);
     }
 }

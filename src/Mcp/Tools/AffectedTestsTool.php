@@ -54,7 +54,7 @@ final class AffectedTestsTool extends Tool
             ->withStructuredContent($selection);
     }
 
-    /** @param  array{base: string, determinable: bool, reasons: list<string>, tests: list<string>, testsTotal: int, testsShare: float, testsExcluded: int, frontendTests: list<string>, unreferencedEntryPoints: int, unresolvedDispatchSites: list<array{file: string, line: int, dispatcher: string}>}  $selection */
+    /** @param  array{base: string, determinable: bool, reasons: list<string>, tests: list<string>, testsTotal: int, testsShare: float, testsExcluded: int, frontendTests: list<string>, unreferencedEntryPoints: int, unresolvedDispatchSites: list<array{file: string, line: int, dispatcher: string}>, unreadFiles: list<string>}  $selection */
     private function summary(array $selection): string
     {
         if (! $selection['determinable']) {
@@ -110,6 +110,7 @@ final class AffectedTestsTool extends Tool
                 'line' => $schema->integer(),
                 'dispatcher' => $schema->string(),
             ]))->description('The dispatches that made THIS selection undeterminable, in full; the reason above names only the first few. Empty when the selection is determinable. Each is a place to restructure the dispatch into a followable form. For the project-wide list regardless of the diff, read richter://graph/stats.'),
+            'unreadFiles' => $schema->array()->items($schema->string())->description('The changed files that made THIS selection undeterminable because no analysis reads them, in full; the reason above names only the first few. Empty when none did.'),
         ];
     }
 }

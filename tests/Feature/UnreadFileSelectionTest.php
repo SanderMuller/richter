@@ -62,7 +62,7 @@ final class UnreadFileSelectionTest extends TestCase
 
     /**
      * @param  array<string, mixed>  $options
-     * @return array{exit: int, document: array{determinable: bool, reasons: list<string>, tests: list<string>, testsExcluded: int}}
+     * @return array{exit: int, document: array{determinable: bool, reasons: list<string>, tests: list<string>, testsExcluded: int, unreadFiles: list<string>}}
      */
     private function select(array $options = []): array
     {
@@ -79,6 +79,7 @@ final class UnreadFileSelectionTest extends TestCase
             'reasons' => $this->strings($document['reasons'] ?? null),
             'tests' => $this->strings($document['tests'] ?? null),
             'testsExcluded' => $document['testsExcluded'],
+            'unreadFiles' => $this->strings($document['unreadFiles'] ?? null),
         ]];
     }
 
@@ -112,6 +113,7 @@ final class UnreadFileSelectionTest extends TestCase
         $this->assertSame(2, $result['exit']);
         $this->assertFalse($result['document']['determinable']);
         $this->assertSame(['changed file(s) no analysis reads can change test results: config/services.php'], $result['document']['reasons']);
+        $this->assertSame(['config/services.php'], $result['document']['unreadFiles']);
     }
 
     #[Test]

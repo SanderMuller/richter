@@ -6,7 +6,7 @@
 php artisan richter:affected-tests                        # human-readable selection
 php artisan richter:affected-tests --base=origin/develop
 php artisan richter:affected-tests --head=HEAD            # select against the committed tree
-php artisan richter:affected-tests --json                 # {base, determinable, reasons, tests, testsTotal, testsShare, testsExcluded, frontendTests, unreferencedEntryPoints, unresolvedDispatchSites}
+php artisan richter:affected-tests --json                 # {base, determinable, reasons, tests, testsTotal, testsShare, testsExcluded, frontendTests, unreferencedEntryPoints, unresolvedDispatchSites, unreadFiles}
 php artisan richter:affected-tests --explain=tests/Feature/PostTest.php  # why is this file in, or out?
 php artisan test $(php artisan richter:affected-tests --plain)   # simple form: coarse but safe
 ```
@@ -109,6 +109,9 @@ sites in full under `unresolvedDispatchSites` (`{file, line, dispatcher}`), so a
 does not have to read them out of the sentence, and does not lose the ones past the cap. It lists what
 blocked *this* selection and is empty when nothing did; for every unfollowable dispatch in the project
 regardless of the diff, read the `richter://graph/stats` MCP resource.
+
+The reason about changed files that no analysis reads caps the same way. `--json` lists every such file under
+`unreadFiles`.
 
 There is deliberately **no way to acknowledge a site and have it stop blocking**. Suppressing it would
 assert that the hidden edge is harmless, and a wrong assertion under-selects tests, the one direction

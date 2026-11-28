@@ -100,7 +100,8 @@ final class McpTest extends TestCase
                     ->has('testsTotal')
                     ->has('testsExcluded')
                     ->has('frontendTests')
-                    ->has('unresolvedDispatchSites');
+                    ->has('unresolvedDispatchSites')
+                    ->has('unreadFiles');
 
                 return true;
             });
@@ -592,7 +593,7 @@ final class McpTest extends TestCase
         // The tool passes the selection through wholesale, so every document field is an MCP field:
         // the three size fields have to be declared here or the schema describes a shape the tool
         // does not emit.
-        $this->assertSame(['base', 'determinable', 'reasons', 'tests', 'testsTotal', 'testsShare', 'testsExcluded', 'frontendTests', 'unreferencedEntryPoints', 'unresolvedDispatchSites'], array_keys($affectedTestsProperties));
+        $this->assertSame(['base', 'determinable', 'reasons', 'tests', 'testsTotal', 'testsShare', 'testsExcluded', 'frontendTests', 'unreferencedEntryPoints', 'unresolvedDispatchSites', 'unreadFiles'], array_keys($affectedTestsProperties));
 
         $this->assertIsArray($locateOutputSchema);
         $locateProperties = $locateOutputSchema['properties'] ?? [];
@@ -693,7 +694,7 @@ final class McpTest extends TestCase
         $selection = [
             'base' => 'origin/main', 'determinable' => true, 'reasons' => [], 'tests' => [], 'testsTotal' => 0, 'testsShare' => 0.0, 'testsExcluded' => 0,
             'frontendTests' => [],
-            'unreferencedEntryPoints' => 0, 'unresolvedDispatchSites' => [],
+            'unreferencedEntryPoints' => 0, 'unresolvedDispatchSites' => [], 'unreadFiles' => [],
         ];
 
         $documents = [
