@@ -799,7 +799,7 @@ final class AffectedTestsTest extends TestCase
 
         $this->assertFalse($selection['determinable']);
         $this->assertSame(
-            ['tests referencing "route::GET::/admin/panel" live only in non-test support files — cannot map them to runnable tests'],
+            ['tests referencing "route::GET::/admin/panel" live only in non-test support files — cannot map them to runnable tests: tests/Support/PanelFixture.php is no test and declares no class or function'],
             $selection['reasons'],
         );
         $this->assertSame([], $selection['tests']);

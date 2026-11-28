@@ -516,7 +516,7 @@ final class AffectedTests
             if ($runnable === []) {
                 // The support file's users cannot be mapped (a Pest `uses()->in()`), or nothing uses
                 // it — a smaller set would silently drop them.
-                $reasons[] = "tests referencing \"{$entryPoint}\" live only in non-test support files — cannot map them to runnable tests";
+                $reasons[] = "tests referencing \"{$entryPoint}\" live only in non-test support files — cannot map them to runnable tests: " . $tests->whySupportUnmapped($referencing);
 
                 continue;
             }

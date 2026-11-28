@@ -54,7 +54,13 @@ An edit to a `laravel/mcp` attribute such as `#[Description]` or `#[Name]` on a 
 
 The selection is not determinable when the change reaches a server whose URL richter could not read, because a test that posts to it cannot be matched. It is also not determinable when a server's tools could not be read and the change is, or is called by, a class that can be one. [Coverage](16-coverage.md#known-limits) says which registrations and lists are read.
 
-Only conventionally-named `*Test.php` files are selected; helpers and fixtures under `tests/` never end up as runner arguments, and an entry point that no test names, but a support trait or base class does, selects each test that uses that support file: a test class that `use`s the trait, extends the base class or imports the class (a browser test's page object), directly or through another support file, or a Pest file that names it in `uses()`. A file of helper functions selects each test that calls one of its functions, directly or through another helper or support class. When a Pest `uses()->in()` call applies it to a directory, or a file that is no test and declares nothing, such as a Pest dataset, calls the helper, the tests cannot be mapped, so determination is blocked rather than silently dropping them. Selection is reference-based recall, not proof of coverage: reached entry points nothing references contribute nothing, and the report says how many those are.
+Only conventionally-named `*Test.php` files are selected; helpers and fixtures under `tests/` never end up as runner arguments, and an entry point that no test names, but a support trait or base class does, selects each test that uses that support file: a test class that `use`s the trait, extends the base class or imports the class (a browser test's page object), directly or through another support file, or a Pest file that names it in `uses()`. Selection is reference-based recall, not proof of coverage: reached entry points nothing references contribute nothing, and the report says how many those are.
+
+A file of helper functions selects each test that calls one of its functions, directly or through another helper or support class. The helper can also hold imports, constants that a test reads, and a `require_once __DIR__ . '/Other.php'` of a sibling with no top-level code either. When a Pest `uses()->in()` call applies it to a directory, or a file that is no test and declares nothing, such as a Pest dataset, calls the helper, the tests cannot be mapped, so the selection is not determinable.
+
+The reason names the file that stopped the mapping. A standalone script does not count as a caller when it only names the function as a `match` arm or `case` condition.
+
+A script under `tests/` that a test runs in a child process, such as `new Process(['php', base_path('tests/Support/worker.php')])`, selects the files that name it, and the callers of a helper that names it. The selection stays not determinable when a file includes the script, so its code runs in the test process, or when Pest, Composer or the PHPUnit bootstrap loads it. It also stays not determinable when no file names it, or when a file under `tests/` includes a file by a computed path or builds a PHP file name from parts.
 
 A changed class with `#[TypeScript]` that no PHP outside `tests/` names has no graph node, but it does not block determination. The tests that name it, the tests that use a support file that names it, and the tests that run `typescript:transform` are selected. Any other mention of the class, even in a comment, keeps it UNRESOLVED. So does a support file whose users cannot be listed, and application code that runs `typescript:transform`.
 
@@ -246,7 +252,7 @@ A config file is reached through its key. `config/plans.php` is read by `config(
 
 A mapping holds only when richter can list everything it covers. These make the selection not determinable:
 
-- a support file of helper functions that also holds top-level code, `tests/Pest.php`, a support class no test is seen to use, and one that a Pest directory call binds (`pest()->extend(TestCase::class)->in('Feature')`);
+- a support file of helper functions that also holds top-level code, or includes a file that does, a script that a test includes or that no file names, `tests/Pest.php`, a support class no test is seen to use, and one that a Pest directory call binds (`pest()->extend(TestCase::class)->in('Feature')`);
 - a factory richter cannot tie to a model, and one that application code builds models through;
 - a config key that nothing names, one named by a file richter cannot analyse, such as another config file or a provider's bootstrap, and a config file a package provider merges or publishes;
 - a fixture under `tests/` that no test names;

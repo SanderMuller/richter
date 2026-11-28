@@ -2,20 +2,6 @@
 
 namespace SanderMuller\Richter\Analysis;
 
-use PhpParser\Node\Expr\BooleanNot;
-use PhpParser\Node\Expr\FuncCall;
-use PhpParser\Node\Name;
-use PhpParser\Node\Stmt;
-use PhpParser\Node\Stmt\ClassLike;
-use PhpParser\Node\Stmt\Declare_;
-use PhpParser\Node\Stmt\Function_;
-use PhpParser\Node\Stmt\GroupUse;
-use PhpParser\Node\Stmt\If_;
-use PhpParser\Node\Stmt\Namespace_;
-use PhpParser\Node\Stmt\Nop;
-use PhpParser\Node\Stmt\Use_;
-use SanderMuller\Richter\Support\AppFiles;
-
 /**
  * Which test classes use a support file under `tests/`: a trait or base class the tests `use` or
  * extend, a class they import (a browser test's page object), or one they name in a Pest `uses()`
@@ -49,8 +35,33 @@ final class TestSupportUsers
     /** @var array<string, list<string>> file => the functions it declares, lower case */
     private array $functionsIn = [];
 
+    /** @var array<string, list<string>> file => the constants a file of followed functions declares, lower case */
+    private array $constantsIn = [];
+
+    /** @var array<string, true> every file the index was given */
+    private array $known = [];
+
+    /** @var array<string, list<string>> file => the files it includes by a literal path */
+    private array $includesOf = [];
+
+    /** @var array<string, true> files that are no test and run code when they are loaded, or do not parse */
+    private array $codeOnLoad = [];
+
+    /** @var array<string, list<string>> file => the functions of a file that also runs top-level code, lower case */
+    private array $runsOnLoad = [];
+
     /** @var array<string, list<string>> lower-case name => the files that call it, or name it in a string */
     private array $callers = [];
+
+    /** @var array<string, true> files that are no test and parse, but run top-level code */
+    private array $topLevelCode = [];
+
+    private readonly TestFileLoaders $loaders;
+
+    public function __construct()
+    {
+        $this->loaders = new TestFileLoaders();
+    }
 
     public function add(string $source, string $file): void
     {
@@ -93,7 +104,19 @@ final class TestSupportUsers
             $this->classless[$file] = true;
         }
 
+        $this->loaders->add($source, $file);
         $this->addFunctionUse($source, $file);
+    }
+
+    /**
+     * The files that are loaded for every test without an include in `tests/`: Composer's `files`
+     * and the PHPUnit bootstrap.
+     *
+     * @param  list<string>  $files  project-relative paths
+     */
+    public function loadedForEveryTest(array $files): void
+    {
+        $this->loaders->loadedForEveryTest($files);
     }
 
     /** Whether the file declares a class or trait, so that its users can be followed. */
@@ -109,7 +132,37 @@ final class TestSupportUsers
             return false;
         }
 
-        return TestReferenceIndex::runnableOnly([$file]) !== [] || $this->declaresClass($file) || isset($this->functionsIn[$file]);
+        return TestReferenceIndex::runnableOnly([$file]) !== [] || $this->declaresClass($file) || (isset($this->functionsIn[$file]) && $this->blockingInclude($file) === null)
+            || (isset($this->topLevelCode[$file]) && $this->loaders->obstacle($file) === null);
+    }
+
+    /**
+     * The first file the given one includes, directly or through another include, that runs code
+     * of its own or that the index was not given. Null when every include only declares.
+     *
+     * @param  array<string, true>  $seen
+     */
+    private function blockingInclude(string $file, array $seen = []): ?string
+    {
+        $seen[$file] = true;
+
+        foreach ($this->includesOf[$file] ?? [] as $included) {
+            if (isset($seen[$included])) {
+                continue;
+            }
+
+            if (! isset($this->known[$included]) || isset($this->codeOnLoad[$included]) || TestReferenceIndex::runnableOnly([$included]) !== []) {
+                return $included;
+            }
+
+            $further = $this->blockingInclude($included, $seen);
+
+            if ($further !== null) {
+                return $further;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -124,8 +177,45 @@ final class TestSupportUsers
      */
     public function runnableUsersOf(array $files): ?array
     {
-        if (array_any($files, fn (string $file): bool => ! $this->followable($file))) {
-            return null;
+        return $this->walk($files)['users'];
+    }
+
+    /**
+     * Why {@see runnableUsersOf()} gives no tests for the files: the first file it could not
+     * follow, or else that nothing is seen to use them. Ask only when it gives none.
+     *
+     * @param  list<string>  $files
+     */
+    public function whyUnmapped(array $files): string
+    {
+        ['blocked' => $blocked, 'via' => $via] = $this->walk($files);
+
+        if ($blocked === null) {
+            return 'nothing is seen to use or call ' . implode(', ', $files);
+        }
+
+        if ($via === null) {
+            return $this->obstacle($blocked);
+        }
+
+        $names = $this->namesUsed($blocked, $via);
+
+        return $this->obstacle($blocked) . ($names === [] ? " (it names the path of {$via})" : ' (it uses ' . implode(', ', $names) . " from {$via})");
+    }
+
+    /**
+     * The walk behind both: the users, or null, the file that stopped it, and the file it was
+     * reached from.
+     *
+     * @param  list<string>  $files
+     * @return array{users: list<string>|null, blocked: string|null, via: string|null}
+     */
+    private function walk(array $files): array
+    {
+        foreach ($files as $file) {
+            if (! $this->followable($file)) {
+                return ['users' => null, 'blocked' => $file, 'via' => null];
+            }
         }
 
         $pending = $files;
@@ -143,7 +233,7 @@ final class TestSupportUsers
 
             foreach ($this->dependentsOf($file) as $user) {
                 if (! $this->followable($user)) {
-                    return null;
+                    return ['users' => null, 'blocked' => $user, 'via' => $file];
                 }
 
                 $users[$user] = true;
@@ -151,7 +241,41 @@ final class TestSupportUsers
             }
         }
 
-        return TestReferenceIndex::runnableOnly(array_keys($users));
+        return ['users' => TestReferenceIndex::runnableOnly(array_keys($users)), 'blocked' => null, 'via' => null];
+    }
+
+    /**
+     * The classes of one file and the functions of it, as `name()`, that a user of it names.
+     *
+     * @return list<string>
+     */
+    private function namesUsed(string $user, string $file): array
+    {
+        $names = [];
+
+        foreach (array_keys($this->declaredIn, $file, strict: true) as $class) {
+            if (in_array($user, $this->usedBy[$class] ?? [], true)) {
+                $names[] = $class;
+            }
+        }
+
+        foreach ([...$this->functionsIn[$file] ?? [], ...$this->runsOnLoad[$file] ?? []] as $function) {
+            if (in_array($user, $this->callers[$function] ?? [], true)) {
+                $names[] = "{$function}()";
+            }
+        }
+
+        return $names;
+    }
+
+    private function obstacle(string $file): string
+    {
+        return match (true) {
+            isset($this->classless[$file]) => "{$file} applies a support class to a directory through a Pest call",
+            isset($this->topLevelCode[$file]) => "{$file} runs top-level code, and " . $this->loaders->obstacle($file),
+            isset($this->functionsIn[$file]) => "{$file} includes " . $this->blockingInclude($file) . ', which runs top-level code or is not in the test suite',
+            default => "{$file} is no test and declares no class or function",
+        };
     }
 
     /**
@@ -168,8 +292,12 @@ final class TestSupportUsers
             array_push($dependents, ...$this->usedBy[$class] ?? []);
         }
 
-        foreach ($this->functionsIn[$file] ?? [] as $function) {
+        foreach ([...$this->functionsIn[$file] ?? [], ...$this->constantsIn[$file] ?? [], ...$this->runsOnLoad[$file] ?? []] as $function) {
             array_push($dependents, ...$this->callers[$function] ?? []);
+        }
+
+        if (isset($this->topLevelCode[$file])) {
+            array_push($dependents, ...$this->loaders->of($file));
         }
 
         return array_values(array_diff(array_unique($dependents), [$file]));
@@ -182,83 +310,90 @@ final class TestSupportUsers
      */
     private function addFunctionUse(string $source, string $file): void
     {
-        if (preg_match_all('/(?<!->)(?<!::)(?<![\w$\\\\])(?:[\w\\\\]+\\\\)?(\w+)\s*\(|[\'"](?:[\w\\\\]+\\\\)?(\w+)[\'"]/', $source, $words, PREG_SET_ORDER) > 0) {
-            $called = [];
+        $this->known[$file] = true;
 
-            foreach ($words as $word) {
-                $called[strtolower(implode('', array_slice($word, 1)))] = true;
-            }
-
-            // Every name in a `use function` statement, so an alias or a group still counts.
-            if (preg_match_all('/^use\s+function\s+([^;]+);/m', $source, $imports) > 0 && preg_match_all('/\w+/', implode(' ', $imports[1]), $names) > 0) {
-                foreach ($names[0] as $name) {
-                    $called[strtolower($name)] = true;
-                }
-            }
-
-            foreach (array_keys($called) as $name) {
-                $this->callers[(string) $name][] = $file;
-            }
-        }
-
-        if (preg_match('/^\s*function\s+\w+\s*\(/m', $source) !== 1) {
-            return;
-        }
-
-        $statements = AppFiles::parse($source);
-        $functions = [];
-
-        if ($statements === null) {
-            return;
-        }
-
-        // A test runs its own top-level code, and its callers are followed like any helper's.
-        if ((! self::runsCode($statements, $functions) || TestReferenceIndex::runnableOnly([$file]) !== []) && $functions !== []) {
-            $this->functionsIn[$file] = $functions;
+        foreach ($this->calledNames($source, $this->readHelper($source, $file)) as $name) {
+            $this->callers[$name][] = $file;
         }
     }
 
     /**
-     * Collects the functions the statements declare, and says whether anything else runs. A
-     * namespace, an import, a declaration, and a function behind a `function_exists()` guard run
-     * nothing on include.
+     * Records what the file declares and includes, and whether it runs code on load. Returns the
+     * names it only compares, for a file with top-level code: such a name is no call from it.
      *
-     * @param  array<Stmt>  $statements
-     * @param  list<string>  $functions
-     * @param-out list<string>  $functions
+     * @return list<string>
      */
-    private static function runsCode(array $statements, array &$functions): bool
+    private function readHelper(string $source, string $file): array
     {
-        $runs = false;
+        $runnable = TestReferenceIndex::runnableOnly([$file]) !== [];
 
-        foreach ($statements as $statement) {
-            if ($statement instanceof Function_) {
-                $functions[] = $statement->name->toLowerString();
-
-                continue;
-            }
-
-            $runs = match (true) {
-                $statement instanceof Namespace_ => self::runsCode($statement->stmts, $functions) || $runs,
-                $statement instanceof If_ && self::isFunctionExistsGuard($statement) => self::runsCode($statement->stmts, $functions) || $runs,
-                $statement instanceof Use_, $statement instanceof GroupUse, $statement instanceof Declare_, $statement instanceof ClassLike, $statement instanceof Nop => $runs,
-                default => true,
-            };
+        // A test is parsed only for the functions it declares. Every other file is read whole: an
+        // include of it is only safe when it runs no code of its own.
+        if ($runnable && preg_match('/^\s*function\s+\w+\s*\(/m', $source) !== 1) {
+            return [];
         }
 
-        return $runs;
+        $helper = TestHelperFile::read($source, $file);
+
+        if ($helper === null) {
+            $this->codeOnLoad[$file] = true;
+
+            return [];
+        }
+
+        $this->includesOf[$file] = $helper['includes'];
+
+        // A test runs its own top-level code, and its callers are followed like any helper's.
+        if ($helper['functions'] !== [] && (! $helper['runsCode'] || $runnable)) {
+            $this->functionsIn[$file] = $helper['functions'];
+            $this->constantsIn[$file] = $helper['constants'];
+        } elseif ($helper['functions'] !== []) {
+            $this->runsOnLoad[$file] = $helper['functions'];
+        }
+
+        if (! $helper['runsCode'] || $runnable) {
+            return [];
+        }
+
+        $this->codeOnLoad[$file] = true;
+        $this->topLevelCode[$file] = true;
+
+        return $helper['compared'];
     }
 
-    /** `if (! function_exists('x')) { function x() … }`, with no other branch. */
-    private static function isFunctionExistsGuard(If_ $statement): bool
+    /**
+     * The function calls and string callables in a source, lower case. A name in a `use function`
+     * statement counts, so an alias or a group still counts. A string the file only compares is
+     * left out, unless the file also calls the name.
+     *
+     * @param  list<string>  $compared
+     * @return list<string>
+     */
+    private function calledNames(string $source, array $compared): array
     {
-        return $statement->elseifs === []
-            && $statement->else === null
-            && $statement->cond instanceof BooleanNot
-            && $statement->cond->expr instanceof FuncCall
-            && $statement->cond->expr->name instanceof Name
-            && $statement->cond->expr->name->toLowerString() === 'function_exists'
-            && array_all($statement->stmts, static fn (Stmt $stmt): bool => $stmt instanceof Function_);
+        $calls = [];
+        $strings = [];
+
+        preg_match_all('/(?<!->)(?<!::)(?<![\w$\\\\])(?:[\w\\\\]+\\\\)?(\w+)\s*\(|[\'"](?:[\w\\\\]+\\\\)?(\w+)[\'"]/', $source, $words, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
+
+        foreach ($words as [, $call, $string]) {
+            if ($call !== null) {
+                $calls[] = strtolower($call);
+            } elseif ($string !== null) {
+                $strings[] = strtolower($string);
+            }
+        }
+
+        // A constant is read as a bare upper-case word; a class constant follows `::`.
+        if (preg_match_all('/(?<![\w$>:])[A-Z][A-Z0-9_]*(?![\w(])/', $source, $constants) > 0) {
+            array_push($calls, ...array_map(strtolower(...), $constants[0]));
+        }
+
+        if (preg_match_all('/^use\s+function\s+([^;]+);/m', $source, $imports) > 0 && preg_match_all('/\w+/', implode(' ', $imports[1]), $names) > 0) {
+            array_push($calls, ...array_map(strtolower(...), $names[0]));
+        }
+
+        return array_values(array_unique([...$calls, ...array_diff($strings, $compared)]));
     }
 
     /** @return array<string, string> alias => imported FQCN */
