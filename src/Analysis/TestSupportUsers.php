@@ -35,8 +35,11 @@ final class TestSupportUsers
     /** @var array<string, list<string>> file => the functions it declares, lower case */
     private array $functionsIn = [];
 
-    /** @var array<string, list<string>> file => the constants a file of followed functions declares, lower case */
+    /** @var array<string, list<string>> file => the constants a file with no top-level code declares */
     private array $constantsIn = [];
+
+    /** @var array<string, list<string>> upper-case constant name => the files that read it */
+    private array $constantReaders = [];
 
     /** @var array<string, true> every file the index was given */
     private array $known = [];
@@ -275,8 +278,12 @@ final class TestSupportUsers
             array_push($dependents, ...$this->usedBy[$class] ?? []);
         }
 
-        foreach ([...$this->functionsIn[$file] ?? [], ...$this->constantsIn[$file] ?? [], ...$this->runsOnLoad[$file] ?? []] as $function) {
+        foreach ([...$this->functionsIn[$file] ?? [], ...$this->runsOnLoad[$file] ?? []] as $function) {
             array_push($dependents, ...$this->callers[$function] ?? []);
+        }
+
+        foreach ($this->constantsIn[$file] ?? [] as $constant) {
+            array_push($dependents, ...$this->constantReaders[$constant] ?? []);
         }
 
         foreach ($this->includesOf[$file] ?? [] as $included) {
@@ -302,6 +309,13 @@ final class TestSupportUsers
         foreach ($this->calledNames($source) as $name) {
             $this->callers[$name][] = $file;
         }
+
+        // A constant is read as a bare upper-case word; a class constant follows `::`.
+        if (preg_match_all('/(?<![\w$>])(?<!::)[A-Z][A-Z0-9_]*(?![\w(\\\\])/', $source, $constants) > 0) {
+            foreach (array_unique($constants[0]) as $constant) {
+                $this->constantReaders[$constant][] = $file;
+            }
+        }
     }
 
     /** Records what the file declares and includes, and whether it runs code on load. */
@@ -326,9 +340,12 @@ final class TestSupportUsers
         $this->includesOf[$file] = $helper['includes'];
 
         // A test runs its own top-level code, and its callers are followed like any helper's.
+        if (! $helper['runsCode'] || $runnable) {
+            $this->constantsIn[$file] = $helper['constants'];
+        }
+
         if ($helper['functions'] !== [] && (! $helper['runsCode'] || $runnable)) {
             $this->functionsIn[$file] = $helper['functions'];
-            $this->constantsIn[$file] = $helper['constants'];
         } elseif ($helper['functions'] !== []) {
             $this->runsOnLoad[$file] = $helper['functions'];
         }
@@ -360,11 +377,6 @@ final class TestSupportUsers
             } elseif ($string !== null) {
                 $strings[] = strtolower($string);
             }
-        }
-
-        // A constant is read as a bare upper-case word; a class constant follows `::`.
-        if (preg_match_all('/(?<![\w$>:])[A-Z][A-Z0-9_]*(?![\w(])/', $source, $constants) > 0) {
-            array_push($calls, ...array_map(strtolower(...), $constants[0]));
         }
 
         if (preg_match_all('/^use\s+function\s+([^;]+);/m', $source, $imports) > 0 && preg_match_all('/\w+/', implode(' ', $imports[1]), $names) > 0) {

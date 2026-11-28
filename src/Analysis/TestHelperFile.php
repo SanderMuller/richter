@@ -70,7 +70,7 @@ final class TestHelperFile
 
             if ($statement instanceof Const_) {
                 foreach ($statement->consts as $constant) {
-                    $shape['constants'][] = $constant->name->toLowerString();
+                    $shape['constants'][] = $constant->name->toString();
                     // Its readers are found by an upper-case word scan, which cannot see this name.
                     $shape['runsCode'] = $shape['runsCode'] || preg_match('/^[A-Z][A-Z0-9_]*$/', $constant->name->toString()) !== 1;
                 }
@@ -98,7 +98,10 @@ final class TestHelperFile
         }
     }
 
-    /** `__DIR__ . '/Other.php'` as a project-relative path, or null for any other expression. */
+    /**
+     * `__DIR__ . '/Other.php'` as a project-relative path, or null for any other expression and for
+     * a path that leaves the project.
+     */
     private static function includedPath(Expr $path, string $directory): ?string
     {
         if (! $path instanceof Concat || ! $path->left instanceof Dir || ! $path->right instanceof String_) {
@@ -107,7 +110,11 @@ final class TestHelperFile
 
         $parts = [];
 
-        foreach (explode('/', $directory . '/' . ltrim($path->right->value, '/')) as $part) {
+        foreach (explode('/', $directory . $path->right->value) as $part) {
+            if ($part === '..' && $parts === []) {
+                return null;
+            }
+
             match ($part) {
                 '', '.' => null,
                 '..' => array_pop($parts),

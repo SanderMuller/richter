@@ -334,6 +334,68 @@ final class TestSupportFunctionsTest extends TestCase
         }
     }
 
+    /** @return Iterator<string, array{array<string, string>}> */
+    public static function constantReads(): Iterator
+    {
+        $helper = str_replace('<?php', "<?php\n\nrequire_once __DIR__ . '/Shared.php';", self::HELPER);
+
+        yield 'a named argument' => [[
+            'tests/Support/Maintenance.php' => str_replace("\nfunction", "\nconst MAINTENANCE_COMMAND = 'demo:maintain';\n\nfunction", self::HELPER),
+            'tests/Feature/CommandTest.php' => "<?php\nit('runs', fn () => Illuminate\\Support\\Facades\\Artisan::call(command:MAINTENANCE_COMMAND));\n",
+        ]];
+        yield 'a constant of a sibling that declares no function' => [[
+            'tests/Support/Maintenance.php' => $helper,
+            'tests/Support/Shared.php' => "<?php\nconst MAINTENANCE_COMMAND = 'demo:maintain';\n",
+            'tests/Feature/CommandTest.php' => "<?php\nrequire_once __DIR__ . '/../Support/Maintenance.php';\nit('names the command', fn () => expect(MAINTENANCE_COMMAND)->toBeString());\n",
+        ]];
+    }
+
+    /** @param  array<string, string>  $sources */
+    #[Test]
+    #[DataProvider('constantReads')]
+    public function a_test_that_reads_a_constant_is_selected(array $sources): void
+    {
+        $index = new TestReferenceIndex();
+
+        foreach ([...$sources, 'tests/Feature/OtherTest.php' => "<?php\nit('runs', fn () => true);\n"] as $file => $source) {
+            $index->addSource($source, $file);
+        }
+
+        $this->assertSame(['tests/Feature/CommandTest.php'], $index->runnableUsersOf(['tests/Support/Maintenance.php']));
+    }
+
+    #[Test]
+    public function a_constant_that_shares_the_function_name_is_no_call(): void
+    {
+        $selection = $this->select([
+            'tests/Support/worker.php' => "<?php\nconst RUNMAINTENANCE = true;\nif (RUNMAINTENANCE) {\n    echo 1;\n}\n",
+            'tests/Feature/MaintenanceTest.php' => "<?php\nit('runs maintenance', fn () => runMaintenance());\n",
+        ]);
+
+        $this->assertTrue($selection['determinable']);
+        $this->assertSame(['tests/Feature/MaintenanceTest.php'], $selection['tests']);
+    }
+
+    /** @return Iterator<string, array{string}> */
+    public static function includesOfAnotherFile(): Iterator
+    {
+        yield 'a path with no leading slash' => ["__DIR__ . 'Shared.php'"];
+        yield 'a path that leaves the project' => ["__DIR__ . '/../../../tests/Support/Shared.php'"];
+    }
+
+    /** PHP loads a file other than `tests/Support/Shared.php` here, so the declarations there say nothing about it. */
+    #[Test]
+    #[DataProvider('includesOfAnotherFile')]
+    public function an_include_of_another_file_keeps_the_veto(string $path): void
+    {
+        $selection = $this->select([
+            'tests/Support/Shared.php' => "<?php\nfunction shared(): int { return 1; }\n",
+            'tests/Feature/MaintenanceTest.php' => "<?php\nit('runs maintenance', fn () => runMaintenance());\n",
+        ], str_replace('<?php', "<?php\n\nrequire_once {$path};", self::HELPER));
+
+        $this->assertFalse($selection['determinable']);
+    }
+
     #[Test]
     public function a_function_wrapped_in_a_function_exists_guard_is_followed(): void
     {
