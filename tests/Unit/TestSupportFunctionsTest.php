@@ -324,6 +324,17 @@ final class TestSupportFunctionsTest extends TestCase
         $this->assertNull($index->runnableUsersOf(['tests/Feature/BootTest.php'], includesChanged: true));
     }
 
+    /** PHP keywords are case-insensitive. */
+    #[Test]
+    public function a_changed_include_in_capitals_of_a_file_that_runs_code_keeps_the_veto(): void
+    {
+        $index = new TestReferenceIndex();
+        $index->addSource("<?php\nputenv('MODE=test');\n", 'tests/Support/boot.php');
+        $index->addSource("<?php\nREQUIRE_ONCE __DIR__ . '/../Support/boot.php';\nit('runs', fn () => true);\n", 'tests/Feature/BootTest.php');
+
+        $this->assertNull($index->runnableUsersOf(['tests/Feature/BootTest.php'], includesChanged: true));
+    }
+
     /** An include by a path that is not a literal can load a file that runs code for every test. */
     #[Test]
     public function a_changed_include_by_a_computed_path_keeps_the_veto(): void

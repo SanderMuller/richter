@@ -1143,6 +1143,7 @@ final class ChangedSymbolsTest extends TestCase
             'tests/Feature/PathTest.php' => ["<?php\nrequire_once\n    __DIR__ . '/../Support/Helpers.php';\n", "<?php\nrequire_once\n    dirname(__DIR__) . '/Support/Helpers.php';\n"],
             'tests/Feature/BodyTest.php' => ["<?php\nrequire_once __DIR__ . '/boot.php';\n" . substr($test, 6), "<?php\nrequire_once __DIR__ . '/boot.php';\nit('runs', fn () => true);\n"],
             'tests/Feature/AssertTest.php' => [$test, str_replace('User.php', 'Post.php', $test)],
+            'tests/Feature/OrderTest.php' => ["<?php\nrequire_once __DIR__ . '/a.php';\nrequire_once __DIR__ . '/b.php';\n", "<?php\nrequire_once __DIR__ . '/b.php';\nrequire_once __DIR__ . '/a.php';\n"],
         ];
         $fakes = ['*merge-base*' => Process::result("abc123\n"), '*diff*' => Process::result(implode('', array_map($this->addedLineDiff(...), array_keys($sources))))];
 
@@ -1155,7 +1156,7 @@ final class ChangedSymbolsTest extends TestCase
 
         $resolved = ChangedSymbols::resolveWithScope('base-ref', 'head-ref');
 
-        $this->assertSame(['tests/Feature/AddsTest.php', 'tests/Feature/DropsTest.php', 'tests/Feature/PathTest.php'], $resolved['includeChanged']);
+        $this->assertSame(['tests/Feature/AddsTest.php', 'tests/Feature/DropsTest.php', 'tests/Feature/PathTest.php', 'tests/Feature/OrderTest.php'], $resolved['includeChanged']);
         $this->assertSame(['tests/Feature/DropsTest.php', 'tests/Feature/PathTest.php'], $resolved['includeRemoved']);
     }
 

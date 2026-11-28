@@ -304,6 +304,25 @@ final class NamedFileImpactTest extends TestCase
     }
 
     #[Test]
+    public function every_path_into_the_directory_names_the_changed_file_when_its_files_are_too_many_to_list(): void
+    {
+        $project = [
+            'tests/Fixtures/prices/basic.json' => '{}',
+            'tests/Feature/PremiumTest.php' => "<?php\n\$json = file_get_contents(base_path('tests/Fixtures/prices/premium-0.json'));\n",
+        ];
+
+        foreach (range(0, 99) as $i) {
+            $project['tests/Fixtures/prices/premium-' . $i . str_repeat('x', 120) . '.json'] = '{}';
+        }
+
+        $project['tests/Fixtures/prices/premium-0.json'] = '{}';
+
+        $impact = $this->assess(['tests/Fixtures/prices/basic.json'], $project);
+
+        $this->assertSame(['tests/Feature/PremiumTest.php'], $impact['selected']);
+    }
+
+    #[Test]
     public function a_file_whose_name_begins_the_changed_one_does_not_hide_a_path_to_it(): void
     {
         $impact = $this->assess(['tests/Fixtures/prices/basic.json.dist'], [

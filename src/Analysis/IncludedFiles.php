@@ -58,8 +58,9 @@ final class IncludedFiles
     }
 
     /**
-     * Every include expression of a source as printed code, sorted. An empty list for a missing
-     * file, null for one that does not parse.
+     * Every include expression of a source as printed code, in source order: two included files
+     * can declare the same guarded function, and the first one loaded wins. An empty list for a
+     * missing file, null for one that does not parse.
      *
      * @return list<string>|null
      */
@@ -76,10 +77,8 @@ final class IncludedFiles
         }
 
         $printer = new Standard();
-        $includes = array_map($printer->prettyPrintExpr(...), new NodeFinder()->findInstanceOf($statements, Include_::class));
-        sort($includes);
 
-        return $includes;
+        return array_values(array_map($printer->prettyPrintExpr(...), new NodeFinder()->findInstanceOf($statements, Include_::class)));
     }
 
     /**

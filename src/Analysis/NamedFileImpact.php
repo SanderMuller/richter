@@ -48,6 +48,9 @@ final class NamedFileImpact
     /** The most files of a fixture directory one pattern lists; see {@see notAnotherFileOf()}. */
     private const int MAX_LISTED_FILES = 200;
 
+    /** The longest lookahead {@see notAnotherFileOf()} builds, well under PCRE's pattern limit. */
+    private const int MAX_LOOKAHEAD_BYTES = 8_000;
+
     /** The most bytes {@see notReferringTo()} reads before it keeps every file of the directory. */
     private const int MAX_READ_BYTES = 32_000_000;
 
@@ -334,8 +337,10 @@ final class NamedFileImpact
         }
 
         $others = $this->notReferringTo($name, $others, $directory);
+        $lookahead = '(?!(?:' . implode('|', array_map(static fn (string $other): string => preg_quote($other, '/'), $others)) . '))';
 
-        return $others === [] ? '' : '(?!(?:' . implode('|', array_map(static fn (string $other): string => preg_quote($other, '/'), $others)) . '))';
+        // PCRE refuses a pattern past its size limit, and a long list of long names reaches it.
+        return $others === [] || strlen($lookahead) > self::MAX_LOOKAHEAD_BYTES ? '' : $lookahead;
     }
 
     /**

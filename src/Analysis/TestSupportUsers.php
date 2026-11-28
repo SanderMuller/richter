@@ -344,7 +344,7 @@ final class TestSupportUsers
 
         // A test is parsed only for the functions it declares and the files it includes. Every other
         // file is read whole: an include of it is only safe when it runs no code of its own.
-        if ($runnable && preg_match('/^\s*function\s+\w+\s*\(|\b(?:include|require)(?:_once)?\b/m', $source) !== 1) {
+        if ($runnable && preg_match('/^\s*function\s+\w+\s*\(|\b(?:include|require)(?:_once)?\b/im', $source) !== 1) {
             return;
         }
 
