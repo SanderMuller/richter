@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use Override;
 use PHPUnit\Framework\Attributes\Test;
+use RuntimeException;
 use SanderMuller\Richter\Analysis\TestReferenceIndex;
 use SanderMuller\Richter\Graph\CodeGraph;
 use SanderMuller\Richter\Tests\TestCase;
@@ -62,6 +63,36 @@ final class TestReferenceIndexTest extends TestCase
 
         $this->assertTrue($index->hasReference(CodeDetectChangesCommand::class));
         $this->assertSame(['tests/Feature/DetectTest.php'], $index->testsReferencing(CodeDetectChangesCommand::class));
+    }
+
+    #[Test]
+    public function a_command_class_is_referenced_by_a_test_that_runs_it_by_an_alias(): void
+    {
+        $command = Artisan::all()['code:detect-changes'];
+        $command->setAliases(['code:changes']);
+        Artisan::registerCommand($command);
+
+        $index = new TestReferenceIndex();
+        $index->addSource("<?php\nit('detects', fn () => \$this->artisan('code:changes'));\n", 'tests/Feature/AliasTest.php');
+
+        $this->assertSame(['tests/Feature/AliasTest.php'], $index->testsReferencing(CodeDetectChangesCommand::class));
+    }
+
+    #[Test]
+    public function an_entry_class_that_fails_to_load_is_not_answered(): void
+    {
+        $loader = static function (string $class): void {
+            if ($class === 'App\\Listeners\\BrokenListener') {
+                throw new RuntimeException('parent class missing');
+            }
+        };
+        spl_autoload_register($loader);
+
+        try {
+            $this->assertNull(new TestReferenceIndex()->hasReference('App\\Listeners\\BrokenListener'));
+        } finally {
+            spl_autoload_unregister($loader);
+        }
     }
 
     #[Test]

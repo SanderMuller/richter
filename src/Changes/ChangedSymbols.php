@@ -49,7 +49,7 @@ final class ChangedSymbols
      *   uncommitted and staged edits are included and line up with {@see headSource()}'s working-tree
      *   read (no hunk/source desync); any other ref replays its committed tree via `$base...$head`,
      *   reading both sides from git so a historical diff (e.g. a benchmark fix commit) is unaffected.
-     * @return array{changed: list<ChangedFileSymbols>, outOfScope: list<string>, includeChanged: list<string>}
+     * @return array{changed: list<ChangedFileSymbols>, outOfScope: list<string>, includeChanged: list<string>, includeRemoved: list<string>}
      *
      * @throws RuntimeException when the git diff fails (missing base ref / not a checkout).
      */
@@ -189,7 +189,7 @@ final class ChangedSymbols
             static fn (string $file): ?string => self::headSource($head, $file, $prefix),
         ));
 
-        return ['changed' => $changed, 'outOfScope' => $outOfScope, 'includeChanged' => IncludedFiles::withChangedIncludes($outOfScopeHunks)];
+        return ['changed' => $changed, 'outOfScope' => $outOfScope, 'includeChanged' => IncludedFiles::withChangedIncludes($outOfScopeHunks), 'includeRemoved' => IncludedFiles::withRemovedIncludes($outOfScopeHunks)];
     }
 
     /**

@@ -287,6 +287,29 @@ final class UnreadFileImpactTest extends TestCase
         $this->assertSame($vetoed, $impact['vetoed']);
     }
 
+    /** A test that relied on the include the diff removed is found only in the base revision. */
+    #[Test]
+    public function a_changed_file_that_drops_an_include_withdraws_the_selection(): void
+    {
+        $index = new TestReferenceIndex();
+        $index->addSource("<?php\nit('runs', fn () => true);\n", 'tests/Feature/MaintenanceTest.php');
+        $index->addSource("<?php\nfunction runMaintenance(): void {}\n", 'tests/Support/Maintenance.php');
+        $index->addSource("<?php\nit('maintains', fn () => runMaintenance());\n", 'tests/Feature/CallerTest.php');
+
+        $impact = UnreadFileImpact::assess(
+            ['tests/Support/Maintenance.php'],
+            static fn (): TestReferenceIndex => $index,
+            static fn (): CodeGraph => new CodeGraph([], hasUnparseableFiles: false),
+            static fn (string $file): ?string => null,
+            sys_get_temp_dir() . '/richter-no-such-project',
+            changedTests: ['tests/Feature/MaintenanceTest.php'],
+            includeChanged: ['tests/Feature/MaintenanceTest.php', 'tests/Support/Maintenance.php'],
+            includeRemoved: ['tests/Feature/MaintenanceTest.php', 'tests/Support/Maintenance.php'],
+        );
+
+        $this->assertSame(['tests/Feature/MaintenanceTest.php', 'tests/Support/Maintenance.php'], $impact['vetoed']);
+    }
+
     #[Test]
     public function a_reader_the_diff_also_changed_is_seeded_whole(): void
     {

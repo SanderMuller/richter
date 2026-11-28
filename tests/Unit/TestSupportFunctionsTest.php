@@ -324,6 +324,17 @@ final class TestSupportFunctionsTest extends TestCase
         $this->assertNull($index->runnableUsersOf(['tests/Feature/BootTest.php'], includesChanged: true));
     }
 
+    /** An include by a path that is not a literal can load a file that runs code for every test. */
+    #[Test]
+    public function a_changed_include_by_a_computed_path_keeps_the_veto(): void
+    {
+        $index = new TestReferenceIndex();
+        $index->addSource("<?php\nrequire_once base_path('tests/Support/boot.php');\nit('runs', fn () => true);\n", 'tests/Feature/BootTest.php');
+
+        $this->assertSame([], $index->runnableUsersOf(['tests/Feature/BootTest.php']));
+        $this->assertNull($index->runnableUsersOf(['tests/Feature/BootTest.php'], includesChanged: true));
+    }
+
     #[Test]
     public function a_test_that_reads_a_constant_of_the_helper_uses_it(): void
     {

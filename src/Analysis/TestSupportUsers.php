@@ -47,6 +47,9 @@ final class TestSupportUsers
     /** @var array<string, list<string>> file => the files it includes by a literal path */
     private array $includesOf = [];
 
+    /** @var array<string, true> files with an include whose path is not a literal, or that do not parse */
+    private array $includesUnread = [];
+
     /** @var array<string, true> files that are no test and run code when they are loaded, or do not parse */
     private array $codeOnLoad = [];
 
@@ -176,8 +179,9 @@ final class TestSupportUsers
             return $this->walk($files)['users'];
         }
 
-        // An included file that runs code on load runs it for every test in the process.
-        if (array_any($files, fn (string $file): bool => $this->blockingInclude($file) !== null)) {
+        // An included file that runs code on load runs it for every test in the process, and so may
+        // a file an include loads by a path that is not a literal.
+        if (array_any($files, fn (string $file): bool => isset($this->includesUnread[$file]) || $this->blockingInclude($file) !== null)) {
             return null;
         }
 
@@ -348,11 +352,16 @@ final class TestSupportUsers
 
         if ($helper === null) {
             $this->codeOnLoad[$file] = true;
+            $this->includesUnread[$file] = true;
 
             return;
         }
 
         $this->includesOf[$file] = $helper['includes'];
+
+        if (preg_match_all(IncludedFiles::KEYWORD, $source) > count($helper['includes'])) {
+            $this->includesUnread[$file] = true;
+        }
 
         $this->untracked[$file] = $helper['untracked'];
 

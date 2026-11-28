@@ -1137,6 +1137,7 @@ final class ChangedSymbolsTest extends TestCase
     {
         $diff = "diff --git a/tests/Feature/AddsTest.php b/tests/Feature/AddsTest.php\n--- a/tests/Feature/AddsTest.php\n+++ b/tests/Feature/AddsTest.php\n@@ -0,0 +1,1 @@\n+require_once __DIR__ . '/../Support/Helpers.php';\n"
             . "diff --git a/tests/Feature/DropsTest.php b/tests/Feature/DropsTest.php\n--- a/tests/Feature/DropsTest.php\n+++ b/tests/Feature/DropsTest.php\n@@ -1,1 +0,0 @@\n-include __DIR__ . '/boot.php';\n"
+            . "diff --git a/tests/Feature/PathTest.php b/tests/Feature/PathTest.php\n--- a/tests/Feature/PathTest.php\n+++ b/tests/Feature/PathTest.php\n@@ -3,1 +3,1 @@\n-    __DIR__ . '/../Support/Old.php'\n+    __DIR__ . '/../Support/New.php'\n"
             . $this->addedLineDiff('tests/Feature/BodyTest.php');
 
         $this->fakeGit([
@@ -1147,7 +1148,8 @@ final class ChangedSymbolsTest extends TestCase
 
         $resolved = ChangedSymbols::resolveWithScope('base-ref', 'head-ref');
 
-        $this->assertSame(['tests/Feature/AddsTest.php', 'tests/Feature/DropsTest.php'], $resolved['includeChanged']);
+        $this->assertSame(['tests/Feature/AddsTest.php', 'tests/Feature/DropsTest.php', 'tests/Feature/PathTest.php'], $resolved['includeChanged']);
+        $this->assertSame(['tests/Feature/DropsTest.php', 'tests/Feature/PathTest.php'], $resolved['includeRemoved']);
     }
 
     #[Test]

@@ -166,8 +166,11 @@ final class GraphCache
      * lacks the `action-to-job` edges the second one draws. The same version draws the `mcp-*` edges
      * of a `laravel/mcp` server: its route to its `mcp::` node, and that node to each tool, resource
      * and prompt. A 32 entry lacks them, so a tool reaches no entry point.
+     *
+     * 33 → 34: a `command-handler` edge from each console command node to its class's `handle`. A
+     * 33 entry lacks it, so a change to `handle()` reaches no command node.
      */
-    private const int FORMAT_VERSION = 33;
+    private const int FORMAT_VERSION = 34;
 
     private ?CodeGraph $memoized = null;
 

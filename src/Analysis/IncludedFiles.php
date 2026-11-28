@@ -10,8 +10,17 @@ namespace SanderMuller\Richter\Analysis;
  */
 final class IncludedFiles
 {
+    /** An include keyword. */
+    public const string KEYWORD = '/\b(?:include|require)(?:_once)?\b/i';
+
     /**
-     * The changed files whose diff adds or removes an `include` or `require` line.
+     * A line that can be part of an include: the keyword, or a PHP file name in quotes, which is
+     * the line a multi-line `require_once` changes when only its path changes.
+     */
+    private const string LINE = '/\b(?:include|require)(?:_once)?\b|\.php[\'"]/i';
+
+    /**
+     * The changed files whose diff adds or removes a line that can be part of an include.
      *
      * @param  array<string, array{added: list<array{line: int, text: string}>, removed: list<array{line: int, text: string}>, ...}>  $hunks  file => its hunk
      * @return list<string>
@@ -20,7 +29,23 @@ final class IncludedFiles
     {
         return array_keys(array_filter(
             $hunks,
-            static fn (array $hunk): bool => preg_grep('/\b(?:include|require)(?:_once)?\b/i', array_column([...$hunk['added'], ...$hunk['removed']], 'text')) !== [],
+            static fn (array $hunk): bool => preg_grep(self::LINE, array_column([...$hunk['added'], ...$hunk['removed']], 'text')) !== [],
+        ));
+    }
+
+    /**
+     * The changed files whose diff removes a line that can be part of an include. What the removed
+     * include loaded is in the base revision only, and a test that used it is not found from the
+     * file as it is now.
+     *
+     * @param  array<string, array{removed: list<array{line: int, text: string}>, ...}>  $hunks  file => its hunk
+     * @return list<string>
+     */
+    public static function withRemovedIncludes(array $hunks): array
+    {
+        return array_keys(array_filter(
+            $hunks,
+            static fn (array $hunk): bool => preg_grep(self::LINE, array_column($hunk['removed'], 'text')) !== [],
         ));
     }
 

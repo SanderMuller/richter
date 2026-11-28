@@ -98,9 +98,11 @@ final class UnreadFileImpact
      * @param  string  $projectRoot  where {@see NamedFileImpact} reads who names a file
      * @param  list<string>  $changedTests  the runnable tests the diff changed, which other tests may extend
      * @param  list<string>  $includeChanged  the changed files whose diff adds or removes an include
+     * @param  list<string>  $includeRemoved  the changed files whose diff removes an include: their
+     *   users are not known
      * @return UnreadImpact
      */
-    public static function assess(array $files, Closure $tests, Closure $graph, Closure $sourceOf, string $projectRoot, array $changedTests = [], array $includeChanged = []): array
+    public static function assess(array $files, Closure $tests, Closure $graph, Closure $sourceOf, string $projectRoot, array $changedTests = [], array $includeChanged = [], array $includeRemoved = []): array
     {
         $impact = self::none();
         $named = [];
@@ -111,7 +113,7 @@ final class UnreadFileImpact
         // A changed test that other tests extend or use: an abstract `BaseApiTest` runs nothing
         // itself, and what it changed runs in every test under it.
         foreach ($changedTests as $file) {
-            $users = $tests()->runnableUsersOf([$file], in_array($file, $includeChanged, true));
+            $users = self::usersAfterIncludeChange($file, $tests(), $includeChanged, $includeRemoved);
             self::record($impact, $file, 'support', $users);
         }
 
@@ -119,7 +121,7 @@ final class UnreadFileImpact
             $php = str_ends_with($file, '.php');
 
             if ($php && str_starts_with($file, 'tests/')) {
-                self::record($impact, $file, 'support', self::usersOfSupportFile($file, $tests(), in_array($file, $includeChanged, true)));
+                self::record($impact, $file, 'support', self::usersOfSupportFile($file, $tests(), $includeChanged, $includeRemoved));
 
                 continue;
             }
@@ -310,13 +312,28 @@ final class UnreadFileImpact
      * And an empty list is unknown, not unused. A class with no user can be used by a convention no
      * scan reads: a request factory that a library finds by the form request's name.
      *
+     * @param  list<string>  $includeChanged
+     * @param  list<string>  $includeRemoved
      * @return list<string>|null
      */
-    private static function usersOfSupportFile(string $file, TestReferenceIndex $tests, bool $includesChanged): ?array
+    private static function usersOfSupportFile(string $file, TestReferenceIndex $tests, array $includeChanged, array $includeRemoved): ?array
     {
-        $users = $tests->runnableUsersOf([$file], $includesChanged);
+        $users = self::usersAfterIncludeChange($file, $tests, $includeChanged, $includeRemoved);
 
         return $users === null || $users === [] ? null : $users;
+    }
+
+    /**
+     * The runnable users of a changed file under `tests/`. Null when its diff removes an include:
+     * what that include loaded is in the base revision only.
+     *
+     * @param  list<string>  $includeChanged
+     * @param  list<string>  $includeRemoved
+     * @return list<string>|null
+     */
+    private static function usersAfterIncludeChange(string $file, TestReferenceIndex $tests, array $includeChanged, array $includeRemoved): ?array
+    {
+        return in_array($file, $includeRemoved, true) ? null : $tests->runnableUsersOf([$file], in_array($file, $includeChanged, true));
     }
 
     /**

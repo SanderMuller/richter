@@ -300,7 +300,9 @@ final class NamedFileImpact
      * A lookahead that skips the directory when the full name of another file in it follows:
      * `'prices/premium.json'` names that file, not `prices/basic.json`. A file whose name begins
      * the changed file's name is not listed, because `'prices/basic.json' . $suffix` can still
-     * name `basic.json.dist`. A directory with too many files to list gets no lookahead.
+     * name `basic.json.dist`. A directory with too many files to list gets no lookahead. A
+     * directory taken from a sibling's path at runtime (`dirname(...)`) is a path put together at
+     * runtime, which the class does not find.
      */
     private function notAnotherFileOf(string $file): string
     {

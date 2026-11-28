@@ -70,17 +70,27 @@ final readonly class ConsoleReferences
      */
     public function resolveClass(string $class): ?array
     {
-        if (! str_contains($class, '\\Console\\Commands\\') && ! is_subclass_of($class, IlluminateCommand::class)) {
-            return ['referenced' => isset($this->classes[$class]), 'tests' => $this->classes[$class] ?? []];
-        }
-
         try {
-            $name = array_search($class, array_map(get_class(...), Artisan::all()), strict: true);
+            if (! str_contains($class, '\\Console\\Commands\\') && ! is_subclass_of($class, IlluminateCommand::class)) {
+                return ['referenced' => isset($this->classes[$class]), 'tests' => $this->classes[$class] ?? []];
+            }
+
+            // An alias is registered under its own name, and a test may run the command by it.
+            $names = array_keys(array_map(get_class(...), Artisan::all()), $class, strict: true);
         } catch (Throwable) {
             return null;
         }
 
-        return is_string($name) ? $this->resolveName($name) : null;
+        $answers = array_map(fn (int|string $name): ?array => $this->resolveName((string) $name), $names);
+
+        if ($answers === [] || in_array(null, $answers, true)) {
+            return null;
+        }
+
+        return [
+            'referenced' => array_any($answers, static fn (array $answer): bool => $answer['referenced']),
+            'tests' => $this->unique(array_merge(...array_column($answers, 'tests'))),
+        ];
     }
 
     /**
