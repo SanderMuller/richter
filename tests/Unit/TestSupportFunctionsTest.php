@@ -292,7 +292,36 @@ final class TestSupportFunctionsTest extends TestCase
         $index->addSource("<?php\nrequire_once __DIR__ . '/../Support/Maintenance.php';\nit('shares', fn () => expect(shared())->toBe(1));\n", 'tests/Feature/SharedTest.php');
         $index->addSource("<?php\nit('runs', fn () => true);\n", 'tests/Feature/OtherTest.php');
 
-        $this->assertSame(['tests/Feature/SharedTest.php'], $index->runnableUsersOf(['tests/Support/Maintenance.php']));
+        $this->assertSame(['tests/Feature/SharedTest.php'], $index->runnableUsersOf(['tests/Support/Maintenance.php'], includesChanged: true));
+        $this->assertSame([], $index->runnableUsersOf(['tests/Support/Maintenance.php']));
+    }
+
+    /**
+     * A test that loads a helper does not use the helper's other callers. Those depend on the test
+     * only through its include, so only a change to that include reaches them.
+     */
+    #[Test]
+    public function a_changed_test_reaches_the_callers_of_what_it_includes_only_when_its_includes_changed(): void
+    {
+        $index = new TestReferenceIndex();
+        $index->addSource(self::HELPER, 'tests/Support/Maintenance.php');
+        $index->addSource(self::WORKER, 'tests/Support/worker.php');
+        $index->addSource("<?php\nrequire_once __DIR__ . '/../Support/Maintenance.php';\nit('runs maintenance', fn () => runMaintenance());\n", 'tests/Feature/MaintenanceTest.php');
+
+        $this->assertSame([], $index->runnableUsersOf(['tests/Feature/MaintenanceTest.php']));
+        $this->assertNull($index->runnableUsersOf(['tests/Feature/MaintenanceTest.php'], includesChanged: true));
+    }
+
+    /** Pest runs every test in one process, so code an included file runs on load reaches them all. */
+    #[Test]
+    public function a_changed_include_of_a_file_that_runs_code_keeps_the_veto(): void
+    {
+        $index = new TestReferenceIndex();
+        $index->addSource("<?php\nputenv('MODE=test');\n", 'tests/Support/boot.php');
+        $index->addSource("<?php\nrequire_once __DIR__ . '/../Support/boot.php';\nit('runs', fn () => true);\n", 'tests/Feature/BootTest.php');
+
+        $this->assertSame([], $index->runnableUsersOf(['tests/Feature/BootTest.php']));
+        $this->assertNull($index->runnableUsersOf(['tests/Feature/BootTest.php'], includesChanged: true));
     }
 
     #[Test]
@@ -303,7 +332,7 @@ final class TestSupportFunctionsTest extends TestCase
         $index->addSource("<?php\nit('names the command', fn () => expect(MAINTENANCE_COMMAND)->toBe('demo:maintain'));\n", 'tests/Feature/CommandTest.php');
         $index->addSource("<?php\nit('runs', fn () => expect(Foo::MAINTENANCE_COMMAND)->toBeString());\n", 'tests/Feature/OtherTest.php');
 
-        $this->assertSame(['tests/Feature/CommandTest.php'], $index->runnableUsersOf(['tests/Support/Maintenance.php']));
+        $this->assertSame(['tests/Feature/CommandTest.php'], $index->runnableUsersOf(['tests/Support/Maintenance.php'], includesChanged: true));
     }
 
     /** @return Iterator<string, array{array<string, string>, bool}> */
@@ -376,7 +405,7 @@ final class TestSupportFunctionsTest extends TestCase
             $index->addSource($source, $file);
         }
 
-        $this->assertSame(['tests/Feature/CommandTest.php'], $index->runnableUsersOf(['tests/Support/Maintenance.php']));
+        $this->assertSame(['tests/Feature/CommandTest.php'], $index->runnableUsersOf(['tests/Support/Maintenance.php'], includesChanged: true));
     }
 
     #[Test]

@@ -8,6 +8,7 @@ use SanderMuller\Richter\Analysis\Hazards\GuardCalls;
 use SanderMuller\Richter\Analysis\Hazards\GuardMiddleware;
 use SanderMuller\Richter\Analysis\Hazards\HazardLanes;
 use SanderMuller\Richter\Analysis\Hazards\ModelTables;
+use SanderMuller\Richter\Analysis\IncludedFiles;
 use SanderMuller\Richter\Analysis\RequestFieldParser;
 use SanderMuller\Richter\Analysis\ResourceKeyParser;
 use SanderMuller\Richter\Support\Fqcn;
@@ -48,7 +49,7 @@ final class ChangedSymbols
      *   uncommitted and staged edits are included and line up with {@see headSource()}'s working-tree
      *   read (no hunk/source desync); any other ref replays its committed tree via `$base...$head`,
      *   reading both sides from git so a historical diff (e.g. a benchmark fix commit) is unaffected.
-     * @return array{changed: list<ChangedFileSymbols>, outOfScope: list<string>}
+     * @return array{changed: list<ChangedFileSymbols>, outOfScope: list<string>, includeChanged: list<string>}
      *
      * @throws RuntimeException when the git diff fails (missing base ref / not a checkout).
      */
@@ -95,6 +96,8 @@ final class ChangedSymbols
 
         $changed = [];
         $outOfScope = [];
+        // The hunks of the files no lane reads, for the include lines they change.
+        $outOfScopeHunks = [];
 
         // One checker shared across every classified file: its instance cache bounds the model
         // scan to once per invocation, while a fresh run always rebuilds the set — a relation
@@ -162,6 +165,7 @@ final class ChangedSymbols
             // reporting it would make the note noisiest on exactly the churn the user silenced.
             if (! $frontendChanges->isDeliberatelyIgnored($file)) {
                 $outOfScope[] = $file;
+                $outOfScopeHunks[$file] = $hunk;
             }
         }
 
@@ -185,7 +189,7 @@ final class ChangedSymbols
             static fn (string $file): ?string => self::headSource($head, $file, $prefix),
         ));
 
-        return ['changed' => $changed, 'outOfScope' => $outOfScope];
+        return ['changed' => $changed, 'outOfScope' => $outOfScope, 'includeChanged' => IncludedFiles::withChangedIncludes($outOfScopeHunks)];
     }
 
     /**

@@ -313,11 +313,13 @@ final class TestReferenceIndex
      * helper functions under `tests/` that a reference was found in. Null when a user cannot be mapped ({@see TestSupportUsers}).
      *
      * @param  list<string>  $files
+     * @param  bool  $includesChanged  whether the files' include lines changed, so the callers of
+     *   what they include are reached too
      * @return list<string>|null
      */
-    public function runnableUsersOf(array $files): ?array
+    public function runnableUsersOf(array $files, bool $includesChanged = false): ?array
     {
-        return $this->supportUsers->runnableUsersOf($files);
+        return $this->supportUsers->runnableUsersOf($files, $includesChanged);
     }
 
     /**

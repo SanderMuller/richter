@@ -164,12 +164,24 @@ final class TestSupportUsers
      * `uses()->in()` call in `tests/Pest.php` or a Pest dataset file, applies to tests this scan does
      * not resolve. That holds for a given file as much as for a user found on the way.
      *
+     * When the files' include lines changed, the files they include count as changed as well: an
+     * include can make another file's functions available to code that never loads it itself.
+     *
      * @param  list<string>  $files
      * @return list<string>|null
      */
-    public function runnableUsersOf(array $files): ?array
+    public function runnableUsersOf(array $files, bool $includesChanged = false): ?array
     {
-        return $this->walk($files)['users'];
+        if (! $includesChanged) {
+            return $this->walk($files)['users'];
+        }
+
+        // An included file that runs code on load runs it for every test in the process.
+        if (array_any($files, fn (string $file): bool => $this->blockingInclude($file) !== null)) {
+            return null;
+        }
+
+        return $this->walk($files, IncludedFiles::reachedFrom($this->includesOf, $files))['users'];
     }
 
     /**
@@ -200,9 +212,11 @@ final class TestSupportUsers
      * reached from.
      *
      * @param  list<string>  $files
+     * @param  list<string>  $included  files the given ones include whose users count as well; they
+     *   need not declare anything to follow, only run no code on load
      * @return array{users: list<string>|null, blocked: string|null, via: string|null}
      */
-    private function walk(array $files): array
+    private function walk(array $files, array $included = []): array
     {
         foreach ($files as $file) {
             if (! $this->followable($file)) {
@@ -210,7 +224,7 @@ final class TestSupportUsers
             }
         }
 
-        $pending = $files;
+        $pending = [...$files, ...$included];
         $seen = [];
         $users = [];
 
@@ -273,15 +287,12 @@ final class TestSupportUsers
 
     /**
      * The files whose code runs the given file's code: the users of the classes it declares, and the
-     * callers of its functions and constants and of those of the files it includes. A test can load
-     * a helper only to reach a function of a file the helper includes.
+     * callers of its functions and the readers of its constants.
      *
-     * @param  array<string, true>  $seen
      * @return list<string>
      */
-    private function dependentsOf(string $file, array &$seen = []): array
+    private function dependentsOf(string $file): array
     {
-        $seen[$file] = true;
         $dependents = [];
 
         foreach (array_keys($this->declaredIn, $file, strict: true) as $class) {
@@ -294,12 +305,6 @@ final class TestSupportUsers
 
         foreach ($this->constantsIn[$file] ?? [] as $constant) {
             array_push($dependents, ...$this->constantReaders[$constant] ?? []);
-        }
-
-        foreach ($this->includesOf[$file] ?? [] as $included) {
-            if (! isset($seen[$included])) {
-                array_push($dependents, ...$this->dependentsOf($included, $seen));
-            }
         }
 
         return array_values(array_diff(array_unique($dependents), [$file]));
@@ -333,9 +338,9 @@ final class TestSupportUsers
     {
         $runnable = TestReferenceIndex::runnableOnly([$file]) !== [];
 
-        // A test is parsed only for the functions it declares. Every other file is read whole: an
-        // include of it is only safe when it runs no code of its own.
-        if ($runnable && preg_match('/^\s*function\s+\w+\s*\(/m', $source) !== 1) {
+        // A test is parsed only for the functions it declares and the files it includes. Every other
+        // file is read whole: an include of it is only safe when it runs no code of its own.
+        if ($runnable && preg_match('/^\s*function\s+\w+\s*\(|\b(?:include|require)(?:_once)?\b/m', $source) !== 1) {
             return;
         }
 

@@ -1133,6 +1133,24 @@ final class ChangedSymbolsTest extends TestCase
     }
 
     #[Test]
+    public function a_changed_file_whose_include_lines_changed_is_reported(): void
+    {
+        $diff = "diff --git a/tests/Feature/AddsTest.php b/tests/Feature/AddsTest.php\n--- a/tests/Feature/AddsTest.php\n+++ b/tests/Feature/AddsTest.php\n@@ -0,0 +1,1 @@\n+require_once __DIR__ . '/../Support/Helpers.php';\n"
+            . "diff --git a/tests/Feature/DropsTest.php b/tests/Feature/DropsTest.php\n--- a/tests/Feature/DropsTest.php\n+++ b/tests/Feature/DropsTest.php\n@@ -1,1 +0,0 @@\n-include __DIR__ . '/boot.php';\n"
+            . $this->addedLineDiff('tests/Feature/BodyTest.php');
+
+        $this->fakeGit([
+            '*merge-base*' => Process::result("abc123\n"),
+            '*diff*' => Process::result($diff),
+            '*show*' => Process::result(''),
+        ]);
+
+        $resolved = ChangedSymbols::resolveWithScope('base-ref', 'head-ref');
+
+        $this->assertSame(['tests/Feature/AddsTest.php', 'tests/Feature/DropsTest.php'], $resolved['includeChanged']);
+    }
+
+    #[Test]
     public function a_frontend_file_the_configuration_ignores_is_not_reported_as_out_of_scope(): void
     {
         // Generated Wayfinder output and `.d.ts` declarations are configured away on purpose. Listing

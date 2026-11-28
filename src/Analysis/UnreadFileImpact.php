@@ -97,9 +97,10 @@ final class UnreadFileImpact
      * @param  Closure(string): ?string  $sourceOf  a file's source on disk, or null when it is gone
      * @param  string  $projectRoot  where {@see NamedFileImpact} reads who names a file
      * @param  list<string>  $changedTests  the runnable tests the diff changed, which other tests may extend
+     * @param  list<string>  $includeChanged  the changed files whose diff adds or removes an include
      * @return UnreadImpact
      */
-    public static function assess(array $files, Closure $tests, Closure $graph, Closure $sourceOf, string $projectRoot, array $changedTests = []): array
+    public static function assess(array $files, Closure $tests, Closure $graph, Closure $sourceOf, string $projectRoot, array $changedTests = [], array $includeChanged = []): array
     {
         $impact = self::none();
         $named = [];
@@ -110,7 +111,7 @@ final class UnreadFileImpact
         // A changed test that other tests extend or use: an abstract `BaseApiTest` runs nothing
         // itself, and what it changed runs in every test under it.
         foreach ($changedTests as $file) {
-            $users = $tests()->runnableUsersOf([$file]);
+            $users = $tests()->runnableUsersOf([$file], in_array($file, $includeChanged, true));
             self::record($impact, $file, 'support', $users);
         }
 
@@ -118,7 +119,7 @@ final class UnreadFileImpact
             $php = str_ends_with($file, '.php');
 
             if ($php && str_starts_with($file, 'tests/')) {
-                self::record($impact, $file, 'support', self::usersOfSupportFile($file, $tests()));
+                self::record($impact, $file, 'support', self::usersOfSupportFile($file, $tests(), in_array($file, $includeChanged, true)));
 
                 continue;
             }
@@ -311,9 +312,9 @@ final class UnreadFileImpact
      *
      * @return list<string>|null
      */
-    private static function usersOfSupportFile(string $file, TestReferenceIndex $tests): ?array
+    private static function usersOfSupportFile(string $file, TestReferenceIndex $tests, bool $includesChanged): ?array
     {
-        $users = $tests->runnableUsersOf([$file]);
+        $users = $tests->runnableUsersOf([$file], $includesChanged);
 
         return $users === null || $users === [] ? null : $users;
     }
