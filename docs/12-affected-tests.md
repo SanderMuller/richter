@@ -240,7 +240,7 @@ The analysis reads PHP under `app/`, routes, migrations, Blade views and the con
 |---|---|
 | a support class under `tests/` (a trait, a base class, a page object) | the tests that use it are selected |
 | a model factory under `database/factories` | the tests that name its model or the factory class are selected, those of every model whose factory builds it, and those that run a seeder that builds through it |
-| a fixture or other file under `tests/` | the tests that name its file name or its directory are selected |
+| a fixture or other file under `tests/` | the tests that name its file name or its directory are selected; a path to another file of that directory does not count |
 | a config file that no package also ships | the tests that name its key are selected, and the code that names it is analysed as if it had changed |
 | a seeder | the same for the tests and the code that name it, plus the tests that seed by default when `DatabaseSeeder` reaches it |
 | outside the directories Laravel loads | the same for the tests and the code that name its directory as a path; inert when nothing does |

@@ -250,6 +250,54 @@ final class NamedFileImpactTest extends TestCase
     }
 
     #[Test]
+    public function a_path_to_another_file_of_the_directory_does_not_name_the_changed_one(): void
+    {
+        $impact = $this->assess(['tests/Fixtures/prices/basic.json'], [
+            'tests/Fixtures/prices/basic.json' => '{}',
+            'tests/Fixtures/prices/premium.json' => '{}',
+            'tests/Feature/BasicTest.php' => "<?php\n\$json = file_get_contents(base_path('tests/Fixtures/prices/basic.json'));\n",
+            'tests/Feature/PremiumTest.php' => "<?php\n\$json = file_get_contents(base_path('tests/Fixtures/prices/premium.json'));\n",
+            'tests/Feature/InterpolatedTest.php' => "<?php\n\$json = file_get_contents(__DIR__ . \"/../Fixtures/prices/{\$plan}.json\");\n",
+            'tests/Feature/SplitTest.php' => "<?php\n\$json = file_get_contents(base_path('tests/Fixtures/prices/bas' . 'ic.json'));\n",
+            'tests/Feature/FormattedTest.php' => "<?php\n\$json = file_get_contents(sprintf('tests/Fixtures/prices/%s.json', \$plan));\n",
+            self::READER => "<?php\nnamespace App\\Services;\n// Its shape: tests/Fixtures/prices/premium.json.\nfinal class Pricing\n{\n    public function handle(): void {}\n}\n",
+        ]);
+
+        $this->assertSame([], $impact['vetoed']);
+        $this->assertSame([], $impact['readers']);
+        $this->assertEqualsCanonicalizing([
+            'tests/Feature/BasicTest.php',
+            'tests/Feature/InterpolatedTest.php',
+            'tests/Feature/SplitTest.php',
+            'tests/Feature/FormattedTest.php',
+        ], $impact['selected']);
+    }
+
+    #[Test]
+    public function a_file_whose_name_begins_the_changed_one_does_not_hide_a_path_to_it(): void
+    {
+        $impact = $this->assess(['tests/Fixtures/prices/basic.json.dist'], [
+            'tests/Fixtures/prices/basic.json' => '{}',
+            'tests/Fixtures/prices/basic.json.dist' => '{}',
+            'tests/Feature/SuffixTest.php' => "<?php\n\$json = file_get_contents(base_path('tests/Fixtures/prices/basic.json' . \$suffix));\n",
+        ]);
+
+        $this->assertSame([], $impact['vetoed']);
+        $this->assertSame(['tests/Feature/SuffixTest.php'], $impact['selected']);
+    }
+
+    #[Test]
+    public function a_fixture_a_support_file_with_top_level_code_reads_withdraws_the_selection(): void
+    {
+        $impact = $this->assess(['tests/Fixtures/prices/basic.json'], [
+            'tests/Fixtures/prices/basic.json' => '{}',
+            'tests/Support/worker.php' => "<?php\n\$json = file_get_contents(base_path('tests/Fixtures/prices/basic.json'));\necho \$json;\n",
+        ]);
+
+        $this->assertSame(['tests/Fixtures/prices/basic.json'], $impact['vetoed']);
+    }
+
+    #[Test]
     public function a_seeder_that_builds_through_a_changed_factory_carries_the_change_to_its_tests(): void
     {
         $index = new TestReferenceIndex();

@@ -41,6 +41,9 @@ final class NamedFileImpact
 
     private const string DEFAULT_SEEDER = 'DatabaseSeeder';
 
+    /** The most files of a fixture directory one pattern lists; see {@see notAnotherFileOf()}. */
+    private const int MAX_LISTED_FILES = 200;
+
     /**
      * Code that runs the default seeder: the test property, the bare call, or the artisan forms.
      * Read in `tests/`, `app/` and `routes/` only: a migration or another seeder that holds one of
@@ -137,7 +140,7 @@ final class NamedFileImpact
 
         // A fixture, a snapshot, a stub: a test reads it by its file name or by its directory.
         if (str_starts_with($file, 'tests/')) {
-            return '/[\'"\/]' . preg_quote(basename($file), '/') . '[\'"]|[\'"\/]' . preg_quote(basename(dirname($file)), '/') . '\//';
+            return '/[\'"\/]' . preg_quote(basename($file), '/') . '[\'"]|[\'"\/]' . preg_quote(basename(dirname($file)), '/') . '\/' . $this->notAnotherFileOf($file) . '/';
         }
 
         if (array_any(self::LOADED_REGARDLESS, static fn (string $glob): bool => fnmatch($glob, $file)) && ! str_ends_with($file, '.example')) {
@@ -291,6 +294,30 @@ final class NamedFileImpact
             "/mergeConfigFrom\\([^;]*['\"]{$key}['\"]|config_path\\(\\s*['\"]{$name}['\"]/",
             (string) file_get_contents($provider),
         ) === 1);
+    }
+
+    /**
+     * A lookahead that skips the directory when the full name of another file in it follows:
+     * `'prices/premium.json'` names that file, not `prices/basic.json`. A file whose name begins
+     * the changed file's name is not listed, because `'prices/basic.json' . $suffix` can still
+     * name `basic.json.dist`. A directory with too many files to list gets no lookahead.
+     */
+    private function notAnotherFileOf(string $file): string
+    {
+        $name = basename($file);
+        $directory = "{$this->projectRoot}/" . dirname($file);
+        $others = [];
+
+        // The directory is gone when the change deleted its last file.
+        $entries = is_dir($directory) ? scandir($directory) : false;
+
+        foreach ($entries === false ? [] : $entries as $entry) {
+            if (is_file("{$directory}/{$entry}") && ! str_starts_with($name, $entry)) {
+                $others[] = preg_quote($entry, '/');
+            }
+        }
+
+        return $others === [] || count($others) > self::MAX_LISTED_FILES ? '' : '(?!(?:' . implode('|', $others) . '))';
     }
 
     /** Whether Composer loads the file: it is one of its paths, or sits under one. */
