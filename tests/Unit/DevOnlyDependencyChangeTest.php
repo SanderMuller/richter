@@ -82,7 +82,7 @@ final class DevOnlyDependencyChangeTest extends TestCase
     /** @return Iterator<string, array{0: string, 1: array<string, mixed>}> */
     public static function builtInTooling(): Iterator
     {
-        yield 'PHPStan' => ['phpstan/phpstan', []];
+        yield 'PHP-CS-Fixer' => ['friendsofphp/php-cs-fixer', []];
         yield 'a PHPStan extension' => ['acme/phpstan-rules', ['type' => 'phpstan-extension']];
         yield 'a Rector extension' => ['acme/rector-rules', ['type' => 'rector-extension']];
     }
@@ -97,6 +97,23 @@ final class DevOnlyDependencyChangeTest extends TestCase
             $this->lock([self::package($name, '1.1.0', $shape)], hash: 'b'),
             tooling: [],
         ));
+    }
+
+    /** @return Iterator<string, array{0: string}> */
+    public static function waysATestReachesToolingWithoutItsNamespace(): Iterator
+    {
+        yield 'a test that runs its binary' => ["<?php\nProcess::run('vendor/bin/fixer check');\n"];
+        yield 'a test that loads a file by its vendor path' => ["<?php\nreturn [base_path('vendor/acme/rector-preset/config.neon')];\n"];
+    }
+
+    #[Test]
+    #[DataProvider('waysATestReachesToolingWithoutItsNamespace')]
+    public function tooling_a_test_reaches_without_its_namespace_keeps_the_veto(string $test): void
+    {
+        File::put("{$this->root}/tests/Feature/StyleTest.php", $test);
+        $preset = static fn (string $version): array => self::package('acme/rector-preset', $version, ['bin' => ['bin/fixer']]);
+
+        $this->assertFalse($this->inert($this->lock([$preset('1.0.0')]), $this->lock([$preset('1.1.0')], hash: 'b')));
     }
 
     #[Test]

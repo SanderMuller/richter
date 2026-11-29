@@ -17,8 +17,8 @@ use SanderMuller\Richter\Support\RichterConfig;
  * package such as Faker through `class_exists()` and a driver name, which no scan of the project
  * finds. A tooling package still counts as loaded when Laravel discovers its service provider or
  * alias, when Composer's autoloader includes its files or a classmap, when Pest or Composer runs it
- * as a plugin, when the project's own code, config or tests name its namespace, or when a loaded
- * package requires it. Every production package counts as loaded.
+ * as a plugin, when the project's own code, config or tests name its namespace, its package name or
+ * one of its binaries, or when a loaded package requires it. Every production package counts as loaded.
  *
  * Anything this cannot read answers "not inert", so the caller keeps its veto.
  *
@@ -39,7 +39,11 @@ final class DevOnlyDependencyChange
     /** Package types that only a static-analysis or refactoring run installs and loads. */
     private const array TOOLING_TYPES = ['phpstan-extension', 'rector-extension'];
 
-    private const array TOOLING_NAMES = ['phpstan/phpstan', 'rector/rector', 'laravel/pint', 'friendsofphp/php-cs-fixer', 'squizlabs/php_codesniffer'];
+    /**
+     * PHPStan and Rector are not here: their autoloaded bootstrap file runs in every test process.
+     * Neither is Pint, which maps the `App\` namespace.
+     */
+    private const array TOOLING_NAMES = ['friendsofphp/php-cs-fixer', 'squizlabs/php_codesniffer'];
 
     /**
      * @param  list<string>  $files  changed files no lane read
@@ -158,7 +162,7 @@ final class DevOnlyDependencyChange
             || isset($extra['pest'])
             || ($package['type'] ?? null) === 'composer-plugin'
             || in_array($name, self::RUNNERS, true)
-            || $scan->namesNamespaceOf($autoload);
+            || $scan->namesPackage($name, $package);
     }
 
     /**

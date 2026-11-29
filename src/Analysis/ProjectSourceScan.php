@@ -34,13 +34,16 @@ final class ProjectSourceScan
     ) {}
 
     /**
-     * True when a project file names one of the namespaces a package autoloads, and also when the
-     * scan cannot answer: a file cannot be read, or the package maps the root namespace.
+     * True when a project file names a package: one of the namespaces it autoloads, its package
+     * name (which a `vendor/` path to it contains), or one of its binaries, which a test can run.
+     * Also true when the scan cannot answer: a file cannot be read, or the package maps the root
+     * namespace.
      *
-     * @param  array<mixed>  $autoload  the package's `autoload` section
+     * @param  array<string, mixed>  $package  the package's lock entry
      */
-    public function namesNamespaceOf(array $autoload): bool
+    public function namesPackage(string $name, array $package): bool
     {
+        $autoload = is_array($package['autoload'] ?? null) ? $package['autoload'] : [];
         $namespaces = [];
 
         foreach (['psr-4', 'psr-0'] as $standard) {
@@ -60,15 +63,13 @@ final class ProjectSourceScan
             return true;
         }
 
-        foreach ($sources as $source) {
-            foreach ($namespaces as $namespace) {
-                if (str_contains($source, $namespace) || str_contains($source, str_replace('\\', '\\\\', $namespace))) {
-                    return true;
-                }
-            }
-        }
+        $binaries = array_map(static fn (mixed $bin): string => basename(is_string($bin) ? $bin : ''), is_array($package['bin'] ?? null) ? $package['bin'] : []);
+        $needles = array_values(array_filter(
+            [...$namespaces, ...array_map(static fn (string $namespace): string => str_replace('\\', '\\\\', $namespace), $namespaces), $name, ...$binaries],
+            static fn (string $needle): bool => $needle !== '',
+        ));
 
-        return false;
+        return array_any($sources, static fn (string $source): bool => array_any($needles, static fn (string $needle): bool => str_contains($source, $needle)));
     }
 
     /**
