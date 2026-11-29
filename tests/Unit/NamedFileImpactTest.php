@@ -40,9 +40,10 @@ final class NamedFileImpactTest extends TestCase
     /**
      * @param  list<string>  $changed
      * @param  array<string, string>  $project  path => source
+     * @param  array<string, list<string>|null>  $configKeys  a changed config file => its changed keys
      * @return array{selected: list<string>, vetoed: list<string>, readers: list<string>, withheld: array<string, list<array{file: string, via: string, blockers: list<array{file: string, cause: string}>, reader?: string}>>}
      */
-    private function assess(array $changed, array $project): array
+    private function assess(array $changed, array $project, array $configKeys = []): array
     {
         $index = new TestReferenceIndex();
 
@@ -76,6 +77,7 @@ final class NamedFileImpactTest extends TestCase
             static fn (): CodeGraph => $graph,
             static fn (string $file): ?string => null,
             $this->projectRoot,
+            configKeys: $configKeys,
         );
 
         return ['selected' => array_keys($impact['selected']), 'vetoed' => $impact['vetoed'], 'readers' => array_keys($impact['readers']), 'withheld' => $impact['withheld'] ?? []];
@@ -102,6 +104,41 @@ final class NamedFileImpactTest extends TestCase
         $this->assertSame([], $impact['vetoed']);
         $this->assertEqualsCanonicalizing(['tests/Feature/PlanTest.php', 'tests/Feature/WholeFileTest.php', 'tests/Feature/FacadeTest.php', 'tests/Feature/RepositoryTest.php', 'tests/Feature/InjectedTest.php'], $impact['selected']);
         $this->assertEqualsCanonicalizing([self::READER, 'app/Services/Typed.php'], $impact['readers']);
+    }
+
+    #[Test]
+    public function a_config_file_with_known_changed_keys_reaches_only_what_reads_them(): void
+    {
+        $impact = $this->assess(['config/plans.php', 'config/shop.php'], [
+            'tests/Feature/PlanTest.php' => "<?php\nconfig(['plans.ops.limit' => 5]);\n",
+            'tests/Feature/ShopTest.php' => "<?php\nconfig(['shop.ops.limit' => 5]);\n",
+            'tests/Feature/OtherKeyTest.php' => "<?php\nconfig(['plans.ledger.disk' => 'x', 'shop.ledger.disk' => 'x']);\n",
+        ], ['config/plans.php' => ['ops.limit'], 'config/shop.php' => ['ops.limit']]);
+
+        $this->assertSame([], $impact['vetoed']);
+        $this->assertEqualsCanonicalizing(['tests/Feature/PlanTest.php', 'tests/Feature/ShopTest.php'], $impact['selected']);
+    }
+
+    #[Test]
+    public function a_changed_key_named_only_in_a_comment_of_an_unplaced_file_withdraws_the_selection(): void
+    {
+        $impact = $this->assess(['config/plans.php'], [
+            'tests/Feature/PlanTest.php' => "<?php\nconfig(['plans.ops.limit' => 5]);\n",
+            'bootstrap/providers.php' => "<?php\n// reads 'plans.ops.mode' at boot\nreturn [];\n",
+        ], ['config/plans.php' => ['ops.limit', 'ops.mode']]);
+
+        $this->assertSame(['config/plans.php'], $impact['vetoed']);
+    }
+
+    #[Test]
+    public function a_fixture_with_a_hash_in_its_name_is_still_answered(): void
+    {
+        $impact = $this->assess(['tests/Fixtures/reports/report#1.json'], [
+            'tests/Feature/ReportTest.php' => "<?php\n\$json = file_get_contents(__DIR__ . '/../Fixtures/reports/report#1.json');\n",
+        ], ['config/plans.php' => ['ops.limit']]);
+
+        $this->assertSame([], $impact['vetoed']);
+        $this->assertSame(['tests/Feature/ReportTest.php'], $impact['selected']);
     }
 
     #[Test]

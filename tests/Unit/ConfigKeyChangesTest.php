@@ -21,11 +21,14 @@ final class ConfigKeyChangesTest extends TestCase
         yield 'an interpolation after a key above it' => ['config("shop.ops.{$name}")', true];
         yield 'a format string' => ["config(sprintf('shop.%s', \$name))", true];
         yield 'a concatenation inside the key name' => ["config('shop.ops.max_' . \$unit)", true];
+        yield 'an interpolation inside the key name' => ['config("shop.ops.max_{$unit}")', true];
         yield 'the whole file through a call' => ["config('shop')", true];
         yield 'the whole file through the repository' => ["config()->array('shop')", true];
         yield 'another key of the file' => ["config(['shop.ledger.disk' => 'fake'])", false];
         yield 'a sibling key' => ["config('shop.ops.min_seconds')", false];
         yield 'a sibling that shares the start of the name' => ["config('shop.ops.max_rows')", false];
+        yield 'a whole key that is only the start of the name' => ["config('shop.ops.max')", false];
+        yield 'a whole key that extends the name' => ["config('shop.ops.max_seconds_old')", false];
         yield 'the file name as an array key' => ["['shop' => true]", false];
     }
 
@@ -74,6 +77,15 @@ final class ConfigKeyChangesTest extends TestCase
     }
 
     #[Test]
+    public function an_array_keyed_by_whole_numbers_is_one_value(): void
+    {
+        $this->assertSame(['codes'], ConfigKeyChanges::between(
+            "<?php\nreturn ['codes' => ['200' => 'ok', '404' => 'missing']];",
+            "<?php\nreturn ['codes' => ['200' => 'ok', '404' => 'gone']];",
+        ));
+    }
+
+    #[Test]
     public function comments_and_layout_change_no_key(): void
     {
         $this->assertSame([], ConfigKeyChanges::between(
@@ -103,6 +115,10 @@ final class ConfigKeyChangesTest extends TestCase
         yield 'a dotted key of the file itself' => ["<?php\nreturn ['a.b' => 1];", "<?php\nreturn ['a.b' => 2];"];
         yield 'a repeated key' => ["<?php\nreturn ['a' => 1, 'a' => 2];", "<?php\nreturn ['a' => 1, 'a' => 3];"];
         yield 'a spread beside string keys' => ["<?php\nreturn ['a' => 1, ...\$more];", "<?php\nreturn ['a' => 2, ...\$more];"];
+        yield 'an assignment inside the array' => ["<?php\nreturn ['seed' => (\$limit = 10), 'limit' => \$limit];", "<?php\nreturn ['seed' => (\$limit = 20), 'limit' => \$limit];"];
+        yield 'a statement after the return' => ["<?php\nreturn ['limit' => \$limit];\n\$limit = 10;", "<?php\n\$limit = 10;\nreturn ['limit' => \$limit];"];
+        yield 'a whole number as a key of the file' => ["<?php\nreturn ['200' => 1];", "<?php\nreturn ['200' => 2];"];
+        yield 'too long a key' => ["<?php\nreturn ['" . str_repeat('a', 61) . "' => 1];", "<?php\nreturn ['" . str_repeat('a', 61) . "' => 2];"];
         yield 'top-level keys in another order' => ["<?php\nreturn ['a' => 1, 'b' => 2];", "<?php\nreturn ['b' => 2, 'a' => 1];"];
     }
 

@@ -132,16 +132,20 @@ final class NamedFileImpact
             static fn (string $mention): bool => $mention !== $file && ! $runsInNoTest($mention),
         ));
 
-        foreach ($patterns as $id => $pattern) {
-            if (! str_contains($id, '#')) {
-                $answers[$id] = $this->answer($id, $pattern, $mentioning($id, $id), $usersOfSupportFiles);
-            }
+        $keyIds = array_merge([], ...array_map(array_values(...), array_values($byKey)));
+
+        foreach (array_diff_key($patterns, array_flip($keyIds)) as $id => $pattern) {
+            $answers[$id] = $this->answer($id, $pattern, $mentioning($id, $id), $usersOfSupportFiles);
         }
 
         foreach ($byKey as $file => $ids) {
             // Each changed key is read, or the file is not known: one key that only a computed key
-            // reaches is not covered by what names the others.
-            $perKey = array_map(static fn (string $id): array => $mentioning($id, $file), $ids);
+            // reaches is not covered by what names the others. A comment in a file the graph may
+            // not place reads nothing, so it covers no key.
+            $perKey = array_map(fn (string $id): array => array_values(array_filter(
+                $mentioning($id, $file),
+                fn (string $mention): bool => str_starts_with($mention, 'tests/') || (str_starts_with($mention, 'app/') && str_ends_with($mention, '.php')) || ! $this->namesOnlyInComments($mention, $patterns[$id]),
+            )), $ids);
             $combined = '/' . implode('|', array_map(static fn (string $id): string => substr($patterns[$id], 1, -2), $ids)) . '/i';
             $answers[$file] = in_array([], $perKey, true) ? null : $this->answer($file, $combined, array_values(array_unique(array_merge(...array_values($perKey)))), $usersOfSupportFiles, keyed: true);
         }

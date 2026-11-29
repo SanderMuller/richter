@@ -3,10 +3,15 @@
 namespace SanderMuller\Richter\Analysis;
 
 use Closure;
+use PhpParser\Node;
 use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr\Array_;
+use PhpParser\Node\Expr\Assign;
+use PhpParser\Node\Expr\AssignOp;
+use PhpParser\Node\Expr\AssignRef;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt\Return_;
+use PhpParser\NodeFinder;
 use PhpParser\PrettyPrinter\Standard;
 use SanderMuller\Richter\Support\AppFiles;
 
@@ -24,7 +29,16 @@ use SanderMuller\Richter\Support\AppFiles;
 final class ConfigKeyChanges
 {
     /** More changed keys than this read as the whole file: the patterns would only grow. */
-    private const int MAX_KEYS = 50;
+    private const int MAX_KEYS = 20;
+
+    /** The longest changed key, dots included, that one pattern spells out character by character. */
+    private const int MAX_KEY_LENGTH = 120;
+
+    /**
+     * A key `config()` reaches by name and this compares: no dot, which it splits on, and not a
+     * whole number, which PHP turns into an integer key. A long one makes the pattern too deep.
+     */
+    private const string KEY = '/^(?!-?[1-9]\d*$|0$)[^.#]{1,60}$/';
 
     /** The key, in a flat tree, that holds the order of an array's own keys. */
     private const string ORDER = '#';
@@ -67,7 +81,7 @@ final class ConfigKeyChanges
 
         $changed = self::diff($before['values'], $after['values']);
 
-        return $changed === null || count($changed) > self::MAX_KEYS ? null : $changed;
+        return $changed === null || count($changed) > self::MAX_KEYS || array_any($changed, static fn (string $key): bool => strlen($key) > self::MAX_KEY_LENGTH) ? null : $changed;
     }
 
     /**
@@ -86,7 +100,19 @@ final class ConfigKeyChanges
             $above = '(?:' . preg_quote($character, '/') . $above . ')?';
         }
 
-        return "/['\"]{$file}\.{$above}(?![\w.-])|['\"]{$file}\." . preg_quote($key, '/') . "|(?:\bconfig|(?:->|::)\w+)\s*\(\s*(?:key\s*:\s*)?['\"]{$file}['\"]/i";
+        $segments = explode('.', $key);
+        $whole = [];
+
+        foreach (array_keys($segments) as $index) {
+            $whole[] = preg_quote(implode('.', array_slice($segments, 0, $index + 1)), '/');
+        }
+
+        // A whole string ends on a segment: the key, or a key above it. A string the code goes on
+        // to build, through interpolation, a format or a concatenation, can stop anywhere in it.
+        return "/['\"]{$file}\.(?:" . implode('|', $whole) . ")['\"]"
+            . "|['\"]{$file}\." . preg_quote($key, '/') . '\\.'
+            . "|['\"]{$file}\.{$above}(?:[^\w.'\"-]|['\"]\s*\.)"
+            . "|(?:\bconfig|(?:->|::)\w+)\s*\(\s*(?:key\s*:\s*)?['\"]{$file}['\"]/i";
     }
 
     /** @return array{rest: string, values: array<string, string>}|null */
@@ -100,21 +126,23 @@ final class ConfigKeyChanges
 
         $printer = new Standard();
         $rest = [];
-        $returned = null;
+
+        $last = array_pop($ast);
+        $returned = $last instanceof Return_ ? $last->expr : null;
+
+        // The `return` comes last, so every statement before it runs. An assignment inside the
+        // array ties one value to another, which a value-by-value comparison cannot see.
+        if (! $returned instanceof Array_ || new NodeFinder()->findFirst($returned, static fn (Node $node): bool => $node instanceof Assign || $node instanceof AssignOp || $node instanceof AssignRef) instanceof Node) {
+            return null;
+        }
 
         foreach ($ast as $statement) {
-            if ($statement instanceof Return_ && ! $returned instanceof Array_ && $statement->expr instanceof Array_) {
-                $returned = $statement->expr;
-
-                continue;
-            }
-
             $rest[] = $printer->prettyPrint([$statement]);
         }
 
         $values = [];
 
-        if (! $returned instanceof Array_ || ! self::isAddressable($returned) || ! self::flatten($returned, '', $printer, $values)) {
+        if (! self::isAddressable($returned) || ! self::flatten($returned, '', $printer, $values)) {
             return null;
         }
 
@@ -133,7 +161,7 @@ final class ConfigKeyChanges
      */
     private static function isAddressable(Array_ $array): bool
     {
-        return self::isKeyed($array) && array_all($array->items, static fn (ArrayItem $item): bool => $item->key instanceof String_ && ! str_contains($item->key->value, '.') && ! str_contains($item->key->value, self::ORDER));
+        return self::isKeyed($array) && array_all($array->items, static fn (ArrayItem $item): bool => $item->key instanceof String_ && preg_match(self::KEY, $item->key->value) === 1);
     }
 
     /**
