@@ -66,7 +66,7 @@ final class McpMetadataChange
         }
 
         if (self::isServer($head)) {
-            return $members;
+            return self::serverMetadataChanged($headSrc, $baseSrc) ? $members : null;
         }
 
         if (! $head->getMethod('handle') instanceof ClassMethod || ! self::isPrimitive($head)) {
@@ -85,7 +85,7 @@ final class McpMetadataChange
      */
     public static function serverMetadataChanged(string $headSrc, string $baseSrc): bool
     {
-        if (! str_contains($headSrc, 'Laravel\\Mcp\\')) {
+        if (! str_contains($headSrc, 'Laravel\\Mcp\\') && ! str_contains($baseSrc, 'Laravel\\Mcp\\')) {
             return false;
         }
 

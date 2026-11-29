@@ -119,6 +119,19 @@ final class McpMetadataChangeTest extends TestCase
         $this->assertSame(['mcp::App\\Mcp\\Servers\\StatusServer'], $file->directSeeds);
     }
 
+    /** The last `laravel/mcp` import goes with the attribute, so the head names no `Laravel\\Mcp\\` class. */
+    #[Test]
+    public function removing_the_last_metadata_attribute_from_a_server_with_an_app_parent_seeds_the_server_node(): void
+    {
+        $base = "<?php\nnamespace App\\Mcp\\Servers;\nuse SanderMuller\\Richter\\Tests\\Support\\AppBaseServer;\nuse Laravel\\Mcp\\Server\\Attributes\\Version;\n#[Version('1.0.0')]\nfinal class StatusServer extends AppBaseServer\n{\n}\n";
+        $head = "<?php\nnamespace App\\Mcp\\Servers;\nuse SanderMuller\\Richter\\Tests\\Support\\AppBaseServer;\nfinal class StatusServer extends AppBaseServer\n{\n}\n";
+
+        $file = ChangedSymbols::classifyFile('app/Mcp/Servers/StatusServer.php', $head, $base, $this->hunk($base, $head));
+
+        $this->assertFalse($file->hasOnlyAdditiveOrCosmeticChanges());
+        $this->assertSame(['mcp::App\\Mcp\\Servers\\StatusServer'], $file->directSeeds);
+    }
+
     /**
      * The lines a unified diff marks, from a longest-common-subsequence alignment of the two sides.
      *
