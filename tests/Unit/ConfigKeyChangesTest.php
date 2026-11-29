@@ -55,11 +55,11 @@ final class ConfigKeyChangesTest extends TestCase
     }
 
     #[Test]
-    public function a_variable_that_is_only_read_keeps_the_keys(): void
+    public function the_own_variables_of_a_closure_or_arrow_function_keep_the_keys(): void
     {
         $this->assertSame(['a'], ConfigKeyChanges::between(
-            "<?php\n\$on = env('ON', false);\nreturn ['a' => \$on ? 1 : 2, 'b' => \$on, 'c' => array_map(fn (\$x) => \$x->id, []), 'd' => function (\$m) { return \$m->name(); }];",
-            "<?php\n\$on = env('ON', false);\nreturn ['a' => \$on ? 1 : 3, 'b' => \$on, 'c' => array_map(fn (\$x) => \$x->id, []), 'd' => function (\$m) { return \$m->name(); }];",
+            "<?php\nreturn ['a' => 2, 'c' => array_map(fn (\$x) => \$x->id, []), 'd' => function (\$m) { return \$m->name(); }];",
+            "<?php\nreturn ['a' => 3, 'c' => array_map(fn (\$x) => \$x->id, []), 'd' => function (\$m) { return \$m->name(); }];",
         ));
     }
 
@@ -149,6 +149,8 @@ final class ConfigKeyChangesTest extends TestCase
         yield 'a variable inside an array passed to a call' => ["<?php\n\$l = ['i' => [1, 2, 3]];\nreturn ['a' => array_pop(\$l['i']), 'b' => \$l['i']];", "<?php\n\$l = ['i' => [1, 2, 3]];\nreturn ['a' => array_shift(\$l['i']), 'b' => \$l['i']];"];
         yield 'a method call on a variable' => ["<?php\n\$c = new ArrayObject();\nreturn ['a' => \$c->append(1), 'b' => \$c->count()];", "<?php\n\$c = new ArrayObject();\nreturn ['a' => \$c->append(2) ?? \$c->append(3), 'b' => \$c->count()];"];
         yield 'a closure that captures a variable' => ["<?php\nreturn ['a' => (function () use (&\$n) { foreach ([1] as \$n) {} return 1; })(), 'b' => \$n];", "<?php\nreturn ['a' => (function () use (&\$n) { foreach ([5] as \$n) {} return 1; })(), 'b' => \$n];"];
+        yield 'a variable spread twice' => ["<?php\n\$it = new NoRewindIterator(new ArrayIterator([1, 2]));\nreturn ['a' => [...\$it], 'b' => [...\$it]];", "<?php\n\$it = new NoRewindIterator(new ArrayIterator([1, 2]));\nreturn ['a' => [], 'b' => [...\$it]];"];
+        yield 'a variable read as a string' => ["<?php\n\$o = new App\\Counter();\nreturn ['a' => \"{\$o}\", 'b' => \"{\$o}\"];", "<?php\n\$o = new App\\Counter();\nreturn ['a' => 'x', 'b' => \"{\$o}\"];"];
         yield 'a constant defined inside the array' => ["<?php\nreturn ['a' => define('LIMIT', 1), 'b' => LIMIT];", "<?php\nreturn ['a' => define('LIMIT', 2), 'b' => LIMIT];"];
         yield 'the file read by its own path' => ["<?php\nreturn ['a' => 1, 'hash' => md5_file(__FILE__)];", "<?php\nreturn ['a' => 2, 'hash' => md5_file(__FILE__)];"];
         yield 'a line number' => ["<?php\nreturn ['line' => __LINE__];", "<?php\n\nreturn ['line' => __LINE__];"];

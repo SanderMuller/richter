@@ -4,7 +4,6 @@ namespace SanderMuller\Richter\Analysis;
 
 use Closure;
 use PhpParser\Node;
-use PhpParser\Node\Arg;
 use PhpParser\Node\ArrayItem;
 use PhpParser\Node\ClosureUse;
 use PhpParser\Node\Expr\Array_;
@@ -14,13 +13,10 @@ use PhpParser\Node\Expr\AssignOp;
 use PhpParser\Node\Expr\AssignRef;
 use PhpParser\Node\Expr\Closure as ClosureExpr;
 use PhpParser\Node\Expr\FuncCall;
-use PhpParser\Node\Expr\MethodCall;
-use PhpParser\Node\Expr\NullsafeMethodCall;
 use PhpParser\Node\Expr\PostDec;
 use PhpParser\Node\Expr\PostInc;
 use PhpParser\Node\Expr\PreDec;
 use PhpParser\Node\Expr\PreInc;
-use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Name;
 use PhpParser\Node\Param;
@@ -66,7 +62,7 @@ final class ConfigKeyChanges
     private const string ORDER = '#';
 
     /** Functions that change state a later value can read, with no variable to show it. */
-    private const array GLOBAL_WRITERS = ['define', 'putenv', 'extract', 'ini_set'];
+    private const array GLOBAL_WRITERS = ['define', 'putenv', 'extract', 'ini_set', 'ini_alter'];
 
     /**
      * The changed keys of each changed config file no lane reads. A new file, or one the diff
@@ -188,8 +184,9 @@ final class ConfigKeyChanges
 
     /**
      * Whether one value can change state that another value reads, which a value-by-value
-     * comparison does not see: an assignment or an increment, a variable handed to code that can
-     * write it, a closure that captures one, or a global write with no variable at all.
+     * comparison does not see: an assignment or an increment, a variable from outside the array,
+     * whose object or iterator any read can change, a closure that captures one, or a global
+     * write with no variable at all.
      */
     private static function sharesState(Array_ $returned): bool
     {
@@ -199,31 +196,19 @@ final class ConfigKeyChanges
             || $node instanceof PreInc || $node instanceof PreDec || $node instanceof PostInc || $node instanceof PostDec
             || $node instanceof ClosureUse || $node instanceof Global_ || $node instanceof Static_
             || ($node instanceof FuncCall && $node->name instanceof Name && in_array($node->name->toLowerString(), self::GLOBAL_WRITERS, true))
-            || ($node instanceof Variable && self::isHandedOn($node, $returned))) instanceof Node;
+            || ($node instanceof Variable && self::isOuter($node, $returned))) instanceof Node;
     }
 
-    /**
-     * Whether a variable from outside the array reaches code that can write it: a call argument,
-     * which can take it by reference or change the object it holds, the object of a method call,
-     * or a callable. A closure's body has its own variables; an arrow function's parameters are
-     * its own.
-     */
-    private static function isHandedOn(Variable $variable, Array_ $returned): bool
+    /** Whether a variable comes from outside the array: not in a closure's body, nor an arrow function's own parameter. */
+    private static function isOuter(Variable $variable, Array_ $returned): bool
     {
-        $handedOn = false;
-
         for ($child = $variable, $parent = $variable->getAttribute('parent'); $parent instanceof Node && $child !== $returned; $child = $parent, $parent = $parent->getAttribute('parent')) {
             if ($parent instanceof ClosureExpr || ($parent instanceof ArrowFunction && is_string($variable->name) && array_any($parent->params, static fn (Param $param): bool => $param->var instanceof Variable && $param->var->name === $variable->name))) {
                 return false;
             }
-
-            $handedOn = $handedOn || $parent instanceof Arg
-                || (($parent instanceof MethodCall || $parent instanceof NullsafeMethodCall) && $parent->var === $child)
-                || ($parent instanceof FuncCall && $parent->name === $child)
-                || ($parent instanceof StaticCall && $parent->class === $child);
         }
 
-        return $handedOn;
+        return true;
     }
 
     /** Whether every item has a literal string key: a list, or a spread, is one value. */

@@ -269,7 +269,7 @@ When the file is one `return` of an array with string keys, richter compares the
 richter falls back to the whole file, as if every key changed, when it cannot compare value by value:
 
 - the diff adds, renames or deletes the file, or a statement beside the `return` changes, such as a variable or a `use`;
-- a value can change state that another value reads: an assignment, a variable passed to a call or a method, a closure that captures a variable, `define()`, `putenv()`, `__LINE__` or `__FILE__`;
+- a value can change state that another value reads: an assignment, a variable from outside the array, a closure that captures a variable, `define()`, `putenv()`, `__LINE__` or `__FILE__`;
 - the order of the file's own keys changes, more than 20 keys change, or a changed key is longer than 120 characters.
 
 A value that reads static state another value changes, such as two calls to one counter class, is not detected.
