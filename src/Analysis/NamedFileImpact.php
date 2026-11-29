@@ -135,7 +135,7 @@ final class NamedFileImpact
         $keyIds = array_merge([], ...array_map(array_values(...), array_values($byKey)));
 
         foreach (array_diff_key($patterns, array_flip($keyIds)) as $id => $pattern) {
-            $answers[$id] = $this->answer($id, $pattern, $mentioning($id, $id), $usersOfSupportFiles);
+            $answers[$id] = $this->answer($id, [$pattern], $mentioning($id, $id), $usersOfSupportFiles);
         }
 
         foreach ($byKey as $file => $ids) {
@@ -144,10 +144,10 @@ final class NamedFileImpact
             // not place reads nothing, so it covers no key.
             $perKey = array_map(fn (string $id): array => array_values(array_filter(
                 $mentioning($id, $file),
-                fn (string $mention): bool => str_starts_with($mention, 'tests/') || (str_starts_with($mention, 'app/') && str_ends_with($mention, '.php')) || ! $this->namesOnlyInComments($mention, $patterns[$id]),
+                fn (string $mention): bool => str_starts_with($mention, 'tests/') || (str_starts_with($mention, 'app/') && str_ends_with($mention, '.php')) || ! $this->namesOnlyInComments($mention, [$patterns[$id]]),
             )), $ids);
-            $combined = '/' . implode('|', array_map(static fn (string $id): string => substr($patterns[$id], 1, -2), $ids)) . '/i';
-            $answers[$file] = in_array([], $perKey, true) ? null : $this->answer($file, $combined, array_values(array_unique(array_merge(...array_values($perKey)))), $usersOfSupportFiles, keyed: true);
+            $keyPatterns = array_values(array_map(static fn (string $id): string => $patterns[$id], $ids));
+            $answers[$file] = in_array([], $perKey, true) ? null : $this->answer($file, $keyPatterns, array_values(array_unique(array_merge(...array_values($perKey)))), $usersOfSupportFiles, keyed: true);
         }
 
         return $answers;
@@ -286,12 +286,12 @@ final class NamedFileImpact
      * it. Every other file that names it is a reader: application code, a route file, a view. The
      * caller checks that the graph can place each one.
      *
-     * @param  string  $pattern  the regex that found the mentions
+     * @param  list<string>  $patterns  the regexes that found the mentions
      * @param  list<string>  $mentions  the files that name the changed one
      * @param  callable(list<string>): (list<string>|null)  $usersOfSupportFiles
      * @return NamedImpact|null
      */
-    private function answer(string $file, string $pattern, array $mentions, callable $usersOfSupportFiles, bool $keyed = false): ?array
+    private function answer(string $file, array $patterns, array $mentions, callable $usersOfSupportFiles, bool $keyed = false): ?array
     {
         $mentions = array_values(array_filter($mentions, static fn (string $mention): bool => $mention !== $file));
 
@@ -321,7 +321,7 @@ final class NamedFileImpact
         // A PHP file under `app/` is always placed, so its comments never decide anything.
         $inComments = str_starts_with($file, self::SEEDERS) ? [] : array_values(array_filter(
             $readers,
-            fn (string $reader): bool => (! str_starts_with($reader, 'app/') || ! str_ends_with($reader, '.php')) && $this->namesOnlyInComments($reader, $pattern),
+            fn (string $reader): bool => (! str_starts_with($reader, 'app/') || ! str_ends_with($reader, '.php')) && $this->namesOnlyInComments($reader, $patterns),
         ));
 
         if ($users !== null && ($support === [] || $users !== [])) {
@@ -346,11 +346,13 @@ final class NamedFileImpact
     }
 
     /**
-     * Whether the pattern stops matching the file once its line and block comments are blanked
+     * Whether every pattern stops matching the file once its line and block comments are blanked
      * out. A docblock is kept, because code can read it through reflection, and so is text
      * outside PHP tags, such as a Blade comment in a view.
+     *
+     * @param  list<string>  $patterns
      */
-    private function namesOnlyInComments(string $file, string $pattern): bool
+    private function namesOnlyInComments(string $file, array $patterns): bool
     {
         $source = file_get_contents("{$this->projectRoot}/{$file}");
 
@@ -369,7 +371,7 @@ final class NamedFileImpact
         }
 
         // A failed match (false) is no proof the comment was the only mention.
-        return preg_match($pattern, $code) === 0;
+        return array_all($patterns, static fn (string $pattern): bool => preg_match($pattern, $code) === 0);
     }
 
     /**

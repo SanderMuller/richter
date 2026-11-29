@@ -9,7 +9,13 @@ use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Expr\Assign;
 use PhpParser\Node\Expr\AssignOp;
 use PhpParser\Node\Expr\AssignRef;
+use PhpParser\Node\Expr\PostDec;
+use PhpParser\Node\Expr\PostInc;
+use PhpParser\Node\Expr\PreDec;
+use PhpParser\Node\Expr\PreInc;
+use PhpParser\Node\Scalar\MagicConst\Line;
 use PhpParser\Node\Scalar\String_;
+use PhpParser\Node\Stmt\Nop;
 use PhpParser\Node\Stmt\Return_;
 use PhpParser\NodeFinder;
 use PhpParser\PrettyPrinter\Standard;
@@ -108,10 +114,11 @@ final class ConfigKeyChanges
         }
 
         // A whole string ends on a segment: the key, or a key above it. A string the code goes on
-        // to build, through interpolation, a format or a concatenation, can stop anywhere in it.
+        // to build can stop anywhere in it: one that interpolation, a format or a concatenation
+        // continues, and one that ends on a separator, as a prefix kept in a variable does.
         return "/['\"]{$file}\.(?:" . implode('|', $whole) . ")['\"]"
             . "|['\"]{$file}\." . preg_quote($key, '/') . '\\.'
-            . "|['\"]{$file}\.{$above}(?:[^\w.'\"-]|['\"]\s*\.)"
+            . "|['\"]{$file}\.{$above}(?:[^\w.'\"-]|['\"]\s*\.|(?<=[._-])['\"])"
             . "|(?:\bconfig|(?:->|::)\w+)\s*\(\s*(?:key\s*:\s*)?['\"]{$file}['\"]/i";
     }
 
@@ -127,12 +134,20 @@ final class ConfigKeyChanges
         $printer = new Standard();
         $rest = [];
 
+        // A comment changes no value, so none is compared, nor the empty statement one leaves.
+        foreach (new NodeFinder()->find($ast, static fn (Node $node): bool => true) as $node) {
+            $node->setAttribute('comments', []);
+        }
+
+        $ast = array_values(array_filter($ast, static fn (Node $statement): bool => ! $statement instanceof Nop));
         $last = array_pop($ast);
         $returned = $last instanceof Return_ ? $last->expr : null;
 
-        // The `return` comes last, so every statement before it runs. An assignment inside the
-        // array ties one value to another, which a value-by-value comparison cannot see.
-        if (! $returned instanceof Array_ || new NodeFinder()->findFirst($returned, static fn (Node $node): bool => $node instanceof Assign || $node instanceof AssignOp || $node instanceof AssignRef) instanceof Node) {
+        // The `return` comes last, so every statement before it runs. A value that writes a
+        // variable ties another value to it, and `__LINE__` changes when a line above it does:
+        // a value-by-value comparison of the source sees neither.
+        if (! $returned instanceof Array_ || new NodeFinder()->findFirst($returned, static fn (Node $node): bool => $node instanceof Assign || $node instanceof AssignOp || $node instanceof AssignRef
+            || $node instanceof PreInc || $node instanceof PreDec || $node instanceof PostInc || $node instanceof PostDec || $node instanceof Line) instanceof Node) {
             return null;
         }
 

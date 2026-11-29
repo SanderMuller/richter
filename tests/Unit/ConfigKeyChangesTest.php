@@ -22,6 +22,8 @@ final class ConfigKeyChangesTest extends TestCase
         yield 'a format string' => ["config(sprintf('shop.%s', \$name))", true];
         yield 'a concatenation inside the key name' => ["config('shop.ops.max_' . \$unit)", true];
         yield 'an interpolation inside the key name' => ['config("shop.ops.max_{$unit}")', true];
+        yield 'a prefix kept in a variable' => ["\$prefix = 'shop.ops.';", true];
+        yield 'a start kept in a variable' => ["\$prefix = 'shop.ops.max_';", true];
         yield 'the whole file through a call' => ["config('shop')", true];
         yield 'the whole file through the repository' => ["config()->array('shop')", true];
         yield 'another key of the file' => ["config(['shop.ledger.disk' => 'fake'])", false];
@@ -95,6 +97,15 @@ final class ConfigKeyChangesTest extends TestCase
     }
 
     #[Test]
+    public function a_comment_inside_a_list_or_after_the_return_changes_no_key(): void
+    {
+        $this->assertSame([], ConfigKeyChanges::between(
+            "<?php\nreturn ['hosts' => ['a', 'b']];",
+            "<?php\nreturn ['hosts' => [\n    // the primary\n    'a',\n    'b',\n]];\n// end\n",
+        ));
+    }
+
+    #[Test]
     public function keys_in_another_order_change_the_array_that_holds_them(): void
     {
         $this->assertSame(['ops'], ConfigKeyChanges::between(
@@ -119,6 +130,8 @@ final class ConfigKeyChangesTest extends TestCase
         yield 'a statement after the return' => ["<?php\nreturn ['limit' => \$limit];\n\$limit = 10;", "<?php\n\$limit = 10;\nreturn ['limit' => \$limit];"];
         yield 'a whole number as a key of the file' => ["<?php\nreturn ['200' => 1];", "<?php\nreturn ['200' => 2];"];
         yield 'too long a key' => ["<?php\nreturn ['" . str_repeat('a', 61) . "' => 1];", "<?php\nreturn ['" . str_repeat('a', 61) . "' => 2];"];
+        yield 'an increment inside the array' => ["<?php\n\$n = 0;\nreturn ['a' => 1, 'b' => \$n];", "<?php\n\$n = 0;\nreturn ['a' => ++\$n, 'b' => \$n];"];
+        yield 'a line number' => ["<?php\nreturn ['line' => __LINE__];", "<?php\n\nreturn ['line' => __LINE__];"];
         yield 'top-level keys in another order' => ["<?php\nreturn ['a' => 1, 'b' => 2];", "<?php\nreturn ['b' => 2, 'a' => 1];"];
     }
 
