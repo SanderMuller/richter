@@ -134,7 +134,7 @@ final class TestSupportUsers
 
     /**
      * Whether a file is a test, declares a class, a trait or a function whose users can be followed,
-     * or is a listed subprocess script that a file starts. Code a file runs on load, itself or
+     * or is a listed subprocess script that a file starts or that an entry lists by its path. Code a file runs on load, itself or
      * through an include, reaches tests that never use what it declares.
      */
     private function followable(string $file): bool
@@ -148,7 +148,8 @@ final class TestSupportUsers
             || (! isset($this->codeOnLoad[$file]) && $this->declaresClassOrFunction($file) && $this->blockingInclude($file) === null)
             // A listed script runs, with all it includes, in its own process: only its starters
             // see that code, so how it includes files does not matter once it is reached.
-            || $this->optIns->startersOf($file) !== [];
+            || $this->optIns->startersOf($file) !== []
+            || $this->optIns->listsScriptByPath($file);
     }
 
     /**
@@ -324,7 +325,7 @@ final class TestSupportUsers
     {
         return match (true) {
             $this->optIns->isHarmless($file) && ! isset($this->codeOnLoad[$file]) => "{$file} is listed as harmless, but a file Pest loads for every test includes it, or it declares no class or function",
-            $this->optIns->isSubprocessScript($file) => "{$file} is a subprocess script that no other file under tests/ names by its file name",
+            $this->optIns->isSubprocessScript($file) => "{$file} is a subprocess script that only a wildcard entry lists and no other file under tests/ names by its file name; list it by its path when no test starts it",
             isset($this->classless[$file]) => "{$file} applies a support class to a directory through a Pest call",
             isset($this->topLevelCode[$file]) => "{$file} runs top-level code, so the tests it reaches are not known",
             isset($this->codeOnLoad[$file]) => "{$file} does not parse",

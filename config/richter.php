@@ -132,7 +132,9 @@ return [
         //
         // List a script only when every file that starts it names its file name. A starter that
         // builds the path is not found. When another file names the script, that starter is then
-        // missing from the selection with nothing to say so.
+        // missing from the selection with nothing to say so. A script listed by its full path that
+        // no file names, such as one you run by hand, reaches no test. One that only a wildcard
+        // entry matches and that no file names still makes the selection not determinable.
         'subprocess_scripts' => [],
 
         // Support files under `tests/` whose top-level code, such as a `define()`, reaches only the

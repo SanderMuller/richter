@@ -62,19 +62,37 @@ final class TestSupportOptInsTest extends TestCase
         $this->assertNull($index->runnableUsersOf(['tests/Support/Maintenance.php']));
     }
 
+    /** Listed by its path and named by no file: the project states that no test starts it. */
     #[Test]
-    public function a_listed_script_no_file_names_keeps_the_veto(): void
+    public function a_script_listed_by_path_that_no_file_names_has_no_users(): void
     {
         config()->set('richter.tests.subprocess_scripts', ['tests/Support/worker.php']);
 
         $index = $this->index([
             'tests/Support/Maintenance.php' => self::HELPER,
             'tests/Support/worker.php' => self::WORKER,
-            'tests/Feature/WorkerTest.php' => "<?php\nit('runs the worker', fn () => exec('php ' . base_path('tests/Support/' . 'worker') . '.php'));\n",
+            'tests/Feature/CallTest.php' => "<?php\nit('runs', fn () => runMaintenance());\n",
+            'tests/Feature/OtherTest.php' => "<?php\nit('runs', fn () => true);\n",
+        ]);
+
+        $this->assertSame([], $index->runnableUsersOf(['tests/Support/worker.php']));
+        $this->assertSame(['tests/Feature/CallTest.php'], $index->runnableUsersOf(['tests/Support/Maintenance.php']));
+    }
+
+    /** A wildcard entry can match a script whose starter builds its name at runtime. */
+    #[Test]
+    public function a_script_only_a_wildcard_lists_that_no_file_names_keeps_the_veto(): void
+    {
+        config()->set('richter.tests.subprocess_scripts', ['tests/Support/*-worker.php']);
+
+        $index = $this->index([
+            'tests/Support/Maintenance.php' => self::HELPER,
+            'tests/Support/queue-worker.php' => self::WORKER,
+            'tests/Feature/WorkerTest.php' => "<?php\nit('runs the worker', fn () => exec('php ' . base_path('tests/Support/' . 'queue') . '-worker.php'));\n",
         ]);
 
         $this->assertNull($index->runnableUsersOf(['tests/Support/Maintenance.php']));
-        $this->assertStringStartsWith('tests/Support/worker.php is a subprocess script that no other file under tests/ names', $index->whySupportUnmapped(['tests/Support/Maintenance.php']));
+        $this->assertStringStartsWith('tests/Support/queue-worker.php is a subprocess script that only a wildcard entry lists', $index->whySupportUnmapped(['tests/Support/Maintenance.php']));
     }
 
     #[Test]

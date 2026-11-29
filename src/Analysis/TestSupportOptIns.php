@@ -70,6 +70,16 @@ final class TestSupportOptIns
     }
 
     /**
+     * Whether an entry names the script by its exact path, not through a wildcard. A script listed
+     * this way that no file names is one no test starts: a wildcard entry can match a script whose
+     * starter builds its name at runtime.
+     */
+    public function listsScriptByPath(string $file): bool
+    {
+        return in_array($file, $this->subprocessScripts, strict: true);
+    }
+
+    /**
      * The files that name a listed script, other than the script itself.
      *
      * @return list<string>

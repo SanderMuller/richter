@@ -346,6 +346,36 @@ final class NamedFileImpactTest extends TestCase
         $this->assertSame(['tests/Fixtures/prices/basic.json'], $impact['vetoed']);
     }
 
+    /** A script listed by its path that no file names runs in no test, so it neither adds nor withdraws. */
+    #[Test]
+    public function a_fixture_a_script_no_test_starts_also_reads_reaches_the_tests_of_its_other_readers(): void
+    {
+        config()->set('richter.tests.subprocess_scripts', ['tests/Support/smoke.php']);
+
+        $impact = $this->assess(['tests/Fixtures/prices/basic.json'], [
+            'tests/Fixtures/prices/basic.json' => '{}',
+            'tests/Support/smoke.php' => "<?php\n\$json = file_get_contents(base_path('tests/Fixtures/prices/basic.json'));\necho \$json;\n",
+            'tests/Support/Prices.php' => "<?php\nfunction basicPrices(): array { return json_decode(file_get_contents(base_path('tests/Fixtures/prices/basic.json')), true); }\n",
+            'tests/Feature/PriceTest.php' => "<?php\nit('reads', fn () => basicPrices());\n",
+        ]);
+
+        $this->assertSame([], $impact['vetoed']);
+        $this->assertSame(['tests/Feature/PriceTest.php'], $impact['selected']);
+    }
+
+    #[Test]
+    public function a_fixture_only_a_script_no_test_starts_reads_withdraws_the_selection(): void
+    {
+        config()->set('richter.tests.subprocess_scripts', ['tests/Support/smoke.php']);
+
+        $impact = $this->assess(['tests/Fixtures/prices/basic.json'], [
+            'tests/Fixtures/prices/basic.json' => '{}',
+            'tests/Support/smoke.php' => "<?php\n\$json = file_get_contents(base_path('tests/Fixtures/prices/basic.json'));\necho \$json;\n",
+        ]);
+
+        $this->assertSame(['tests/Fixtures/prices/basic.json'], $impact['vetoed']);
+    }
+
     #[Test]
     public function a_seeder_that_builds_through_a_changed_factory_carries_the_change_to_its_tests(): void
     {
