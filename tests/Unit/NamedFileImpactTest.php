@@ -437,6 +437,33 @@ final class NamedFileImpactTest extends TestCase
     }
 
     #[Test]
+    public function a_fixture_a_test_reads_and_a_script_no_test_starts_names_reaches_that_test(): void
+    {
+        config()->set('richter.tests.subprocess_scripts', ['tests/Support/smoke.php']);
+
+        $impact = $this->assess(['tests/Fixtures/prices/basic.json'], [
+            'tests/Fixtures/prices/basic.json' => '{}',
+            'tests/Support/smoke.php' => "<?php\n\$json = file_get_contents(base_path('tests/Fixtures/prices/basic.json'));\necho \$json;\n",
+            'tests/Feature/PriceTest.php' => "<?php\n\$json = file_get_contents(base_path('tests/Fixtures/prices/basic.json'));\n",
+        ]);
+
+        $this->assertSame([], $impact['vetoed']);
+        $this->assertSame(['tests/Feature/PriceTest.php'], $impact['selected']);
+    }
+
+    #[Test]
+    public function a_config_file_another_config_file_reads_with_a_space_before_the_call_withdraws_the_selection(): void
+    {
+        $impact = $this->assess(['config/pricing.php'], [
+            'config/pricing.php' => "<?php\nreturn ['currency' => 'EUR'];\n",
+            'config/billing.php' => "<?php\n// Built from config('pricing').\nreturn ['prices' => config ('pricing')];\n",
+            'tests/Feature/PriceTest.php' => "<?php\nexpect(config('pricing.currency'))->toBe('EUR');\n",
+        ]);
+
+        $this->assertSame(['config/pricing.php'], $impact['vetoed']);
+    }
+
+    #[Test]
     public function a_fixture_only_a_script_no_test_starts_reads_withdraws_the_selection(): void
     {
         config()->set('richter.tests.subprocess_scripts', ['tests/Support/smoke.php']);

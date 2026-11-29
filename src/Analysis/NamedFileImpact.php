@@ -87,10 +87,13 @@ final class NamedFileImpact
      * @param  list<string>  $files  changed files that are neither a support file nor a factory
      * @param  callable(list<string>): (list<string>|null)  $usersOfSupportFiles  the runnable tests
      *   that use a support file under `tests/`, or null when they cannot be listed
+     * @param  (callable(string): bool)|null  $runsInNoTest  whether a file under `tests/` runs in no
+     *   test, such as a script the project lists as one no test starts: its mention counts for nothing
      * @return array<string, NamedImpact|null>
      */
-    public function of(array $files, callable $usersOfSupportFiles): array
+    public function of(array $files, callable $usersOfSupportFiles, ?callable $runsInNoTest = null): array
     {
+        $runsInNoTest ??= static fn (string $file): bool => false;
         $patterns = [];
         $answers = [];
 
@@ -107,7 +110,8 @@ final class NamedFileImpact
         $mentions = $this->mentionsWithCallingSeeders($patterns, $seeders);
 
         foreach ($patterns as $file => $pattern) {
-            $answers[$file] = $this->answer($file, $pattern, $mentions[$file] ?? [], $usersOfSupportFiles);
+            $mentioning = array_values(array_filter($mentions[$file] ?? [], static fn (string $mention): bool => ! $runsInNoTest($mention)));
+            $answers[$file] = $this->answer($file, $pattern, $mentioning, $usersOfSupportFiles);
         }
 
         return $answers;
@@ -147,7 +151,7 @@ final class NamedFileImpact
             // The bare word alone is not enough: `'site'` is also an array key.
             return $this->shippedByAPackage($file)
                 ? null
-                : "/['\"]{$key}\.[^'\"]*['\"]|(?:\bconfig|(?:->|::)\w+)\(\s*['\"]{$key}['\"]/i";
+                : "/['\"]{$key}\.[^'\"]*['\"]|(?:\bconfig|(?:->|::)\w+)\s*\(\s*['\"]{$key}['\"]/i";
         }
 
         if (str_starts_with($file, self::SEEDERS) && str_ends_with($file, '.php')) {

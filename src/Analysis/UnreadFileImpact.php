@@ -153,7 +153,11 @@ final class UnreadFileImpact
             return $impact;
         }
 
-        $answers = $impactOf->of($named, static fn (array $support): ?array => $tests()->runnableUsersOf($support));
+        $answers = $impactOf->of(
+            $named,
+            static fn (array $support): ?array => $tests()->runnableUsersOf($support),
+            static fn (string $file): bool => $tests()->isUnstartedScript($file),
+        );
 
         foreach ($answers as $file => $answer) {
             // What a seeder reaches because it builds through a changed factory is the factory's reach.
