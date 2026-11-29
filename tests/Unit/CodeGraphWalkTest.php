@@ -437,7 +437,7 @@ final class CodeGraphWalkTest extends TestCase
     }
 
     #[Test]
-    public function nodes_defined_in_a_file_are_returned_sorted_and_edge_backed(): void
+    public function nodes_defined_in_a_file_are_returned_sorted_and_edge_backed_unless_a_test_can_name_them(): void
     {
         $graph = new CodeGraph([
             ['source' => 'schedule::7b1c', 'target' => 'command::reports:sync', 'type' => 'schedule-to-command'],
@@ -446,12 +446,15 @@ final class CodeGraphWalkTest extends TestCase
             'schedule::7b1c' => ['file' => 'app/Console/Kernel.php'],
             'schedule::0a0a' => ['file' => 'app/Console/Kernel.php'],
             'route::GET::/posts' => ['file' => 'routes/web.php'],
+            'route::GET::/health' => ['file' => 'routes/web.php'],
+            'command::cache:warm' => ['file' => 'routes/console.php'],
         ]);
 
-        // 'schedule::0a0a' would sort first but appears in no edge, so the graph cannot traverse
-        // it and it is not offered as a seed.
+        // 'schedule::0a0a' appears in no edge and no test can name it, so it is not offered. A
+        // closure route or command in no edge is: a test requests the URI or calls the command.
         $this->assertSame(['schedule::7b1c'], $graph->nodesDefinedIn('app/Console/Kernel.php'));
-        $this->assertSame(['route::GET::/posts'], $graph->nodesDefinedIn('routes/web.php'));
+        $this->assertSame(['route::GET::/health', 'route::GET::/posts'], $graph->nodesDefinedIn('routes/web.php'));
+        $this->assertSame(['command::cache:warm'], $graph->nodesDefinedIn('routes/console.php'));
     }
 
     #[Test]

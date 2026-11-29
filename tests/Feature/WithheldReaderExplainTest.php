@@ -172,6 +172,27 @@ final class WithheldReaderExplainTest extends TestCase
     }
 
     #[Test]
+    public function a_closure_route_that_reads_the_changed_fixture_selects_its_test(): void
+    {
+        // The closure calls nothing the graph tracks, so the route is in no edge.
+        $project = sys_get_temp_dir() . '/richter-withheld-' . bin2hex(random_bytes(4));
+        File::copyDirectory(self::fixtureProjectPath(), $project);
+        $this->directories[] = $project;
+        $app = $this->app;
+        $this->assertInstanceOf(Application::class, $app);
+        $app->setBasePath($project);
+
+        $this->write(self::FIXTURE, "{}\n");
+        File::append($project . '/routes/web.php', "\nRoute::get('/catalog-raw', static fn () => file_get_contents(base_path('" . self::FIXTURE . "')))->name('catalog.raw');\n");
+        $this->write('tests/Feature/CatalogRawTest.php', "<?php\nit('serves the catalog', fn () => \$this->get('/catalog-raw')->assertOk());\n");
+
+        $selected = $this->affected([self::FIXTURE]);
+
+        $this->assertTrue($selected['determinable']);
+        $this->assertSame(['tests/Feature/CatalogRawTest.php'], $selected['tests']);
+    }
+
+    #[Test]
     public function a_diff_that_also_changes_application_code_explains_it_too(): void
     {
         $this->blockTheFixture();

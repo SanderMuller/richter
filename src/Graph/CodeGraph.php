@@ -288,7 +288,9 @@ final class CodeGraph
      * Restricted to nodes that appear in an edge: metadata alone means Brain saw a definition, not
      * that the graph can traverse it. Offering an edge-less node as a seed would flip a file from
      * "couldn't place this" to "placed, reaches nothing" — the same falsely-reassuring answer the
-     * UNRESOLVED state exists to prevent.
+     * UNRESOLVED state exists to prevent. A route or a command is the exception. A closure route
+     * that calls nothing the graph tracks is in no edge, and a test still reaches it by its URI or
+     * its name, so leaving it out loses the test that requests it.
      *
      * @return list<string>
      */
@@ -303,7 +305,7 @@ final class CodeGraph
      * identical to the file being absent, and the remedies are nothing alike ({@see
      * \SanderMuller\Richter\Support\ScopedRebuild} carries the same diagnostic for the same reason).
      *
-     * Restricted exactly as {@see nodesDefinedIn()} is — edge-backed nodes only — so a file listed
+     * Restricted exactly as {@see nodesDefinedIn()} is, so a file listed
      * here is a file that lookup can resolve, and nothing else.
      *
      * @internal a miss diagnostic's raw material, paired with {@see nodesDefinedIn()} and shaped by
@@ -336,7 +338,7 @@ final class CodeGraph
         $index = [];
 
         foreach ($this->nodeMetadata as $node => $metadata) {
-            if (isset($metadata['file']) && isset($this->nodes[$node])) {
+            if (isset($metadata['file']) && (isset($this->nodes[$node]) || str_starts_with($node, 'route::') || str_starts_with($node, 'command::'))) {
                 $index[$metadata['file']][] = $node;
             }
         }
