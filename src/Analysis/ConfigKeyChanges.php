@@ -6,20 +6,34 @@ use Closure;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\ArrayItem;
+use PhpParser\Node\ClosureUse;
 use PhpParser\Node\Expr\Array_;
+use PhpParser\Node\Expr\ArrowFunction;
 use PhpParser\Node\Expr\Assign;
 use PhpParser\Node\Expr\AssignOp;
 use PhpParser\Node\Expr\AssignRef;
+use PhpParser\Node\Expr\Closure as ClosureExpr;
+use PhpParser\Node\Expr\FuncCall;
+use PhpParser\Node\Expr\MethodCall;
+use PhpParser\Node\Expr\NullsafeMethodCall;
 use PhpParser\Node\Expr\PostDec;
 use PhpParser\Node\Expr\PostInc;
 use PhpParser\Node\Expr\PreDec;
 use PhpParser\Node\Expr\PreInc;
+use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Expr\Variable;
+use PhpParser\Node\Name;
+use PhpParser\Node\Param;
+use PhpParser\Node\Scalar\MagicConst\File;
 use PhpParser\Node\Scalar\MagicConst\Line;
 use PhpParser\Node\Scalar\String_;
+use PhpParser\Node\Stmt\Global_;
 use PhpParser\Node\Stmt\Nop;
 use PhpParser\Node\Stmt\Return_;
+use PhpParser\Node\Stmt\Static_;
 use PhpParser\NodeFinder;
+use PhpParser\NodeTraverser;
+use PhpParser\NodeVisitor\ParentConnectingVisitor;
 use PhpParser\PrettyPrinter\Standard;
 use SanderMuller\Richter\Support\AppFiles;
 
@@ -50,6 +64,9 @@ final class ConfigKeyChanges
 
     /** The key, in a flat tree, that holds the order of an array's own keys. */
     private const string ORDER = '#';
+
+    /** Functions that change state a later value can read, with no variable to show it. */
+    private const array GLOBAL_WRITERS = ['define', 'putenv', 'extract', 'ini_set'];
 
     /**
      * The changed keys of each changed config file no lane reads. A new file, or one the diff
@@ -120,7 +137,7 @@ final class ConfigKeyChanges
         // continues, and one that ends on a separator, as a prefix kept in a variable does.
         return "/['\"]{$file}\.(?:" . implode('|', $whole) . ")['\"]"
             . "|['\"]{$file}\." . preg_quote($key, '/') . '\\.'
-            . "|['\"]{$file}\.{$above}(?:[^\w.'\"-]|['\"](?:[\s)]|\/\*.*?\*\/)*\.|(?<=[._-])['\"])"
+            . "|['\"]{$file}\.{$above}(?:[^\w.'\"-]|['\"](?:[\s)]|(?>\/\*.*?\*\/))*\.|['\"]\s*;|(?<=[._-])['\"])"
             . "|(?:\bconfig|(?:->|::)\w+)\s*\(\s*(?:key\s*:\s*)?['\"]{$file}['\"]/i";
     }
 
@@ -141,8 +158,9 @@ final class ConfigKeyChanges
             $node->setAttribute('comments', []);
         }
 
-        // `__LINE__` changes when a line above it does, which the printed source does not show.
-        if (new NodeFinder()->findFirstInstanceOf($ast, Line::class) instanceof Node) {
+        // `__LINE__` changes when a line above it does, and `__FILE__` leads to the file's own
+        // bytes. The printed source shows neither.
+        if (new NodeFinder()->findFirst($ast, static fn (Node $node): bool => $node instanceof Line || $node instanceof File) instanceof Node) {
             return null;
         }
 
@@ -150,12 +168,8 @@ final class ConfigKeyChanges
         $last = array_pop($ast);
         $returned = $last instanceof Return_ ? $last->expr : null;
 
-        // The `return` comes last, so every statement before it runs. A value that writes a
-        // variable ties another value to it: an assignment, an increment, or a variable passed to
-        // a call, which can take it by reference. A value-by-value comparison sees none of these.
-        if (! $returned instanceof Array_ || new NodeFinder()->findFirst($returned, static fn (Node $node): bool => $node instanceof Assign || $node instanceof AssignOp || $node instanceof AssignRef
-            || $node instanceof PreInc || $node instanceof PreDec || $node instanceof PostInc || $node instanceof PostDec
-            || ($node instanceof Arg && $node->value instanceof Variable)) instanceof Node) {
+        // The `return` comes last, so every statement before it runs.
+        if (! $returned instanceof Array_ || self::sharesState($returned)) {
             return null;
         }
 
@@ -170,6 +184,46 @@ final class ConfigKeyChanges
         }
 
         return ['rest' => implode("\n", $rest), 'values' => $values];
+    }
+
+    /**
+     * Whether one value can change state that another value reads, which a value-by-value
+     * comparison does not see: an assignment or an increment, a variable handed to code that can
+     * write it, a closure that captures one, or a global write with no variable at all.
+     */
+    private static function sharesState(Array_ $returned): bool
+    {
+        new NodeTraverser(new ParentConnectingVisitor())->traverse([$returned]);
+
+        return new NodeFinder()->findFirst($returned, static fn (Node $node): bool => $node instanceof Assign || $node instanceof AssignOp || $node instanceof AssignRef
+            || $node instanceof PreInc || $node instanceof PreDec || $node instanceof PostInc || $node instanceof PostDec
+            || $node instanceof ClosureUse || $node instanceof Global_ || $node instanceof Static_
+            || ($node instanceof FuncCall && $node->name instanceof Name && in_array($node->name->toLowerString(), self::GLOBAL_WRITERS, true))
+            || ($node instanceof Variable && self::isHandedOn($node, $returned))) instanceof Node;
+    }
+
+    /**
+     * Whether a variable from outside the array reaches code that can write it: a call argument,
+     * which can take it by reference or change the object it holds, the object of a method call,
+     * or a callable. A closure's body has its own variables; an arrow function's parameters are
+     * its own.
+     */
+    private static function isHandedOn(Variable $variable, Array_ $returned): bool
+    {
+        $handedOn = false;
+
+        for ($child = $variable, $parent = $variable->getAttribute('parent'); $parent instanceof Node && $child !== $returned; $child = $parent, $parent = $parent->getAttribute('parent')) {
+            if ($parent instanceof ClosureExpr || ($parent instanceof ArrowFunction && is_string($variable->name) && array_any($parent->params, static fn (Param $param): bool => $param->var instanceof Variable && $param->var->name === $variable->name))) {
+                return false;
+            }
+
+            $handedOn = $handedOn || $parent instanceof Arg
+                || (($parent instanceof MethodCall || $parent instanceof NullsafeMethodCall) && $parent->var === $child)
+                || ($parent instanceof FuncCall && $parent->name === $child)
+                || ($parent instanceof StaticCall && $parent->class === $child);
+        }
+
+        return $handedOn;
     }
 
     /** Whether every item has a literal string key: a list, or a spread, is one value. */

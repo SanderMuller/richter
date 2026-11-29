@@ -24,6 +24,8 @@ final class ConfigKeyChangesTest extends TestCase
         yield 'an interpolation inside the key name' => ['config("shop.ops.max_{$unit}")', true];
         yield 'a concatenation after a bracket' => ["config(('shop.ops.max') . '_seconds')", true];
         yield 'a concatenation after a comment' => ["config('shop.ops.max' /* unit */ . '_seconds')", true];
+        yield 'the key after a long run of comments' => ["\$x = foo('shop.'" . str_repeat(' /* a */', 24) . ");\nreturn config('shop.ops.max_seconds');", true];
+        yield 'a start that ends a statement' => ["\$key = 'shop.ops.max';", true];
         yield 'a prefix kept in a variable' => ["\$prefix = 'shop.ops.';", true];
         yield 'a start kept in a variable' => ["\$prefix = 'shop.ops.max_';", true];
         yield 'the whole file through a call' => ["config('shop')", true];
@@ -49,6 +51,15 @@ final class ConfigKeyChangesTest extends TestCase
         $this->assertSame(['ops.max_seconds'], ConfigKeyChanges::between(
             "<?php\nreturn ['ops' => ['max_seconds' => env('X', 300), 'hosts' => ['a', 'b']], 'name' => 'x'];",
             "<?php\nreturn ['ops' => ['max_seconds' => env('X', 301), 'hosts' => ['a', 'b']], 'name' => 'x'];",
+        ));
+    }
+
+    #[Test]
+    public function a_variable_that_is_only_read_keeps_the_keys(): void
+    {
+        $this->assertSame(['a'], ConfigKeyChanges::between(
+            "<?php\n\$on = env('ON', false);\nreturn ['a' => \$on ? 1 : 2, 'b' => \$on, 'c' => array_map(fn (\$x) => \$x->id, []), 'd' => function (\$m) { return \$m->name(); }];",
+            "<?php\n\$on = env('ON', false);\nreturn ['a' => \$on ? 1 : 3, 'b' => \$on, 'c' => array_map(fn (\$x) => \$x->id, []), 'd' => function (\$m) { return \$m->name(); }];",
         ));
     }
 
@@ -135,6 +146,11 @@ final class ConfigKeyChangesTest extends TestCase
         yield 'an increment inside the array' => ["<?php\n\$n = 0;\nreturn ['a' => 1, 'b' => \$n];", "<?php\n\$n = 0;\nreturn ['a' => ++\$n, 'b' => \$n];"];
         yield 'a line number before the return' => ["<?php\n\$line = __LINE__;\nreturn ['line' => \$line];", "<?php\n\n\$line = __LINE__;\nreturn ['line' => \$line];"];
         yield 'a variable passed to a call' => ["<?php\nreturn ['a' => preg_match('/x(.)/', 'xy', \$m), 'b' => \$m[1] ?? null];", "<?php\nreturn ['a' => preg_match('/x(.)./', 'xyz', \$m), 'b' => \$m[1] ?? null];"];
+        yield 'a variable inside an array passed to a call' => ["<?php\n\$l = ['i' => [1, 2, 3]];\nreturn ['a' => array_pop(\$l['i']), 'b' => \$l['i']];", "<?php\n\$l = ['i' => [1, 2, 3]];\nreturn ['a' => array_shift(\$l['i']), 'b' => \$l['i']];"];
+        yield 'a method call on a variable' => ["<?php\n\$c = new ArrayObject();\nreturn ['a' => \$c->append(1), 'b' => \$c->count()];", "<?php\n\$c = new ArrayObject();\nreturn ['a' => \$c->append(2) ?? \$c->append(3), 'b' => \$c->count()];"];
+        yield 'a closure that captures a variable' => ["<?php\nreturn ['a' => (function () use (&\$n) { foreach ([1] as \$n) {} return 1; })(), 'b' => \$n];", "<?php\nreturn ['a' => (function () use (&\$n) { foreach ([5] as \$n) {} return 1; })(), 'b' => \$n];"];
+        yield 'a constant defined inside the array' => ["<?php\nreturn ['a' => define('LIMIT', 1), 'b' => LIMIT];", "<?php\nreturn ['a' => define('LIMIT', 2), 'b' => LIMIT];"];
+        yield 'the file read by its own path' => ["<?php\nreturn ['a' => 1, 'hash' => md5_file(__FILE__)];", "<?php\nreturn ['a' => 2, 'hash' => md5_file(__FILE__)];"];
         yield 'a line number' => ["<?php\nreturn ['line' => __LINE__];", "<?php\n\nreturn ['line' => __LINE__];"];
         yield 'top-level keys in another order' => ["<?php\nreturn ['a' => 1, 'b' => 2];", "<?php\nreturn ['b' => 2, 'a' => 1];"];
     }
