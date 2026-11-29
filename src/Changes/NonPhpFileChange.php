@@ -20,6 +20,31 @@ use SanderMuller\Richter\Tracers\FeatureGateChecker;
 final class NonPhpFileChange
 {
     /**
+     * A route file or migration the diff renamed to a path no reader here claims, read as the
+     * deletion it is from the old path. The new path is still sorted by the caller.
+     *
+     * @param  Closure(): ?string  $baseSrc  the old path's source at the base
+     * @return list<ChangedFileSymbols> the deletion, or none
+     */
+    public static function renamedAway(string $file, string $oldPath, Closure $baseSrc): array
+    {
+        if ($oldPath === $file || self::claims($file)) {
+            return [];
+        }
+
+        return match (true) {
+            RouteFileChanges::handles($oldPath) => [RouteFileChanges::resolve($oldPath, null, $baseSrc(), isNew: false, hasAdditions: false)],
+            MigrationChanges::handles($oldPath) => [MigrationChanges::resolve($oldPath, null, $baseSrc(), isNew: false, hasAdditions: false)],
+            default => [],
+        };
+    }
+
+    private static function claims(string $file): bool
+    {
+        return RouteFileChanges::handles($file) || MigrationChanges::handles($file);
+    }
+
+    /**
      * Null when no reader here claims the file — the caller's signal to keep looking.
      *
      * The two sources are resolved LAZILY. Most changed files reach this dispatch and are claimed by

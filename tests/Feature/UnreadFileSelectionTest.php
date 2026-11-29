@@ -295,4 +295,20 @@ final class UnreadFileSelectionTest extends TestCase
         $this->assertFalse($result['document']['determinable']);
         $this->assertSame(["changed file(s) whose effect on tests is not traced: {$file}"], $result['document']['reasons']);
     }
+
+    #[Test]
+    public function a_route_file_renamed_out_of_routes_withdraws_the_selection_like_a_deleted_one(): void
+    {
+        $this->fakeGit([
+            '*merge-base*' => Process::result("abc123\n"),
+            '*show*' => Process::result("<?php\n\nuse Illuminate\\Support\\Facades\\Route;\n\nRoute::get('/admin', fn () => 'ok');\n"),
+            '*diff*' => Process::result("diff --git a/routes/admin.php b/legacy/admin.php\nsimilarity index 100%\nrename from routes/admin.php\nrename to legacy/admin.php\n"),
+        ]);
+
+        $result = $this->select();
+
+        $this->assertSame(2, $result['exit']);
+        $this->assertFalse($result['document']['determinable']);
+        $this->assertContains('changed file(s) whose effect on tests is not traced: routes/admin.php', $result['document']['reasons']);
+    }
 }

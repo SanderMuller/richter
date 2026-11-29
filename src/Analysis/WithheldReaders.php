@@ -41,7 +41,7 @@ final class WithheldReaders
                 attributionEnabled: false,
                 runtimeEvidenceRoot: RichterConfig::runtimeEvidenceRoot($head),
             );
-            $selection = AffectedTests::select($analysis, $changes, $tests(), [], $graph(), $frontendTests(), unread: $asMapped);
+            $selection = AffectedTests::select($analysis, $changes, $tests(), [], $graph(), $frontendTests(), unread: $asMapped, diffChanges: []);
 
             foreach ([...$selection['tests'], ...$selection['frontendTests']] as $test) {
                 $unread['withheld'][$test] = [...$unread['withheld'][$test] ?? [], ...$withheld];

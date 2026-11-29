@@ -145,6 +145,8 @@ final class ChangedSymbols
                 continue;
             }
 
+            array_push($changed, ...NonPhpFileChange::renamedAway($file, $hunk['oldPath'], static fn (): ?string => self::baseSource($mergeBase, $hunk['oldPath'], $prefix)));
+
             // A file no hazard lane reaches — a route file, the middleware-group bootstrap, a
             // migration, a Blade view. Each has its own reader; sources are resolved lazily so an
             // unclaimed file costs no `git show`.

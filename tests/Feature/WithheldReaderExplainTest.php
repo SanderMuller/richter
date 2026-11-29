@@ -149,6 +149,29 @@ final class WithheldReaderExplainTest extends TestCase
     }
 
     #[Test]
+    public function a_route_file_that_reads_the_changed_fixture_selects_through_its_route(): void
+    {
+        // The diff changes only the fixture. The route file reads it, so its routes are analysed as
+        // changed: it is not a route file of the diff, and it must not withdraw the selection.
+        $project = sys_get_temp_dir() . '/richter-withheld-' . bin2hex(random_bytes(4));
+        File::copyDirectory(self::fixtureProjectPath(), $project);
+        $this->directories[] = $project;
+        $app = $this->app;
+        $this->assertInstanceOf(Application::class, $app);
+        $app->setBasePath($project);
+
+        $this->write(self::FIXTURE, "{}\n");
+        $this->write('app/Http/Controllers/CatalogController.php', "<?php\nnamespace App\\Http\\Controllers;\n\nfinal class CatalogController\n{\n    public function show(string \$catalog): string\n    {\n        return \$catalog;\n    }\n}\n");
+        File::append($project . '/routes/web.php', "\n\$catalog = file_get_contents(base_path('" . self::FIXTURE . "'));\nRoute::get('/catalog-raw', [App\\Http\\Controllers\\CatalogController::class, 'show'])->defaults('catalog', \$catalog)->name('catalog.raw');\n");
+        $this->write('tests/Feature/CatalogRawTest.php', "<?php\nit('serves the catalog', fn () => \$this->get('/catalog-raw')->assertOk());\n");
+
+        $selected = $this->affected([self::FIXTURE]);
+
+        $this->assertTrue($selected['determinable']);
+        $this->assertSame(['tests/Feature/CatalogRawTest.php'], $selected['tests']);
+    }
+
+    #[Test]
     public function a_diff_that_also_changes_application_code_explains_it_too(): void
     {
         $this->blockTheFixture();

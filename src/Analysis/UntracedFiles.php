@@ -17,6 +17,9 @@ use SanderMuller\Richter\Changes\RouteFileChanges;
  */
 final class UntracedFiles
 {
+    /** Files named in the reason before the rest collapses into a count, as {@see UnreadFileImpact} does. */
+    private const int NAMED_FILES = 15;
+
     /**
      * @param  list<ChangedFileSymbols>  $changed
      * @return list<string> the reason that withdraws the selection, or none
@@ -28,6 +31,13 @@ final class UntracedFiles
             static fn (string $file): bool => RouteFileChanges::handles($file) || MigrationChanges::handles($file),
         ));
 
-        return $files === [] ? [] : ['changed file(s) whose effect on tests is not traced: ' . implode(', ', $files)];
+        if ($files === []) {
+            return [];
+        }
+
+        $shown = array_slice($files, 0, self::NAMED_FILES);
+        $rest = count($files) - count($shown);
+
+        return ['changed file(s) whose effect on tests is not traced: ' . implode(', ', $shown) . ($rest > 0 ? ", … and {$rest} more" : '')];
     }
 }
