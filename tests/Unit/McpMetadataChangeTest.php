@@ -4,6 +4,7 @@ namespace SanderMuller\Richter\Tests\Unit;
 
 use Iterator;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 use SanderMuller\Richter\Changes\ChangedSymbols;
 use SanderMuller\Richter\Changes\MemberChange;
@@ -120,7 +121,9 @@ final class McpMetadataChangeTest extends TestCase
     }
 
     /** The last `laravel/mcp` import goes with the attribute, so the head names no `Laravel\\Mcp\\` class. */
+    /** The app parent only loads with `laravel/mcp` installed. */
     #[Test]
+    #[Group('requires-mcp')]
     public function removing_the_last_metadata_attribute_from_a_server_with_an_app_parent_seeds_the_server_node(): void
     {
         $base = "<?php\nnamespace App\\Mcp\\Servers;\nuse SanderMuller\\Richter\\Tests\\Support\\AppBaseServer;\nuse Laravel\\Mcp\\Server\\Attributes\\Version;\n#[Version('1.0.0')]\nfinal class StatusServer extends AppBaseServer\n{\n}\n";
