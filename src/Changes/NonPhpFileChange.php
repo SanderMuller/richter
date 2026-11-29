@@ -21,14 +21,16 @@ final class NonPhpFileChange
 {
     /**
      * A route file or migration the diff renamed to a path no reader here claims, read as the
-     * deletion it is from the old path. The new path is still sorted by the caller.
+     * deletion it is from the old path. The new path is still sorted by the caller. A copy carries
+     * an old path too, and its source still exists at head, so it is no deletion.
      *
      * @param  Closure(): ?string  $baseSrc  the old path's source at the base
+     * @param  Closure(): ?string  $headSrc  the old path's source at head, null when it is gone
      * @return list<ChangedFileSymbols> the deletion, or none
      */
-    public static function renamedAway(string $file, string $oldPath, Closure $baseSrc): array
+    public static function renamedAway(string $file, string $oldPath, Closure $baseSrc, Closure $headSrc): array
     {
-        if ($oldPath === $file || self::claims($file)) {
+        if ($oldPath === $file || self::claims($file) || ! self::claims($oldPath) || $headSrc() !== null) {
             return [];
         }
 

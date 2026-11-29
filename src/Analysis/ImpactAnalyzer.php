@@ -703,7 +703,8 @@ final readonly class ImpactAnalyzer
             }
 
             if (Str::startsWith($directSeed, self::ENTRY_POINT_PREFIXES)) {
-                if ($this->graph->hasNode($directSeed)) {
+                // A closure route in no edge has a location and no node, and a test still requests it.
+                if ($this->graph->hasNode($directSeed) || $this->graph->locationOf($directSeed) !== null) {
                     $frontendSeeds[$file->file] = [...$frontendSeeds[$file->file] ?? [], $directSeed];
                 }
 

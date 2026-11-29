@@ -331,6 +331,24 @@ final class UnreadFileSelectionTest extends TestCase
     }
 
     #[Test]
+    public function a_route_file_copied_elsewhere_is_not_read_as_deleted(): void
+    {
+        // With `diff.renames = copies`, git reports a copy with the source as its old path. The
+        // source still exists, so only its own edit is a change to it.
+        $this->assertFileDoesNotExist(base_path('routes/web.php'));
+        $this->write('routes/web.php', "<?php\n\nuse Illuminate\\Support\\Facades\\Route;\n\nRoute::get('/clock', fn () => 'ok');\n");
+        $this->fakeGit([
+            '*merge-base*' => Process::result("abc123\n"),
+            '*show*' => Process::result("<?php\n\nuse Illuminate\\Support\\Facades\\Route;\n\nRoute::get('/clock', fn () => 'ok');\n"),
+            '*diff*' => Process::result("diff --git a/routes/web.php b/routes/web.php\n--- a/routes/web.php\n+++ b/routes/web.php\n@@ -1,1 +1,1 @@\n-old\n+new\ndiff --git a/routes/web.php b/legacy/web.php\nsimilarity index 90%\ncopy from routes/web.php\ncopy to legacy/web.php\n--- a/routes/web.php\n+++ b/legacy/web.php\n@@ -1,1 +1,1 @@\n-old\n+new\n"),
+        ]);
+
+        $result = $this->select();
+
+        $this->assertContains('changed file(s) whose effect on tests is not traced: routes/web.php', $result['document']['reasons']);
+    }
+
+    #[Test]
     public function a_migration_renamed_into_app_withdraws_the_selection_like_a_deleted_one(): void
     {
         $this->fakeGit([

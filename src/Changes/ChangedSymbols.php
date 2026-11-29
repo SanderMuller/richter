@@ -119,7 +119,12 @@ final class ChangedSymbols
 
         foreach (UnifiedDiffParser::parse($diff->output()) as $file => $hunk) {
             // Before every branch: the new path can be any file kind, the old one still went away.
-            array_push($changed, ...NonPhpFileChange::renamedAway($file, $hunk['oldPath'], static fn (): ?string => self::baseSource($mergeBase, $hunk['oldPath'], $prefix)));
+            array_push($changed, ...NonPhpFileChange::renamedAway(
+                $file,
+                $hunk['oldPath'],
+                static fn (): ?string => self::baseSource($mergeBase, $hunk['oldPath'], $prefix),
+                static fn (): ?string => self::headSource($head, $hunk['oldPath'], $prefix),
+            ));
 
             if (str_starts_with($file, 'app/') && str_ends_with($file, '.php')) {
                 $changed[] = self::appPhpChange($file, $hunk, $head, $mergeBase, $prefix, $eagerLoadChecker, $featureGateChecker, $inertiaPageChecker);

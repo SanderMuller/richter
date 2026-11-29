@@ -265,7 +265,7 @@ final class UnreadFileImpact
      */
     private static function canBeAnalysed(string $reader, Closure $graph): bool
     {
-        return (str_starts_with($reader, 'app/') && str_ends_with($reader, '.php')) || $graph()->nodesDefinedIn($reader) !== [];
+        return (str_starts_with($reader, 'app/') && str_ends_with($reader, '.php')) || $graph()->nodesAndEdgelessEntryPointsIn($reader) !== [];
     }
 
     /**
@@ -348,7 +348,7 @@ final class UnreadFileImpact
         }
 
         foreach (array_keys($unread['readers']) as $file) {
-            $seeds = $graph->nodesDefinedIn($file);
+            $seeds = $graph->nodesAndEdgelessEntryPointsIn($file);
 
             // A reader with no node reaches nothing. Its importing tests are selected by its class.
             if ($seeds === []) {

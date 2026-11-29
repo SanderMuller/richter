@@ -2,6 +2,7 @@
 
 namespace SanderMuller\Richter\Graph;
 
+use Illuminate\Support\Str;
 use SanderMuller\Richter\Analysis\ImpactAnalyzer;
 use SanderMuller\Richter\Tracers\RouteUrlHelpers;
 
@@ -288,9 +289,7 @@ final class CodeGraph
      * Restricted to nodes that appear in an edge: metadata alone means Brain saw a definition, not
      * that the graph can traverse it. Offering an edge-less node as a seed would flip a file from
      * "couldn't place this" to "placed, reaches nothing" — the same falsely-reassuring answer the
-     * UNRESOLVED state exists to prevent. A route or a command is the exception. A closure route
-     * that calls nothing the graph tracks is in no edge, and a test still reaches it by its URI or
-     * its name, so leaving it out loses the test that requests it.
+     * UNRESOLVED state exists to prevent.
      *
      * @return list<string>
      */
@@ -300,12 +299,34 @@ final class CodeGraph
     }
 
     /**
+     * {@see nodesDefinedIn()} plus the routes and commands the file defines that are in no edge: a
+     * closure route or command that calls nothing the graph tracks. A test still reaches one by its
+     * URI or its name, so a file that reads a changed config key or fixture must seed it, or the
+     * test that requests it is lost. It enters the analysis as a declared entry point, never as a
+     * walk seed. A schedule in no edge stays out, because no test names it.
+     *
+     * @return list<string>
+     */
+    public function nodesAndEdgelessEntryPointsIn(string $file): array
+    {
+        $edgeless = array_filter(
+            array_keys($this->nodeMetadata),
+            fn (string $node): bool => ($this->nodeMetadata[$node]['file'] ?? null) === $file && ! isset($this->nodes[$node]) && Str::startsWith($node, ['route::', 'command::']),
+        );
+
+        $nodes = [...$this->nodesDefinedIn($file), ...$edgeless];
+        sort($nodes);
+
+        return $nodes;
+    }
+
+    /**
      * Every file key {@see nodesDefinedIn()} can answer for, sorted. The lead a missed file lookup
      * otherwise withholds: a path that differs from a known one only by prefix or a typo looks
      * identical to the file being absent, and the remedies are nothing alike ({@see
      * \SanderMuller\Richter\Support\ScopedRebuild} carries the same diagnostic for the same reason).
      *
-     * Restricted exactly as {@see nodesDefinedIn()} is, so a file listed
+     * Restricted exactly as {@see nodesDefinedIn()} is — edge-backed nodes only — so a file listed
      * here is a file that lookup can resolve, and nothing else.
      *
      * @internal a miss diagnostic's raw material, paired with {@see nodesDefinedIn()} and shaped by
@@ -338,7 +359,7 @@ final class CodeGraph
         $index = [];
 
         foreach ($this->nodeMetadata as $node => $metadata) {
-            if (isset($metadata['file']) && (isset($this->nodes[$node]) || str_starts_with($node, 'route::') || str_starts_with($node, 'command::'))) {
+            if (isset($metadata['file']) && isset($this->nodes[$node])) {
                 $index[$metadata['file']][] = $node;
             }
         }
