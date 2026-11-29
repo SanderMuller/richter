@@ -341,7 +341,7 @@ A test reached from a changed support file, factory, config file or seeder names
 
 Every reason is listed, not the first one that matched — the useful question is usually whether *one* of the reasons is the weak one. An import reason says whether the class changed or merely calls the change, because those warrant different amounts of trust.
 
-The answer for a file that is not selected is deliberately bounded. There are three, and no fourth:
+The answer for a file that is not selected is deliberately bounded. There are four, and no fifth:
 
 ```text
 tests/Browser/PostTest.php is NOT in the selection.
@@ -354,12 +354,20 @@ tests/Support/InteractsWithPosts.php is NOT in the selection.
 ```
 
 ```text
+tests/Feature/PriceTest.php is NOT in the selection.
+  - the changed file tests/Fixtures/prices/basic.json would select it, but withdraws the selection:
+    config/pricing.php names it, and the analysis cannot place that file
+```
+
+```text
 tests/Feature/OrderTest.php is NOT in the selection.
   - no axis matched it: the diff did not change it, it references none of the 2 reached entry
     point(s), and it imports none of the 7 class(es) the change involves.
 ```
 
-Past those three the honest answer is that the command does not know, and a diagnostic that guesses is worse than one that stops. A file the run never saw — including one that does not exist — gets the third answer, which is accurate.
+The third answer is for a changed file that tests reach by name, such as a fixture or a config file, when another file that names it makes the selection not determinable. It names that file: one the analysis cannot place, or a support file under `tests/` whose tests are not known.
+
+Past those four the honest answer is that the command does not know, and a diagnostic that guesses is worse than one that stops. A file the run never saw — including one that does not exist — gets the last answer, which is accurate.
 
 `--explain` takes `--json` for the same document as a sparse object: a key that does not apply is absent, never null. It cannot be combined with `--plain`, for the reason `--json` cannot: that output feeds `php artisan test $(…)`, where an extra line arrives as a file argument.
 

@@ -25,10 +25,14 @@ use SanderMuller\Richter\Tracers\FactoryModels;
  *
  * `selected` holds the tests to add. `readers` holds application files to analyse as if they had
  * changed: a class that reads a changed config key runs differently, and what that reaches is the
- * ordinary question the analysis already answers.
+ * ordinary question the analysis already answers. `withheld` holds, for `--explain` only, the
+ * tests a file reached by name would select, and the files that made it withdraw the selection
+ * instead: a reader the graph cannot place, or a support file whose users are not known.
  *
  * @phpstan-type UnreadReason array{file: string, via: 'support'|'factory'|'config'|'seeder'|'path'|'class'}
- * @phpstan-type UnreadImpact array{selected: array<string, list<UnreadReason>>, vetoed: list<string>, readers: array<string, list<UnreadReason>>}
+ * @phpstan-type UnreadBlocker array{file: string, cause: 'reader'|'support'}
+ * @phpstan-type UnreadWithheld array{file: string, via: 'factory'|'config'|'seeder'|'path', blockers: list<UnreadBlocker>}
+ * @phpstan-type UnreadImpact array{selected: array<string, list<UnreadReason>>, vetoed: list<string>, readers: array<string, list<UnreadReason>>, withheld?: array<string, list<UnreadWithheld>>}
  *
  * @internal
  */
@@ -177,20 +181,37 @@ final class UnreadFileImpact
 
     /**
      * Record one answer of {@see NamedFileImpact}: its tests and its readers, or a veto when it has
-     * none or names a reader the graph cannot place.
+     * none, names a reader the graph cannot place, or a support file whose users are not known.
+     * A veto keeps the tests the answer had as withheld, with the files that blocked them.
      *
      * @param  UnreadImpact  $impact
      * @param  'factory'|'config'|'seeder'|'path'  $via
-     * @param  array{tests: list<string>, readers: list<string>}|null  $answer
+     * @param  array{tests: list<string>, readers: list<string>, unmapped: list<string>}|null  $answer
      * @param  Closure(): CodeGraph  $graph
      */
     private static function recordNamed(array &$impact, string $file, string $via, ?array $answer, Closure $graph): void
     {
-        $placed = $answer !== null && array_all($answer['readers'], static fn (string $reader): bool => self::canBeAnalysed($reader, $graph));
+        $blockers = [];
+
+        foreach ($answer === null ? [] : $answer['readers'] as $reader) {
+            if (! self::canBeAnalysed($reader, $graph)) {
+                $blockers[] = ['file' => $reader, 'cause' => 'reader'];
+            }
+        }
+
+        foreach ($answer['unmapped'] ?? [] as $support) {
+            $blockers[] = ['file' => $support, 'cause' => 'support'];
+        }
+
+        $placed = $answer !== null && $blockers === [];
         self::record($impact, $file, $via, $placed ? $answer['tests'] : null);
 
         foreach ($placed ? $answer['readers'] : [] as $reader) {
             $impact['readers'][$reader][] = ['file' => $file, 'via' => $via];
+        }
+
+        foreach ($placed || $answer === null ? [] : $answer['tests'] as $test) {
+            $impact['withheld'][$test][] = ['file' => $file, 'via' => $via, 'blockers' => $blockers];
         }
     }
 
@@ -253,7 +274,7 @@ final class UnreadFileImpact
     }
 
     /**
-     * Why each mapped test is in the selection, for `--explain`.
+     * Why each mapped test is in the selection, and why each withheld one is not, for `--explain`.
      *
      * @param  UnreadImpact  $unread
      */
@@ -262,6 +283,12 @@ final class UnreadFileImpact
         foreach ($unread['selected'] as $test => $reasons) {
             foreach ($reasons as $reason) {
                 $provenance->reachedFromUnreadFile($test, $reason['file'], $reason['via']);
+            }
+        }
+
+        foreach ($unread['withheld'] ?? [] as $test => $withheld) {
+            foreach ($withheld as $entry) {
+                $provenance->withheldByUnreadFile($test, $entry);
             }
         }
     }

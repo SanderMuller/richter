@@ -15,6 +15,8 @@ namespace SanderMuller\Richter\Analysis;
  * wholesale, so a key that rode along would have to be stripped by each consumer — the shape
  * `untrackedFiles` already works around.
  *
+ * @phpstan-import-type UnreadWithheld from UnreadFileImpact
+ *
  * @internal
  */
 final class SelectionProvenance
@@ -36,6 +38,9 @@ final class SelectionProvenance
 
     /** @var array<string, string> file => the configured glob that removed it */
     private array $excluded = [];
+
+    /** @var array<string, list<UnreadWithheld>> test => the changed files that would select it but withdraw the selection */
+    private array $withheld = [];
 
     private int $entryPointsConsidered = 0;
 
@@ -76,6 +81,19 @@ final class SelectionProvenance
         $this->add($test, ['axis' => self::AXIS_UNREAD_FILE, 'file' => $file, 'via' => $via]);
     }
 
+    /**
+     * A test that a changed file reached by name would select, had a file that names the changed
+     * one not made it withdraw the selection.
+     *
+     * @param  UnreadWithheld  $withheld
+     */
+    public function withheldByUnreadFile(string $test, array $withheld): void
+    {
+        if (! in_array($withheld, $this->withheld[$test] ?? [], strict: true)) {
+            $this->withheld[$test][] = $withheld;
+        }
+    }
+
     /** @param  array<string, string>  $excluded */
     public function excludedBy(array $excluded): void
     {
@@ -92,10 +110,12 @@ final class SelectionProvenance
      * The answer for one queried path. Sparse: a key that does not apply is absent, never null.
      *
      * `notSelected` carries the whole set of answers this can give — `not-a-test-file`, `excluded`,
-     * `no-axis-matched`. Anything past those would be a guess, and a diagnostic that guesses is
-     * worse than one that stops.
+     * `withheld`, `no-axis-matched`. `withheld` is a test a changed file reached by name would
+     * select, had that file not withdrawn the selection: `withheld` then names the file and what
+     * blocked it. Anything past those would be a guess, and a diagnostic that guesses is worse than
+     * one that stops.
      *
-     * @return array{test: string, selected: bool, determinable: bool, reasons?: list<array{axis: string, node?: string, class?: string, origin?: string, file?: string, via?: string}>, notSelected?: string, excludedBy?: string, entryPointsConsidered: int, classesConsidered: int}
+     * @return array{test: string, selected: bool, determinable: bool, reasons?: list<array{axis: string, node?: string, class?: string, origin?: string, file?: string, via?: string}>, notSelected?: string, excludedBy?: string, withheld?: list<UnreadWithheld>, entryPointsConsidered: int, classesConsidered: int}
      */
     public function explain(string $query, bool $determinable): array
     {
@@ -114,6 +134,9 @@ final class SelectionProvenance
         if ($glob !== null) {
             $document['notSelected'] = 'excluded';
             $document['excludedBy'] = $glob;
+        } elseif ($reasons === [] && isset($this->withheld[$file])) {
+            $document['notSelected'] = 'withheld';
+            $document['withheld'] = $this->withheld[$file];
         } elseif ($reasons === []) {
             $document['notSelected'] = $this->isSelectable($file) ? 'no-axis-matched' : 'not-a-test-file';
         }

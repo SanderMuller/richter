@@ -40,7 +40,7 @@ final class NamedFileImpactTest extends TestCase
     /**
      * @param  list<string>  $changed
      * @param  array<string, string>  $project  path => source
-     * @return array{selected: list<string>, vetoed: list<string>, readers: list<string>}
+     * @return array{selected: list<string>, vetoed: list<string>, readers: list<string>, withheld: array<string, list<array{file: string, via: string, blockers: list<array{file: string, cause: string}>}>>}
      */
     private function assess(array $changed, array $project): array
     {
@@ -78,7 +78,7 @@ final class NamedFileImpactTest extends TestCase
             $this->projectRoot,
         );
 
-        return ['selected' => array_keys($impact['selected']), 'vetoed' => $impact['vetoed'], 'readers' => array_keys($impact['readers'])];
+        return ['selected' => array_keys($impact['selected']), 'vetoed' => $impact['vetoed'], 'readers' => array_keys($impact['readers']), 'withheld' => $impact['withheld'] ?? []];
     }
 
     #[Test]
@@ -346,6 +346,26 @@ final class NamedFileImpactTest extends TestCase
         $this->assertSame(['tests/Fixtures/prices/basic.json'], $impact['vetoed']);
     }
 
+    #[Test]
+    public function a_withdrawing_fixture_keeps_the_tests_it_reaches_and_the_files_that_blocked_them(): void
+    {
+        $impact = $this->assess(['tests/Fixtures/prices/basic.json'], [
+            'tests/Fixtures/prices/basic.json' => '{}',
+            'config/pricing.php' => "<?php\n// Its shape is pinned by tests/Fixtures/prices/basic.json.\nreturn ['currency' => 'EUR'];\n",
+            'tests/Support/worker.php' => "<?php\n\$json = file_get_contents(base_path('tests/Fixtures/prices/basic.json'));\necho \$json;\n",
+            'tests/Support/Prices.php' => "<?php\nfunction basicPrices(): array { return json_decode(file_get_contents(base_path('tests/Fixtures/prices/basic.json')), true); }\n",
+            'tests/Feature/PriceTest.php' => "<?php\nit('reads', fn () => basicPrices());\n",
+        ]);
+
+        $this->assertSame(['tests/Fixtures/prices/basic.json'], $impact['vetoed']);
+        $this->assertSame([], $impact['selected']);
+        $this->assertSame(['tests/Feature/PriceTest.php' => [[
+            'file' => 'tests/Fixtures/prices/basic.json',
+            'via' => 'path',
+            'blockers' => [['file' => 'config/pricing.php', 'cause' => 'reader'], ['file' => 'tests/Support/worker.php', 'cause' => 'support']],
+        ]]], $impact['withheld']);
+    }
+
     /** A script listed by its path that no file names runs in no test, so it neither adds nor withdraws. */
     #[Test]
     public function a_fixture_a_script_no_test_starts_also_reads_reaches_the_tests_of_its_other_readers(): void
@@ -415,7 +435,7 @@ final class NamedFileImpactTest extends TestCase
             'tests/Feature/PlainTest.php' => "<?php\n\$this->get('/');\n",
         ]);
 
-        $this->assertSame(['selected' => [], 'vetoed' => [], 'readers' => []], $impact);
+        $this->assertSame(['selected' => [], 'vetoed' => [], 'readers' => [], 'withheld' => []], $impact);
     }
 
     /** @return Iterator<string, array{array<string, string>}> */

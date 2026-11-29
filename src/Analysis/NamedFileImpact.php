@@ -29,11 +29,13 @@ use SplFileInfo;
  * runtime (`"{$root}/stubs/x"`), and one that only package code names, reads as inert.
  *
  * Each answer is the tests to select and the files to analyse as if they had changed, or null when
- * the file withdraws the selection. A reader is any file that names the changed one and is no
- * test: application code, a route file, a view, another config file. Whether the graph can place
- * it is the caller's question.
+ * the file withdraws the selection outright. A reader is any file that names the changed one and
+ * is no test: application code, a route file, a view, another config file. Whether the graph can
+ * place it is the caller's question. `unmapped` lists the support files under `tests/` that name
+ * it and whose users are not known: a non-empty list withdraws the selection too, and the tests
+ * are then what the other files reach.
  *
- * @phpstan-type NamedImpact array{tests: list<string>, readers: list<string>}
+ * @phpstan-type NamedImpact array{tests: list<string>, readers: list<string>, unmapped: list<string>}
  *
  * @internal
  */
@@ -93,7 +95,7 @@ final class NamedFileImpact
 
         foreach ($files as $file) {
             $pattern = $this->patternFor($file);
-            $answers[$file] = $pattern === null ? null : ['tests' => [], 'readers' => []];
+            $answers[$file] = $pattern === null ? null : ['tests' => [], 'readers' => [], 'unmapped' => []];
 
             if ($pattern !== null) {
                 $patterns[$file] = $pattern;
@@ -272,12 +274,20 @@ final class NamedFileImpact
 
         $users = $support === [] ? [] : $usersOfSupportFiles($support);
 
-        // Named by a support file whose users are unknown.
-        if ($users === null || ($support !== [] && $users === [])) {
-            return null;
+        if ($users !== null && ($support === [] || $users !== [])) {
+            return ['tests' => array_values(array_unique([...$tests, ...$users])), 'readers' => $readers, 'unmapped' => []];
         }
 
-        return ['tests' => array_values(array_unique([...$tests, ...$users])), 'readers' => $readers];
+        // Named by a support file whose users are unknown, or that no test uses. The answer still
+        // carries the tests the other files reach, so an explanation can name what was withheld.
+        $unmapped = [];
+
+        foreach ($support as $file) {
+            $fileUsers = $usersOfSupportFiles([$file]);
+            $fileUsers === null ? $unmapped[] = $file : array_push($tests, ...$fileUsers);
+        }
+
+        return ['tests' => array_values(array_unique($tests)), 'readers' => $readers, 'unmapped' => $unmapped === [] ? $support : $unmapped];
     }
 
     /**
