@@ -32,7 +32,7 @@ use SanderMuller\Richter\Tracers\FactoryModels;
  * file names that the analysis would have read as changed: what they reach is withheld as well.
  *
  * @phpstan-type UnreadReason array{file: string, via: 'support'|'factory'|'config'|'seeder'|'path'|'class'}
- * @phpstan-type UnreadBlocker array{file: string, cause: 'reader'|'support'}
+ * @phpstan-type UnreadBlocker array{file: string, cause: 'reader'|'support'|'key'}
  * @phpstan-type UnreadWithheld array{file: string, via: 'factory'|'config'|'seeder'|'path', blockers: list<UnreadBlocker>, reader?: string}
  * @phpstan-type UnreadImpact array{selected: array<string, list<UnreadReason>>, vetoed: list<string>, readers: array<string, list<UnreadReason>>, withheld?: array<string, list<UnreadWithheld>>, withheldReaders?: array<string, list<UnreadWithheld>>}
  *
@@ -196,7 +196,7 @@ final class UnreadFileImpact
      *
      * @param  UnreadImpact  $impact
      * @param  'factory'|'config'|'seeder'|'path'  $via
-     * @param  array{tests: list<string>, readers: list<string>, inComments: list<string>, unmapped: list<string>}|null  $answer
+     * @param  array{tests: list<string>, readers: list<string>, inComments: list<string>, unmapped: list<string>, unnamed?: list<string>}|null  $answer
      * @param  Closure(): CodeGraph  $graph
      */
     private static function recordNamed(array &$impact, string $file, string $via, ?array $answer, Closure $graph): void
@@ -222,6 +222,11 @@ final class UnreadFileImpact
 
         foreach ($answer['unmapped'] as $support) {
             $blockers[] = ['file' => $support, 'cause' => 'support'];
+        }
+
+        // A changed config key nothing names: `file` holds the dotted key.
+        foreach ($answer['unnamed'] ?? [] as $key) {
+            $blockers[] = ['file' => $key, 'cause' => 'key'];
         }
 
         // Named only in comments of files the graph cannot place, the file keeps the veto such a

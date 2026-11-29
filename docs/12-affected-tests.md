@@ -383,6 +383,8 @@ The third answer is for a changed file that tests reach by name, such as a fixtu
 
 The third answer also covers a test that the changed file reaches through an application file that names it, or names a seeder that runs it. The line then names that file: `would select it through app/Support/PriceList.php, but withdraws the selection`.
 
+A config file can withdraw the selection because nothing names one of its changed keys. The test that names another changed key then gets the third answer too, with the line `nothing names the changed key pricing.basic.limit, so its readers cannot be listed`.
+
 Past those four the honest answer is that the command does not know, and a diagnostic that guesses is worse than one that stops. A file the run never saw — including one that does not exist — gets the last answer, which is accurate.
 
 `--explain` takes `--json` for the same document as a sparse object: a key that does not apply is absent, never null. It cannot be combined with `--plain`, for the reason `--json` cannot: that output feeds `php artisan test $(…)`, where an extra line arrives as a file argument.

@@ -37,8 +37,10 @@ use SplFileInfo;
  * comment: a comment reads nothing, so the caller need not place one. `unmapped` lists the support
  * files under `tests/` that name it and whose users are not known, or that no test is seen to use:
  * a non-empty list withdraws the selection too, and the tests are then what the other files reach.
+ * `unnamed` lists the changed keys of a config file that nothing names: it withdraws the selection
+ * the same way, and the tests are what names the other keys.
  *
- * @phpstan-type NamedImpact array{tests: list<string>, readers: list<string>, inComments: list<string>, unmapped: list<string>}
+ * @phpstan-type NamedImpact array{tests: list<string>, readers: list<string>, inComments: list<string>, unmapped: list<string>, unnamed?: list<string>}
  *
  * @internal
  */
@@ -147,7 +149,15 @@ final class NamedFileImpact
                 fn (string $mention): bool => str_starts_with($mention, 'tests/') || (str_starts_with($mention, 'app/') && str_ends_with($mention, '.php')) || ! $this->namesOnlyInComments($mention, [$patterns[$id]]),
             )), $ids);
             $keyPatterns = array_values(array_map(static fn (string $id): string => $patterns[$id], $ids));
-            $answers[$file] = in_array([], $perKey, true) ? null : $this->answer($file, $keyPatterns, array_values(array_unique(array_merge(...array_values($perKey)))), $usersOfSupportFiles, keyed: true);
+            $unnamed = array_keys(array_filter($perKey, static fn (array $mentions): bool => $mentions === []));
+            $root = str_replace('/', '.', substr($file, strlen(self::CONFIG), -4));
+            $answer = $unnamed !== [] && count($unnamed) === count($perKey) ? null : $this->answer($file, $keyPatterns, array_values(array_unique(array_merge(...array_values($perKey)))), $usersOfSupportFiles, keyed: true);
+
+            if ($answer !== null) {
+                $answer['unnamed'] = array_map(static fn (int|string $key): string => "{$root}.{$key}", $unnamed);
+            }
+
+            $answers[$file] = $answer;
         }
 
         return $answers;

@@ -247,9 +247,11 @@ final class AffectedTestsCommand extends Command
             $this->line("  - the changed file {$withheld['file']} would select it{$through} but withdraws the selection:");
 
             foreach ($withheld['blockers'] as $blocker) {
-                $this->line($blocker['cause'] === 'reader'
-                    ? "    {$blocker['file']} names it, and the analysis cannot place that file"
-                    : "    {$blocker['file']} names it, and the tests that use that file cannot be listed");
+                $this->line(match ($blocker['cause']) {
+                    'reader' => "    {$blocker['file']} names it, and the analysis cannot place that file",
+                    'key' => "    nothing names the changed key {$blocker['file']}, so its readers cannot be listed",
+                    default => "    {$blocker['file']} names it, and the tests that use that file cannot be listed",
+                });
             }
         }
 

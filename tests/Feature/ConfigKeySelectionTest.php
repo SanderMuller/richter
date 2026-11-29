@@ -55,6 +55,35 @@ final class ConfigKeySelectionTest extends TestCase
         return "<?php\n{$comment}return [\n    'ops' => [\n        'max_seconds' => env('SHOP_MAX_SECONDS', {$maxSeconds}),\n    ],\n    'ledger' => [\n        'disk' => 'local',\n    ],\n];\n";
     }
 
+    /** The `--explain` answer for `$test`, as text, or as JSON with `--json`. */
+    private function explainOutput(string $base, string $test, bool $json): string
+    {
+        $file = self::CONFIG;
+
+        $this->fakeGit([
+            '*merge-base*' => Process::result("abc123\n"),
+            '*show*' => Process::result($base),
+            '*status*' => Process::result(''),
+            '*diff*' => Process::result("diff --git a/{$file} b/{$file}\n--- a/{$file}\n+++ b/{$file}\n@@ -4,1 +4,1 @@\n-old\n+new\n"),
+        ]);
+
+        $this->withoutMockingConsoleOutput();
+        Artisan::call('richter:affected-tests', ['--base' => 'some-base', '--explain' => $test] + ($json ? ['--json' => true] : []));
+
+        return Artisan::output();
+    }
+
+    /** @return array<string, mixed> */
+    private function explain(string $base, string $test): array
+    {
+        $output = $this->explainOutput($base, $test, json: true);
+        $document = json_decode(substr($output, (int) strpos($output, '{')), associative: true);
+        $this->assertIsArray($document);
+
+        /** @var array<string, mixed> $document */
+        return $document;
+    }
+
     /**
      * @param  string|null  $base  the config file at the base, or null when git cannot show it
      * @return array{exit: int, determinable: bool, tests: list<string>, unreadFiles: list<string>}
@@ -149,5 +178,27 @@ final class ConfigKeySelectionTest extends TestCase
 
         $this->assertFalse($result['determinable']);
         $this->assertSame([self::CONFIG], $result['unreadFiles']);
+    }
+
+    #[Test]
+    public function a_changed_key_nothing_names_explains_the_tests_the_other_keys_select(): void
+    {
+        // The head adds `ops.min_seconds`, which nothing names, beside the changed `ops.max_seconds`.
+        $this->write(self::CONFIG, str_replace("'max_seconds' => env('SHOP_MAX_SECONDS', 301),", "'max_seconds' => env('SHOP_MAX_SECONDS', 301),\n        'min_seconds' => 5,", $this->config(301)));
+
+        $this->assertFalse($this->select($this->config(300))['determinable']);
+
+        $explanation = $this->explain($this->config(300), 'tests/Feature/HeartbeatTest.php');
+
+        $this->assertSame('withheld', $explanation['notSelected'] ?? null);
+        $this->assertSame([[
+            'file' => self::CONFIG,
+            'via' => 'config',
+            'blockers' => [['file' => 'shop.ops.min_seconds', 'cause' => 'key']],
+        ]], $explanation['withheld'] ?? null);
+        $this->assertStringContainsString(
+            'nothing names the changed key shop.ops.min_seconds, so its readers cannot be listed',
+            $this->explainOutput($this->config(300), 'tests/Feature/HeartbeatTest.php', json: false),
+        );
     }
 }
