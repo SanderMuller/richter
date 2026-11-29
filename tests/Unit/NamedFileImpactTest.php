@@ -346,12 +346,41 @@ final class NamedFileImpactTest extends TestCase
         $this->assertSame(['tests/Fixtures/prices/basic.json'], $impact['vetoed']);
     }
 
+    /** A comment reads nothing: a file the graph cannot place that only names the fixture there does not withdraw. */
+    #[Test]
+    public function a_reader_that_names_a_fixture_only_in_a_comment_does_not_need_a_place(): void
+    {
+        $impact = $this->assess(['tests/Fixtures/prices/basic.json'], [
+            'tests/Fixtures/prices/basic.json' => '{}',
+            'config/pricing.php' => "<?php\n/*\n | The values below are pinned by tests/Fixtures/prices/basic.json.\n */\nreturn ['currency' => 'EUR']; // see 'tests/Fixtures/prices/basic.json'\n",
+            self::READER => "<?php\nnamespace App\\Services;\n/** Shapes: tests/Fixtures/prices/basic.json. */\nfinal class Pricing\n{\n    public function handle(): void {}\n}\n",
+            'tests/Feature/PriceTest.php' => "<?php\n\$json = file_get_contents(base_path('tests/Fixtures/prices/basic.json'));\n",
+        ]);
+
+        $this->assertSame([], $impact['vetoed']);
+        $this->assertSame(['tests/Feature/PriceTest.php'], $impact['selected']);
+        // A reader the graph can place stays one: analysing it as changed only adds tests.
+        $this->assertSame([self::READER], $impact['readers']);
+    }
+
+    #[Test]
+    public function a_reader_the_graph_cannot_place_that_names_a_fixture_in_code_withdraws_the_selection(): void
+    {
+        $impact = $this->assess(['tests/Fixtures/prices/basic.json'], [
+            'tests/Fixtures/prices/basic.json' => '{}',
+            'config/pricing.php' => "<?php\n// The schema.\nreturn ['schema' => 'tests/Fixtures/prices/basic.json'];\n",
+            'tests/Feature/PriceTest.php' => "<?php\n\$json = file_get_contents(base_path('tests/Fixtures/prices/basic.json'));\n",
+        ]);
+
+        $this->assertSame(['tests/Fixtures/prices/basic.json'], $impact['vetoed']);
+    }
+
     #[Test]
     public function a_withdrawing_fixture_keeps_the_tests_it_reaches_and_the_files_that_blocked_them(): void
     {
         $impact = $this->assess(['tests/Fixtures/prices/basic.json'], [
             'tests/Fixtures/prices/basic.json' => '{}',
-            'config/pricing.php' => "<?php\n// Its shape is pinned by tests/Fixtures/prices/basic.json.\nreturn ['currency' => 'EUR'];\n",
+            'config/pricing.php' => "<?php\nreturn ['schema' => base_path('tests/Fixtures/prices/basic.json')];\n",
             'tests/Support/worker.php' => "<?php\n\$json = file_get_contents(base_path('tests/Fixtures/prices/basic.json'));\necho \$json;\n",
             'tests/Support/Prices.php' => "<?php\nfunction basicPrices(): array { return json_decode(file_get_contents(base_path('tests/Fixtures/prices/basic.json')), true); }\n",
             'tests/Feature/PriceTest.php' => "<?php\nit('reads', fn () => basicPrices());\n",

@@ -31,11 +31,12 @@ use SplFileInfo;
  * Each answer is the tests to select and the files to analyse as if they had changed, or null when
  * the file withdraws the selection outright. A reader is any file that names the changed one and
  * is no test: application code, a route file, a view, another config file. Whether the graph can
- * place it is the caller's question. `unmapped` lists the support files under `tests/` that name
- * it and whose users are not known: a non-empty list withdraws the selection too, and the tests
- * are then what the other files reach.
+ * place it is the caller's question. `inComments` lists the readers that name it only in a PHP
+ * comment: a comment reads nothing, so the caller need not place one. `unmapped` lists the support
+ * files under `tests/` that name it and whose users are not known: a non-empty list withdraws the
+ * selection too, and the tests are then what the other files reach.
  *
- * @phpstan-type NamedImpact array{tests: list<string>, readers: list<string>, unmapped: list<string>}
+ * @phpstan-type NamedImpact array{tests: list<string>, readers: list<string>, inComments: list<string>, unmapped: list<string>}
  *
  * @internal
  */
@@ -95,7 +96,7 @@ final class NamedFileImpact
 
         foreach ($files as $file) {
             $pattern = $this->patternFor($file);
-            $answers[$file] = $pattern === null ? null : ['tests' => [], 'readers' => [], 'unmapped' => []];
+            $answers[$file] = $pattern === null ? null : ['tests' => [], 'readers' => [], 'inComments' => [], 'unmapped' => []];
 
             if ($pattern !== null) {
                 $patterns[$file] = $pattern;
@@ -105,8 +106,8 @@ final class NamedFileImpact
         $seeders = array_values(array_filter(array_keys($patterns), static fn (string $file): bool => str_starts_with($file, self::SEEDERS)));
         $mentions = $this->mentionsWithCallingSeeders($patterns, $seeders);
 
-        foreach ($patterns as $file => $_) {
-            $answers[$file] = $this->answer($file, $mentions[$file] ?? [], $usersOfSupportFiles);
+        foreach ($patterns as $file => $pattern) {
+            $answers[$file] = $this->answer($file, $pattern, $mentions[$file] ?? [], $usersOfSupportFiles);
         }
 
         return $answers;
@@ -245,11 +246,12 @@ final class NamedFileImpact
      * it. Every other file that names it is a reader: application code, a route file, a view. The
      * caller checks that the graph can place each one.
      *
+     * @param  string  $pattern  the regex that found the mentions
      * @param  list<string>  $mentions  the files that name the changed one
      * @param  callable(list<string>): (list<string>|null)  $usersOfSupportFiles
      * @return NamedImpact|null
      */
-    private function answer(string $file, array $mentions, callable $usersOfSupportFiles): ?array
+    private function answer(string $file, string $pattern, array $mentions, callable $usersOfSupportFiles): ?array
     {
         $mentions = array_values(array_filter($mentions, static fn (string $mention): bool => $mention !== $file));
 
@@ -274,8 +276,14 @@ final class NamedFileImpact
 
         $users = $support === [] ? [] : $usersOfSupportFiles($support);
 
+        // A seeder's mentions come from the seeders that call it too, which another pattern found.
+        $inComments = str_starts_with($file, self::SEEDERS) ? [] : array_values(array_filter(
+            $readers,
+            fn (string $reader): bool => $this->namesOnlyInComments($reader, $pattern),
+        ));
+
         if ($users !== null && ($support === [] || $users !== [])) {
-            return ['tests' => array_values(array_unique([...$tests, ...$users])), 'readers' => $readers, 'unmapped' => []];
+            return ['tests' => array_values(array_unique([...$tests, ...$users])), 'readers' => $readers, 'inComments' => $inComments, 'unmapped' => []];
         }
 
         // Named by a support file whose users are unknown, or that no test uses. The answer still
@@ -287,7 +295,32 @@ final class NamedFileImpact
             $fileUsers === null ? $unmapped[] = $file : array_push($tests, ...$fileUsers);
         }
 
-        return ['tests' => array_values(array_unique($tests)), 'readers' => $readers, 'unmapped' => $unmapped === [] ? $support : $unmapped];
+        return ['tests' => array_values(array_unique($tests)), 'readers' => $readers, 'inComments' => $inComments, 'unmapped' => $unmapped === [] ? $support : $unmapped];
+    }
+
+    /**
+     * Whether the pattern stops matching the file once its PHP comments are blanked out. Text
+     * outside PHP tags, such as a Blade comment in a view, is kept.
+     */
+    private function namesOnlyInComments(string $file, string $pattern): bool
+    {
+        $source = file_get_contents("{$this->projectRoot}/{$file}");
+
+        if ($source === false) {
+            return false;
+        }
+
+        $code = '';
+
+        foreach (token_get_all($source) as $token) {
+            $code .= match (true) {
+                ! is_array($token) => $token,
+                $token[0] === T_COMMENT || $token[0] === T_DOC_COMMENT => ' ',
+                default => $token[1],
+            };
+        }
+
+        return preg_match($pattern, $code) !== 1;
     }
 
     /**

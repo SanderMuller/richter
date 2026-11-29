@@ -181,36 +181,47 @@ final class UnreadFileImpact
 
     /**
      * Record one answer of {@see NamedFileImpact}: its tests and its readers, or a veto when it has
-     * none, names a reader the graph cannot place, or a support file whose users are not known.
+     * none, names a reader the graph cannot place outside a comment, or a support file whose users
+     * are not known.
      * A veto keeps the tests the answer had as withheld, with the files that blocked them.
      *
      * @param  UnreadImpact  $impact
      * @param  'factory'|'config'|'seeder'|'path'  $via
-     * @param  array{tests: list<string>, readers: list<string>, unmapped: list<string>}|null  $answer
+     * @param  array{tests: list<string>, readers: list<string>, inComments: list<string>, unmapped: list<string>}|null  $answer
      * @param  Closure(): CodeGraph  $graph
      */
     private static function recordNamed(array &$impact, string $file, string $via, ?array $answer, Closure $graph): void
     {
+        if ($answer === null) {
+            self::record($impact, $file, $via, null);
+
+            return;
+        }
+
+        $readers = [];
         $blockers = [];
 
-        foreach ($answer === null ? [] : $answer['readers'] as $reader) {
-            if (! self::canBeAnalysed($reader, $graph)) {
+        // A reader the graph cannot place withdraws the selection, unless it only names the file in
+        // a comment: it then reads nothing, and has nothing to seed either.
+        foreach ($answer['readers'] as $reader) {
+            if (self::canBeAnalysed($reader, $graph)) {
+                $readers[] = $reader;
+            } elseif (! in_array($reader, $answer['inComments'], true)) {
                 $blockers[] = ['file' => $reader, 'cause' => 'reader'];
             }
         }
 
-        foreach ($answer['unmapped'] ?? [] as $support) {
+        foreach ($answer['unmapped'] as $support) {
             $blockers[] = ['file' => $support, 'cause' => 'support'];
         }
 
-        $placed = $answer !== null && $blockers === [];
-        self::record($impact, $file, $via, $placed ? $answer['tests'] : null);
+        self::record($impact, $file, $via, $blockers === [] ? $answer['tests'] : null);
 
-        foreach ($placed ? $answer['readers'] : [] as $reader) {
+        foreach ($blockers === [] ? $readers : [] as $reader) {
             $impact['readers'][$reader][] = ['file' => $file, 'via' => $via];
         }
 
-        foreach ($placed || $answer === null ? [] : $answer['tests'] as $test) {
+        foreach ($blockers === [] ? [] : $answer['tests'] as $test) {
             $impact['withheld'][$test][] = ['file' => $file, 'via' => $via, 'blockers' => $blockers];
         }
     }
