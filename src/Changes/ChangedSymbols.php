@@ -367,11 +367,13 @@ final class ChangedSymbols
         }
 
         // A new file ($baseSrc === null) is additive as a whole — its class header/braces must not read as a class-level modification.
-        if ($baseSrc !== null && self::hasClassLevelChange($hunk, $head, $base)) {
+        $classLevelChange = $baseSrc !== null && self::hasClassLevelChange($hunk, $head, $base);
+
+        if ($classLevelChange) {
             $members = McpMetadataChange::pinnedTo($members, $headSrc, $baseSrc) ?? [...$members, self::coarseClassChange()];
         }
 
-        $members = NameResolvedChange::addTo($members, $hunk, $head, $base, $headSrc, $baseSrc);
+        $members = NameResolvedChange::addTo($members, $hunk, $head, $base, $headSrc, $baseSrc, $classLevelChange);
 
         // An unparseable changed side must not read as cosmetic — a real change we can't map to a member falls back to a coarse class seed rather than seeding nothing.
         $parseFailed = (! $head['parsed'] && $hunk['added'] !== []) || ($baseSrc !== null && ! $base['parsed'] && $hunk['removed'] !== []);

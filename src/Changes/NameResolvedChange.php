@@ -3,6 +3,7 @@
 namespace SanderMuller\Richter\Changes;
 
 use PhpParser\Node;
+use PhpParser\Node\AttributeGroup;
 use PhpParser\Node\Stmt;
 use PhpParser\Node\Stmt\ClassConst;
 use PhpParser\Node\Stmt\ClassLike;
@@ -40,13 +41,15 @@ final class NameResolvedChange
 
     private const string HEADER = 'header|';
 
-    private const string TEXT = 'text|';
-
     /**
      * The members plus what an edit outside every class changed: each member whose resolved code
      * differs, a coarse class change for a class header that resolves differently, and a coarse
      * class change for changed code outside every class. A new file (no base) is additive as a
      * whole and gets nothing.
+     *
+     * When the line-based class-level check fired (`$classLevelChange`), it already answered for
+     * the header, and pins some header edits more precisely than a coarse change
+     * ({@see McpMetadataChange}). The header is compared here only when that check did not fire.
      *
      * @param  list<MemberChange>  $members
      * @param  array{added: list<array{line: int, text: string}>, removed: list<array{line: int, text: string}>}  $hunk
@@ -54,7 +57,7 @@ final class NameResolvedChange
      * @param  array{classRanges: list<array{start: int, end: int}>, ...}  $base
      * @return list<MemberChange>
      */
-    public static function addTo(array $members, array $hunk, array $head, array $base, string $headSrc, ?string $baseSrc): array
+    public static function addTo(array $members, array $hunk, array $head, array $base, string $headSrc, ?string $baseSrc, bool $classLevelChange): array
     {
         if ($baseSrc === null || (! self::touchesOutside($hunk['added'], $head['classRanges']) && ! self::touchesOutside($hunk['removed'], $base['classRanges']))) {
             return $members;
@@ -70,14 +73,14 @@ final class NameResolvedChange
         $coarse = false;
 
         foreach ($headUnits as $key => $print) {
-            if (str_starts_with($key, self::TEXT) || ! isset($baseUnits[$key]) || $baseUnits[$key] === $print) {
+            if (! isset($baseUnits[$key]) || $baseUnits[$key] === $print) {
                 continue;
             }
 
             $member = self::headMember($head['members'], $key);
 
             if ($member === null) {
-                $coarse = $coarse || self::headerTextUnchanged($key, $headUnits, $baseUnits);
+                $coarse = $coarse || ! $classLevelChange || ! str_starts_with($key, self::HEADER);
             } elseif (! self::listed($members, $member['kind'], $member['name'])) {
                 $members[] = new MemberChange($member['name'], $member['kind'], MemberChange::CHANGE_MODIFIED, $member['resolvable']);
             }
@@ -88,26 +91,6 @@ final class NameResolvedChange
         }
 
         return $members;
-    }
-
-    /**
-     * Whether a changed unit with no member is an import change. A class header whose text also
-     * changed is left to the line-based class-level check, which pins some header edits more
-     * precisely than a coarse change ({@see McpMetadataChange}). Code outside every class has no
-     * such check, so it always counts.
-     *
-     * @param  array<string, string>  $headUnits
-     * @param  array<string, string>  $baseUnits
-     */
-    private static function headerTextUnchanged(string $key, array $headUnits, array $baseUnits): bool
-    {
-        if (! str_starts_with($key, self::HEADER)) {
-            return true;
-        }
-
-        $textKey = self::TEXT . substr($key, strlen(self::HEADER));
-
-        return ($headUnits[$textKey] ?? null) === ($baseUnits[$textKey] ?? null);
     }
 
     /**
@@ -131,9 +114,8 @@ final class NameResolvedChange
 
     /**
      * The resolved print of each unit: `kind|name` per class member, `header|Class` per named
-     * class (its declaration and trait uses), `text|Class` for the same header before names are
-     * resolved, and `outside` for all code outside every class except imports. Null when the
-     * source does not parse.
+     * class (its declaration, attributes and trait uses), and `outside` for the namespace names
+     * and all code outside every class except imports. Null when the source does not parse.
      *
      * @return array<string, string>|null
      */
@@ -154,11 +136,10 @@ final class NameResolvedChange
             }
         })->traverse($ast);
 
+        new NodeTraverser(new NameResolver(options: ['replaceNodes' => true]))->traverse($ast);
         $printer = new Standard();
         $classes = new NodeFinder()->findInstanceOf($ast, ClassLike::class);
-        $units = self::headers($classes, $printer, self::TEXT);
-        new NodeTraverser(new NameResolver(options: ['replaceNodes' => true]))->traverse($ast);
-        $units = [...$units, ...self::headers($classes, $printer, self::HEADER), self::OUTSIDE => $printer->prettyPrint(self::outsideStatements($ast))];
+        $units = [...self::headers($classes, $printer), self::OUTSIDE => $printer->prettyPrint(self::outsideStatements($ast))];
 
         /** @var ClassLike $class */
         foreach ($classes as $class) {
@@ -173,21 +154,31 @@ final class NameResolvedChange
     }
 
     /**
-     * The print of each named class's declaration and trait uses, keyed `$prefix . Class`.
+     * The print of each named class's declaration, attribute groups and trait uses, keyed
+     * `header|Class`. The groups and the trait uses are sorted, so reordering them alone prints
+     * the same, as the line-based class-level check reads it.
      *
      * @param  array<ClassLike>  $classes
      * @return array<string, string>
      */
-    private static function headers(array $classes, Standard $printer, string $prefix): array
+    private static function headers(array $classes, Standard $printer): array
     {
         $headers = [];
 
         foreach ($classes as $class) {
-            if ($class->name !== null) {
-                $header = clone $class;
-                $header->stmts = array_values(array_filter($class->stmts, static fn (Stmt $stmt): bool => $stmt instanceof TraitUse));
-                $headers[$prefix . $class->name->toString()] = $printer->prettyPrint([$header]);
+            if ($class->name === null) {
+                continue;
             }
+
+            $declaration = clone $class;
+            $declaration->attrGroups = [];
+            $declaration->stmts = [];
+            $parts = [
+                ...array_map(static fn (AttributeGroup $group): string => $printer->prettyPrint([$group]), $class->attrGroups),
+                ...array_map(static fn (Stmt $stmt): string => $printer->prettyPrint([$stmt]), array_filter($class->stmts, static fn (Stmt $stmt): bool => $stmt instanceof TraitUse)),
+            ];
+            sort($parts);
+            $headers[self::HEADER . $class->name->toString()] = $printer->prettyPrint([$declaration]) . "\n" . implode("\n", $parts);
         }
 
         return $headers;
@@ -203,7 +194,9 @@ final class NameResolvedChange
 
         foreach ($stmts as $stmt) {
             if ($stmt instanceof Namespace_) {
-                $outside = [...$outside, ...self::outsideStatements($stmt->stmts)];
+                $name = clone $stmt;
+                $name->stmts = [];
+                $outside = [...$outside, $name, ...self::outsideStatements($stmt->stmts)];
             } elseif (! ($stmt instanceof ClassLike || $stmt instanceof Use_ || $stmt instanceof GroupUse || $stmt instanceof Nop)) {
                 $outside[] = $stmt;
             }

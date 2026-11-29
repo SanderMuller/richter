@@ -449,6 +449,53 @@ final class ChangedSymbolsTest extends TestCase
     }
 
     #[Test]
+    public function a_swapped_trait_import_with_reordered_trait_uses_is_a_class_level_change(): void
+    {
+        $base = "<?php\nnamespace App\\Models;\n\nuse App\\Concerns\\HasSlug;\nuse App\\Concerns\\Publishes;\n\nfinal class Post\n{\n    use HasSlug;\n    use Publishes;\n}\n";
+        $head = "<?php\nnamespace App\\Models;\n\nuse Vendor\\Blog\\HasSlug;\nuse App\\Concerns\\Publishes;\n\nfinal class Post\n{\n    use Publishes;\n    use HasSlug;\n}\n";
+        $hunk = $this->hunk([[4, 'use Vendor\\Blog\\HasSlug;'], [9, '    use Publishes;'], [10, '    use HasSlug;']], [[4, 'use App\\Concerns\\HasSlug;'], [9, '    use HasSlug;'], [10, '    use Publishes;']]);
+
+        $result = ChangedSymbols::classifyFile('app/Models/Post.php', $head, $base, $hunk);
+
+        $this->assertSame([MemberChange::KIND_CLASS], array_map(static fn (MemberChange $member): string => $member->kind, $result->members));
+    }
+
+    #[Test]
+    public function a_swapped_parent_import_with_reordered_attributes_is_a_class_level_change(): void
+    {
+        $base = "<?php\nnamespace App\\Http\\Controllers;\n\nuse App\\Http\\Controllers\\Controller as Base;\n\n#[\\Attribute]\n#[\\AllowDynamicProperties]\nfinal class PostController extends Base\n{\n}\n";
+        $head = "<?php\nnamespace App\\Http\\Controllers;\n\nuse Vendor\\Blog\\Controller as Base;\n\n#[\\AllowDynamicProperties]\n#[\\Attribute]\nfinal class PostController extends Base\n{\n}\n";
+        $hunk = $this->hunk([[4, 'use Vendor\\Blog\\Controller as Base;'], [6, '#[\\AllowDynamicProperties]'], [7, '#[\\Attribute]']], [[4, 'use App\\Http\\Controllers\\Controller as Base;'], [6, '#[\\Attribute]'], [7, '#[\\AllowDynamicProperties]']]);
+
+        $result = ChangedSymbols::classifyFile('app/Http/Controllers/PostController.php', $head, $base, $hunk);
+
+        $this->assertSame([MemberChange::KIND_CLASS], array_map(static fn (MemberChange $member): string => $member->kind, $result->members));
+    }
+
+    #[Test]
+    public function reordered_trait_uses_with_an_unused_added_import_stay_cosmetic(): void
+    {
+        $base = "<?php\nnamespace App\\Models;\n\nuse App\\Concerns\\HasSlug;\nuse App\\Concerns\\Publishes;\n\nfinal class Post\n{\n    use HasSlug;\n    use Publishes;\n}\n";
+        $head = "<?php\nnamespace App\\Models;\n\nuse App\\Concerns\\HasSlug;\nuse App\\Concerns\\Publishes;\nuse App\\Models\\Comment;\n\nfinal class Post\n{\n    use Publishes;\n    use HasSlug;\n}\n";
+        $hunk = $this->hunk([[6, 'use App\\Models\\Comment;'], [10, '    use Publishes;'], [11, '    use HasSlug;']], [[9, '    use HasSlug;'], [10, '    use Publishes;']]);
+
+        $result = ChangedSymbols::classifyFile('app/Models/Post.php', $head, $base, $hunk);
+
+        $this->assertTrue($result->hasOnlyAdditiveOrCosmeticChanges());
+    }
+
+    #[Test]
+    public function a_changed_namespace_is_a_class_level_change(): void
+    {
+        $base = "<?php\nnamespace App\\Support;\n\nfinal class Money\n{\n    public function amount(): int\n    {\n        return 1;\n    }\n}\n";
+        $head = str_replace('namespace App\\Support;', 'namespace App\\Billing;', $base);
+
+        $result = ChangedSymbols::classifyFile('app/Support/Money.php', $head, $base, $this->hunk([[2, 'namespace App\\Billing;']], [[2, 'namespace App\\Support;']]));
+
+        $this->assertSame([MemberChange::KIND_CLASS], array_map(static fn (MemberChange $member): string => $member->kind, $result->members));
+    }
+
+    #[Test]
     public function an_added_import_leaves_a_pinned_mcp_description_edit_pinned(): void
     {
         $imports = "<?php\nnamespace App\\Mcp\\Tools;\nuse Laravel\\Mcp\\Server\\Attributes\\Description;\nuse Laravel\\Mcp\\Server\\Tool;\n";
