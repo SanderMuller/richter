@@ -293,7 +293,23 @@ final class TestSupportFunctionsTest extends TestCase
         $index->addSource("<?php\nit('runs', fn () => true);\n", 'tests/Feature/OtherTest.php');
 
         $this->assertSame(['tests/Feature/SharedTest.php'], $index->runnableUsersOf(['tests/Support/Maintenance.php'], includesChanged: true));
-        $this->assertSame([], $index->runnableUsersOf(['tests/Support/Maintenance.php']));
+        $this->assertSame(['tests/Feature/SharedTest.php'], $index->runnableUsersOf(['tests/Support/Maintenance.php']));
+    }
+
+    /**
+     * A test that loads the helper runs its load-time code, though it calls none of its functions: a
+     * constant that cannot be evaluated, or a function the sibling declares as well, stops it.
+     */
+    #[Test]
+    public function a_test_that_loads_the_helper_through_another_support_file_uses_it(): void
+    {
+        $index = new TestReferenceIndex();
+        $index->addSource(self::HELPER, 'tests/Support/Maintenance.php');
+        $index->addSource("<?php\n\nrequire_once __DIR__ . '/Maintenance.php';\n\nfunction loaded(): bool { return true; }\n", 'tests/Support/Loader.php');
+        $index->addSource("<?php\nrequire_once __DIR__ . '/../Support/Loader.php';\nit('runs', fn () => true);\n", 'tests/Feature/LoadsTest.php');
+        $index->addSource("<?php\nit('runs', fn () => true);\n", 'tests/Feature/OtherTest.php');
+
+        $this->assertSame(['tests/Feature/LoadsTest.php'], $index->runnableUsersOf(['tests/Support/Maintenance.php']));
     }
 
     /**

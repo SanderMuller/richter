@@ -20,6 +20,9 @@ namespace SanderMuller\Richter\Analysis;
  */
 final class TestSupportUsers
 {
+    /** The file Pest loads before every test. */
+    private const string PEST_FILE = 'tests/Pest.php';
+
     /** @var array<string, string> declared FQCN => the file that declares it */
     private array $declaredIn = [];
 
@@ -290,14 +293,16 @@ final class TestSupportUsers
     }
 
     /**
-     * The files whose code runs the given file's code: the users of the classes it declares, and the
-     * callers of its functions and the readers of its constants.
+     * The files whose code runs the given file's code: the users of the classes it declares, the
+     * callers of its functions, the readers of its constants, and the files that include it. A file
+     * that includes it runs its load-time code even when it calls nothing in it. `tests/Pest.php`
+     * does not count: Pest loads it for every test, so any test that runs loads the file too.
      *
      * @return list<string>
      */
     private function dependentsOf(string $file): array
     {
-        $dependents = [];
+        $dependents = IncludedFiles::includersOf(array_diff_key($this->includesOf, [self::PEST_FILE => true]), $file);
 
         foreach (array_keys($this->declaredIn, $file, strict: true) as $class) {
             array_push($dependents, ...$this->usedBy[$class] ?? []);

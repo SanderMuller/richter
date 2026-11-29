@@ -82,6 +82,17 @@ final class IncludedFiles
     }
 
     /**
+     * The files that include the given one directly.
+     *
+     * @param  array<string, list<string>>  $includesOf  file => the files it includes
+     * @return list<string>
+     */
+    public static function includersOf(array $includesOf, string $file): array
+    {
+        return array_keys(array_filter($includesOf, static fn (array $included): bool => in_array($file, $included, true)));
+    }
+
+    /**
      * The files the given ones include, directly or through another include.
      *
      * @param  array<string, list<string>>  $includesOf  file => the files it includes
