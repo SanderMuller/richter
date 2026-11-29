@@ -27,7 +27,8 @@ use SanderMuller\Richter\Tracers\FactoryModels;
  * changed: a class that reads a changed config key runs differently, and what that reaches is the
  * ordinary question the analysis already answers. `withheld` holds, for `--explain` only, the
  * tests a file reached by name would select, and the files that made it withdraw the selection
- * instead: a reader the graph cannot place, or a support file whose users are not known.
+ * instead: a reader the graph cannot place, or a support file whose users are not known or that
+ * no test is seen to use.
  *
  * @phpstan-type UnreadReason array{file: string, via: 'support'|'factory'|'config'|'seeder'|'path'|'class'}
  * @phpstan-type UnreadBlocker array{file: string, cause: 'reader'|'support'}
@@ -180,10 +181,10 @@ final class UnreadFileImpact
     }
 
     /**
-     * Record one answer of {@see NamedFileImpact}: its tests and its readers, or a veto when it has
-     * none, names a reader the graph cannot place outside a comment, or a support file whose users
-     * are not known.
-     * A veto keeps the tests the answer had as withheld, with the files that blocked them.
+     * Record one answer of {@see NamedFileImpact}: its tests and its readers, or a veto when there is
+     * no answer, when it names a reader the graph cannot place outside a comment, or a support file
+     * that blocks the mapping. A veto keeps the answer's tests as withheld, with the files that
+     * blocked them.
      *
      * @param  UnreadImpact  $impact
      * @param  'factory'|'config'|'seeder'|'path'  $via
@@ -201,8 +202,8 @@ final class UnreadFileImpact
         $readers = [];
         $blockers = [];
 
-        // A reader the graph cannot place withdraws the selection, unless it only names the file in
-        // a comment: it then reads nothing, and has nothing to seed either.
+        // A reader the graph cannot place withdraws the selection, unless it names the file only in
+        // a comment.
         foreach ($answer['readers'] as $reader) {
             if (self::canBeAnalysed($reader, $graph)) {
                 $readers[] = $reader;
@@ -215,8 +216,8 @@ final class UnreadFileImpact
             $blockers[] = ['file' => $support, 'cause' => 'support'];
         }
 
-        // Named in comments alone, the file is named by nothing, which this answer cannot tell from
-        // a read the scan does not find: a directory listing, a computed key.
+        // Named only in comments of files the graph cannot place, the file keeps the veto such a
+        // file gave it: a fixture or a config key nothing names is read in a way the scan misses.
         if ($answer['tests'] === [] && $readers === [] && $answer['readers'] !== []) {
             self::record($impact, $file, $via, null);
 
@@ -357,7 +358,8 @@ final class UnreadFileImpact
      *
      * Two answers from {@see TestSupportUsers} are not a mapping. A null is its own "cannot map".
      * And an empty list is unknown, not unused. A class with no user can be used by a convention no
-     * scan reads: a request factory that a library finds by the form request's name.
+     * scan reads: a request factory that a library finds by the form request's name. A script the
+     * project lists by its path and that no file starts is the exception: it runs in no test.
      *
      * @param  list<string>  $includeChanged
      * @param  list<string>  $includeRemoved
@@ -368,7 +370,7 @@ final class UnreadFileImpact
     {
         $users = self::usersAfterIncludeChange($file, $tests, $includeChanged, $includeRemoved, $includeAdded);
 
-        return $users === null || $users === [] ? null : $users;
+        return $users === null || ($users === [] && ! $tests->isUnstartedScript($file)) ? null : $users;
     }
 
     /**

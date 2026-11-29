@@ -121,6 +121,11 @@ final class TestSupportUsers
         $this->addFunctionUse($source, $file);
     }
 
+    public function optIns(): TestSupportOptIns
+    {
+        return $this->optIns;
+    }
+
     /** Whether the file declares a class or trait, so that its users can be followed. */
     public function declaresClass(string $file): bool
     {

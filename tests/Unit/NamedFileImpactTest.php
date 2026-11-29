@@ -346,7 +346,6 @@ final class NamedFileImpactTest extends TestCase
         $this->assertSame(['tests/Fixtures/prices/basic.json'], $impact['vetoed']);
     }
 
-    /** A comment reads nothing: a file the graph cannot place that only names the fixture there does not withdraw. */
     #[Test]
     public function a_reader_that_names_a_fixture_only_in_a_comment_does_not_need_a_place(): void
     {
@@ -420,7 +419,7 @@ final class NamedFileImpactTest extends TestCase
         ]]], $impact['withheld']);
     }
 
-    /** A script listed by its path that no file names runs in no test, so it neither adds nor withdraws. */
+    /** A script listed by its path that no file names runs in no test, so its read adds no test. */
     #[Test]
     public function a_fixture_a_script_no_test_starts_also_reads_reaches_the_tests_of_its_other_readers(): void
     {

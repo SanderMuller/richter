@@ -62,7 +62,7 @@ final class TestSupportOptInsTest extends TestCase
         $this->assertNull($index->runnableUsersOf(['tests/Support/Maintenance.php']));
     }
 
-    /** Listed by its path and named by no file: the project states that no test starts it. */
+    /** The project states that no test starts it. */
     #[Test]
     public function a_script_listed_by_path_that_no_file_names_has_no_users(): void
     {

@@ -79,6 +79,12 @@ final class TestSupportOptIns
         return in_array($file, $this->subprocessScripts, strict: true);
     }
 
+    /** Whether the file is a script an entry lists by its path and that no file starts: it runs in no test. */
+    public function isUnstartedScript(string $file): bool
+    {
+        return $this->listsScriptByPath($file) && $this->startersOf($file) === [];
+    }
+
     /**
      * The files that name a listed script, other than the script itself.
      *

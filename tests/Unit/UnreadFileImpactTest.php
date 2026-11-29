@@ -406,6 +406,24 @@ final class UnreadFileImpactTest extends TestCase
     }
 
     #[Test]
+    public function a_changed_script_listed_by_its_path_that_nothing_starts_reaches_no_test(): void
+    {
+        $tests = [
+            'tests/Support/smoke.php' => "<?php\nrequire __DIR__ . '/../../vendor/autoload.php';\necho 'ok';\n",
+            'tests/Feature/PostTest.php' => "<?php\nit('runs', fn () => true);\n",
+        ];
+
+        config()->set('richter.tests.subprocess_scripts', ['tests/Support/smoke.php']);
+        $byPath = $this->assess(['tests/Support/smoke.php'], $tests);
+
+        config()->set('richter.tests.subprocess_scripts', ['tests/Support/*.php']);
+        $byWildcard = $this->assess(['tests/Support/smoke.php'], $tests);
+
+        $this->assertSame(['selected' => [], 'vetoed' => []], ['selected' => $byPath['selected'], 'vetoed' => $byPath['vetoed']]);
+        $this->assertSame(['tests/Support/smoke.php'], $byWildcard['vetoed']);
+    }
+
+    #[Test]
     public function a_file_with_no_mapping_withdraws_the_selection_whether_it_exists_or_not(): void
     {
         $impact = $this->assess(['config/services.php', 'composer.lock', 'tests/Fixtures/orders.json']);

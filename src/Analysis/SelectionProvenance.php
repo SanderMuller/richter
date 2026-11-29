@@ -81,12 +81,7 @@ final class SelectionProvenance
         $this->add($test, ['axis' => self::AXIS_UNREAD_FILE, 'file' => $file, 'via' => $via]);
     }
 
-    /**
-     * A test that a changed file reached by name would select, had a file that names the changed
-     * one not made it withdraw the selection.
-     *
-     * @param  UnreadWithheld  $withheld
-     */
+    /** @param  UnreadWithheld  $withheld */
     public function withheldByUnreadFile(string $test, array $withheld): void
     {
         if (! in_array($withheld, $this->withheld[$test] ?? [], strict: true)) {
@@ -110,9 +105,9 @@ final class SelectionProvenance
      * The answer for one queried path. Sparse: a key that does not apply is absent, never null.
      *
      * `notSelected` carries the whole set of answers this can give — `not-a-test-file`, `excluded`,
-     * `withheld`, `no-axis-matched`. `withheld` is a test a changed file reached by name would
-     * select, had that file not withdrawn the selection: `withheld` then names the file and what
-     * blocked it. Anything past those would be a guess, and a diagnostic that guesses is worse than
+     * `withheld`, `no-axis-matched`. The `withheld` answer is for a test a changed file reached by
+     * name would select, had that file not withdrawn the selection; the `withheld` key then lists
+     * each such file and the files that blocked it. Anything past those would be a guess, and a diagnostic that guesses is worse than
      * one that stops.
      *
      * @return array{test: string, selected: bool, determinable: bool, reasons?: list<array{axis: string, node?: string, class?: string, origin?: string, file?: string, via?: string}>, notSelected?: string, excludedBy?: string, withheld?: list<UnreadWithheld>, entryPointsConsidered: int, classesConsidered: int}

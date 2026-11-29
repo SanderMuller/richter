@@ -334,6 +334,12 @@ final class TestReferenceIndex
         return $this->supportUsers->whyUnmapped($files);
     }
 
+    /** Whether a file under `tests/` is a listed script that runs in no test, see {@see TestSupportOptIns::isUnstartedScript()}. */
+    public function isUnstartedScript(string $file): bool
+    {
+        return $this->supportUsers->optIns()->isUnstartedScript($file);
+    }
+
     /** Whether a file under `tests/` declares a class or trait, so that its users can be followed. */
     public function declaresSupportClass(string $file): bool
     {

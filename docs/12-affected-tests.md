@@ -268,7 +268,7 @@ A mapping holds only when richter can list everything it covers. These make the 
 
 - a support file under `tests/` with top-level code that no config key lists, or a class or helper file that includes such a file, `tests/Pest.php`, a support class no test is seen to use, and one that a Pest directory call binds (`pest()->extend(TestCase::class)->in('Feature')`);
 - a factory richter cannot tie to a model, and one that application code builds models through;
-- a config key that nothing names, one named by a file richter cannot analyse, such as another config file or a provider's bootstrap, and a config file a package provider merges or publishes;
+- a config key that nothing names, one named outside a `//` or `/* */` comment by a file richter cannot analyse, such as another config file or a provider's bootstrap, and a config file a package provider merges or publishes;
 - a changed file under `tests/` that drops or rewrites an include, and one that adds an include while it includes a file by a path that is not a literal;
 - a fixture under `tests/` that no test names, and one that a file richter cannot analyse names in code, such as a config file. A mention in a `//` or `/* */` comment of such a file does not count;
 - a base test case that seeds by default.
@@ -365,7 +365,7 @@ tests/Feature/OrderTest.php is NOT in the selection.
     point(s), and it imports none of the 7 class(es) the change involves.
 ```
 
-The third answer is for a changed file that tests reach by name, such as a fixture or a config file, when another file that names it makes the selection not determinable. It names that file: one the analysis cannot place, or a support file under `tests/` whose tests cannot be listed.
+The third answer is for a changed file that tests reach by name, such as a fixture or a config file, when another file that names it makes the selection not determinable. It names that file: one the analysis cannot place, or a support file under `tests/` whose tests cannot be listed or that no test is seen to use.
 
 Past those four the honest answer is that the command does not know, and a diagnostic that guesses is worse than one that stops. A file the run never saw — including one that does not exist — gets the last answer, which is accurate.
 

@@ -33,8 +33,8 @@ use SplFileInfo;
  * is no test: application code, a route file, a view, another config file. Whether the graph can
  * place it is the caller's question. `inComments` lists the readers that name it only in a PHP
  * comment: a comment reads nothing, so the caller need not place one. `unmapped` lists the support
- * files under `tests/` that name it and whose users are not known: a non-empty list withdraws the
- * selection too, and the tests are then what the other files reach.
+ * files under `tests/` that name it and whose users are not known, or that no test is seen to use:
+ * a non-empty list withdraws the selection too, and the tests are then what the other files reach.
  *
  * @phpstan-type NamedImpact array{tests: list<string>, readers: list<string>, inComments: list<string>, unmapped: list<string>}
  *
