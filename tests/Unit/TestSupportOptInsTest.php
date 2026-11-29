@@ -143,6 +143,7 @@ final class TestSupportOptInsTest extends TestCase
         yield 'a const with a lower-case name' => ["<?php\nputenv('MODE=test');\nconst DefaultTimeout = 5;\nfunction runMaintenance(): void {}\n"];
         yield 'a define with a lower-case name' => ["<?php\ndefine('defaultTimeout', 5);\nfunction runMaintenance(): void {}\n"];
         yield 'a define with a computed name' => ["<?php\ndefine(strtoupper('timeout'), 5);\nfunction runMaintenance(): void {}\n"];
+        yield 'a define with a name built from literals' => ["<?php\ndefine('SHARED' . '_LIMIT', 5);\nfunction runMaintenance(): void {}\n"];
     }
 
     /** Its readers cannot be found, so listing the file does not make it followable. */

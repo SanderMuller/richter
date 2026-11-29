@@ -82,14 +82,21 @@ final class IncludedFiles
     }
 
     /**
-     * The files that include the given one directly.
+     * The files that `tests/Pest.php` or a runnable test other than the given files loads, directly
+     * or through another include. Pest loads every test file before it runs one.
      *
      * @param  array<string, list<string>>  $includesOf  file => the files it includes
+     * @param  list<string>  $files
      * @return list<string>
      */
-    public static function includersOf(array $includesOf, string $file): array
+    public static function loadedWithout(array $includesOf, array $files): array
     {
-        return array_keys(array_filter($includesOf, static fn (array $included): bool => in_array($file, $included, true)));
+        $loaders = array_filter(
+            array_keys($includesOf),
+            static fn (string $file): bool => ! in_array($file, $files, true) && ($file === 'tests/Pest.php' || TestReferenceIndex::runnableOnly([$file]) !== []),
+        );
+
+        return self::reachedFrom($includesOf, array_values($loaders));
     }
 
     /**

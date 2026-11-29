@@ -66,11 +66,12 @@ final class TestSupportOptIns
             return $helper;
         }
 
+        // The whole first argument must be one string literal: `define('A' . '_B', 1)` names `A_B`.
         $defines = preg_match_all('/\bdefine\s*\(/i', $source);
-        preg_match_all('/\bdefine\s*\(\s*[\'"]([A-Z][A-Z0-9_]*)[\'"]/i', $source, $defined);
-        $constants = [...$helper['constants'], ...$defined[1]];
+        preg_match_all('/\bdefine\s*\(\s*([\'"])(\w+)\1\s*,/i', $source, $defined);
+        $constants = [...$helper['constants'], ...$defined[2]];
 
-        if ($defines > count($defined[1]) || array_any($constants, static fn (string $name): bool => preg_match('/^[A-Z][A-Z0-9_]*$/', $name) !== 1)) {
+        if ($defines > count($defined[2]) || array_any($constants, static fn (string $name): bool => preg_match('/^[A-Z][A-Z0-9_]*$/', $name) !== 1)) {
             return $helper;
         }
 

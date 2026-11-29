@@ -340,8 +340,16 @@ final class TestSupportFunctionsTest extends TestCase
         $index->addSource(self::HELPER, 'tests/Support/Maintenance.php');
         $index->addSource(self::WORKER, 'tests/Support/worker.php');
         $index->addSource($test, 'tests/Feature/MaintenanceTest.php');
+        $index->addSource($test, 'tests/Feature/LoadsMaintenanceTest.php');
 
         $this->assertSame([], $index->runnableUsersOf(['tests/Feature/MaintenanceTest.php'], includesChanged: true, new: true));
+
+        $probes = new TestReferenceIndex();
+        $probes->addSource(self::HELPER, 'tests/Support/Maintenance.php');
+        $probes->addSource($test, 'tests/Feature/MaintenanceTest.php');
+        $probes->addSource("<?php\nit('has no maintenance yet', fn () => expect(function_exists('runMaintenance'))->toBeFalse());\n", 'tests/Feature/ProbeTest.php');
+
+        $this->assertSame(['tests/Feature/MaintenanceTest.php', 'tests/Feature/ProbeTest.php'], $probes->runnableUsersOf(['tests/Feature/MaintenanceTest.php'], includesChanged: true, new: true));
 
         $twice = new TestReferenceIndex();
         $twice->addSource(self::HELPER, 'tests/Support/Maintenance.php');

@@ -263,7 +263,8 @@ final class UnreadFileImpactTest extends TestCase
      * The helper a changed test loads is called by a script whose tests are not known. The script
      * depends on the test only through its include.
      *
-     * A new test only adds a load of the helper, so the script's tests are not reached.
+     * A new test only adds another load of a helper that a test loads already, so the script's
+     * tests are not reached.
      *
      * @param  list<string>  $includeChanged
      * @param  list<string>  $vetoed
@@ -277,6 +278,7 @@ final class UnreadFileImpactTest extends TestCase
         $index->addSource("<?php\nfunction runMaintenance(): void {}\n", 'tests/Support/Maintenance.php');
         $index->addSource("<?php\nrequire __DIR__ . '/../../vendor/autoload.php';\nrunMaintenance();\n", 'tests/Support/worker.php');
         $index->addSource("<?php\nrequire_once __DIR__ . '/../Support/Maintenance.php';\nit('runs maintenance', fn () => runMaintenance());\n", 'tests/Feature/MaintenanceTest.php');
+        $index->addSource("<?php\nrequire_once __DIR__ . '/../Support/Maintenance.php';\nit('maintains', fn () => runMaintenance());\n", 'tests/Feature/OtherMaintenanceTest.php');
 
         $impact = UnreadFileImpact::assess(
             [],

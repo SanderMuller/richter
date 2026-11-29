@@ -50,6 +50,9 @@ final class TestSupportUsers
     /** @var array<string, list<string>> file => the files it includes by a literal path */
     private array $includesOf = [];
 
+    /** @var array<string, list<string>> file => the files that include it by a literal path */
+    private array $includedBy = [];
+
     /** @var array<string, true> files with an include whose path is not a literal, or that do not parse */
     private array $includesUnread = [];
 
@@ -207,9 +210,11 @@ final class TestSupportUsers
 
         $loaded = [...$files, ...$reached];
 
+        // A file that no other test loads brings its declarations into the process with the new
+        // file, so its users count as for any changed include: `function_exists()` can see them.
         return IncludedFiles::declaresANameTwice([...$this->functionsIn, ...$this->runsOnLoad], $loaded) || IncludedFiles::declaresANameTwice($this->constantsIn, $loaded)
             ? null
-            : $this->walk($files)['users'];
+            : $this->walk($files, array_values(array_diff($reached, IncludedFiles::loadedWithout($this->includesOf, $files))))['users'];
     }
 
     /**
@@ -326,7 +331,7 @@ final class TestSupportUsers
     private function dependentsOf(string $file): array
     {
         $dependents = [
-            ...IncludedFiles::includersOf(array_diff_key($this->includesOf, [self::PEST_FILE => true]), $file),
+            ...array_diff($this->includedBy[$file] ?? [], [self::PEST_FILE]),
             ...$this->optIns->startersOf($file),
         ];
 
@@ -389,6 +394,10 @@ final class TestSupportUsers
         }
 
         $this->includesOf[$file] = $helper['includes'];
+
+        foreach ($helper['includes'] as $included) {
+            $this->includedBy[$included][] = $file;
+        }
 
         if (preg_match_all(IncludedFiles::KEYWORD, $source) > count($helper['includes'])) {
             $this->includesUnread[$file] = true;
