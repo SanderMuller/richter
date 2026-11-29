@@ -31,12 +31,12 @@ final class McpServerListChange
     /**
      * The members without the changed lists, the server node that stands for them, and whether the
      * change is cosmetic: no member and no seed left. Unchanged when the class is not final or
-     * changed no list.
+     * changed neither a list nor its metadata attributes. A new file (no base) has no metadata edit.
      *
      * @param  list<MemberChange>  $members
      * @return array{members: list<MemberChange>, seeds: list<string>, cosmeticOnly: bool}
      */
-    public static function split(array $members, string $fqcn, string $headSrc, ?string $baseSrc = null): array
+    public static function split(array $members, string $fqcn, string $headSrc, ?string $baseSrc): array
     {
         $isList = static fn (MemberChange $member): bool => $member->kind === MemberChange::KIND_PROPERTY && in_array($member->name, self::LISTS, true);
 

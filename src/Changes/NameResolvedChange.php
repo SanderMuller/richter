@@ -27,7 +27,7 @@ use SanderMuller\Richter\Support\AppFiles;
  *
  * Two shapes reach here. A swapped or removed `use` import changes what a short name inside an
  * untouched member means. A file of top-level functions has no class members at all, so an edit
- * to a function body maps to nothing. Both read as cosmetic before.
+ * to a function body maps to nothing.
  *
  * Each side is printed with every name resolved and every comment dropped, and the prints are
  * compared per unit. A reordered import, an import nothing uses, or a comment edit prints the

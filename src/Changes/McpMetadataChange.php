@@ -19,7 +19,7 @@ use SanderMuller\Richter\Support\LoadableClass;
 use SanderMuller\Richter\Tracers\McpServerTracer;
 
 /**
- * A class-level edit that only changes `laravel/mcp` metadata on a tool, resource or prompt.
+ * A class-level edit that only changes `laravel/mcp` metadata on a tool, resource, prompt or server.
  *
  * `#[Description]`, `#[Name]`, `#[Uri]` and the rest are read by the server when it lists the
  * primitive or calls it. The server reaches the primitive through `handle()`
@@ -29,6 +29,9 @@ use SanderMuller\Richter\Tracers\McpServerTracer;
  *
  * Only on a final class: `laravel/mcp` reads the attributes up the parent chain, so a subclass that
  * declares its own `handle()` would show the edit through a `handle()` this pin does not reach.
+ *
+ * A server has no `handle()`. Its metadata edit seeds the server node instead
+ * ({@see McpServerListChange}).
  *
  * @internal
  */
@@ -41,9 +44,10 @@ final class McpMetadataChange
     private const array PRIMITIVES = ['Laravel\\Mcp\\Server\\Tool', 'Laravel\\Mcp\\Server\\Resource', 'Laravel\\Mcp\\Server\\Prompt'];
 
     /**
-     * The changed members with `handle()` among them, standing for the class-level edit. Null when
-     * anything else at class level changed too, or the class is not a final primitive that declares
-     * its own `handle()`.
+     * The changed members with `handle()` among them, standing for the class-level edit. For a final
+     * server, the members as they are: {@see McpServerListChange} seeds the server node. Null when
+     * anything else at class level changed too, or the class is neither a final server nor a final
+     * primitive that declares its own `handle()`.
      *
      * The declarations are compared as code, with the metadata attributes and the members taken
      * out. Members are diffed on their own, so only the class header and its non-member statements,
