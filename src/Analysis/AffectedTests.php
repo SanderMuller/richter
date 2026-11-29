@@ -163,6 +163,8 @@ final class AffectedTests
 
             UnreadFileImpact::recordIn($provenance, $unread);
             $provenance->excludedBy($partition['excluded']);
+            // A withheld test the globs exclude is explained as excluded: it is in no selection.
+            $provenance->excludedBy(self::partitionUnrunnable(array_keys($unread['withheld'] ?? []), $unrunnable)['excluded']);
             $provenance->considered(0, 0);
             $reasons = UnreadFileImpact::reasons($unread);
 
@@ -556,6 +558,8 @@ final class AffectedTests
         $selected = array_values(array_unique($selected));
         $partition = self::partitionUnrunnable($selected, $unrunnablePaths);
         $provenance->excludedBy($partition['excluded']);
+        $provenance->excludedBy(self::partitionUnrunnable(array_keys($unread['withheld'] ?? []), $unrunnablePaths)['excluded']);
+
         $excluded = count($partition['excluded']);
         $selected = $partition['kept'];
         sort($selected);

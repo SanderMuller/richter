@@ -193,6 +193,27 @@ final class SelectionProvenanceTest extends TestCase
     }
 
     #[Test]
+    public function a_withheld_test_a_configured_glob_excludes_is_explained_as_excluded(): void
+    {
+        $withheld = ['file' => 'tests/Fixtures/prices/basic.json', 'via' => 'path', 'blockers' => [['file' => 'config/pricing.php', 'cause' => 'reader']]];
+
+        AffectedTests::select(
+            $this->detectResult(),
+            [],
+            new TestReferenceIndex(),
+            unresolvedDispatchSites: [],
+            unrunnablePaths: ['tests/Browser/*'],
+            provenance: $provenance,
+            unread: ['selected' => [], 'vetoed' => ['tests/Fixtures/prices/basic.json'], 'readers' => [], 'withheld' => ['tests/Browser/PriceTest.php' => [$withheld]]],
+        );
+
+        $explanation = $provenance->explain('tests/Browser/PriceTest.php', determinable: false);
+
+        $this->assertSame('excluded', $explanation['notSelected'] ?? null);
+        $this->assertArrayNotHasKey('withheld', $explanation);
+    }
+
+    #[Test]
     public function a_selected_file_carries_no_not_selected_key_at_all(): void
     {
         // Sparse, like every other document here: a key that does not apply is absent, never null.

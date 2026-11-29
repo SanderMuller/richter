@@ -215,6 +215,14 @@ final class UnreadFileImpact
             $blockers[] = ['file' => $support, 'cause' => 'support'];
         }
 
+        // Named in comments alone, the file is named by nothing, which this answer cannot tell from
+        // a read the scan does not find: a directory listing, a computed key.
+        if ($answer['tests'] === [] && $readers === [] && $answer['readers'] !== []) {
+            self::record($impact, $file, $via, null);
+
+            return;
+        }
+
         self::record($impact, $file, $via, $blockers === [] ? $answer['tests'] : null);
 
         foreach ($blockers === [] ? $readers : [] as $reader) {

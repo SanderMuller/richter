@@ -134,8 +134,8 @@ final class TestSupportUsers
 
     /**
      * Whether a file is a test, declares a class, a trait or a function whose users can be followed,
-     * or is a listed subprocess script that a file starts or that an entry lists by its path. Code a file runs on load, itself or
-     * through an include, reaches tests that never use what it declares.
+     * or is a listed subprocess script that a file starts or that an entry lists by its path. Code a
+     * file runs on load, itself or through an include, reaches tests that never use what it declares.
      */
     private function followable(string $file): bool
     {

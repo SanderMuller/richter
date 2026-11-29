@@ -277,9 +277,10 @@ final class NamedFileImpact
         $users = $support === [] ? [] : $usersOfSupportFiles($support);
 
         // A seeder's mentions come from the seeders that call it too, which another pattern found.
+        // A PHP file under `app/` is always placed, so its comments never decide anything.
         $inComments = str_starts_with($file, self::SEEDERS) ? [] : array_values(array_filter(
             $readers,
-            fn (string $reader): bool => $this->namesOnlyInComments($reader, $pattern),
+            fn (string $reader): bool => (! str_starts_with($reader, 'app/') || ! str_ends_with($reader, '.php')) && $this->namesOnlyInComments($reader, $pattern),
         ));
 
         if ($users !== null && ($support === [] || $users !== [])) {
@@ -290,17 +291,23 @@ final class NamedFileImpact
         // carries the tests the other files reach, so an explanation can name what was withheld.
         $unmapped = [];
 
-        foreach ($support as $file) {
-            $fileUsers = $usersOfSupportFiles([$file]);
-            $fileUsers === null ? $unmapped[] = $file : array_push($tests, ...$fileUsers);
+        foreach ($support as $supportFile) {
+            $supportUsers = $usersOfSupportFiles([$supportFile]);
+
+            if ($supportUsers === null) {
+                $unmapped[] = $supportFile;
+            } else {
+                array_push($tests, ...$supportUsers);
+            }
         }
 
         return ['tests' => array_values(array_unique($tests)), 'readers' => $readers, 'inComments' => $inComments, 'unmapped' => $unmapped === [] ? $support : $unmapped];
     }
 
     /**
-     * Whether the pattern stops matching the file once its PHP comments are blanked out. Text
-     * outside PHP tags, such as a Blade comment in a view, is kept.
+     * Whether the pattern stops matching the file once its line and block comments are blanked
+     * out. A docblock is kept, because code can read it through reflection, and so is text
+     * outside PHP tags, such as a Blade comment in a view.
      */
     private function namesOnlyInComments(string $file, string $pattern): bool
     {
@@ -315,12 +322,13 @@ final class NamedFileImpact
         foreach (token_get_all($source) as $token) {
             $code .= match (true) {
                 ! is_array($token) => $token,
-                $token[0] === T_COMMENT || $token[0] === T_DOC_COMMENT => ' ',
+                $token[0] === T_COMMENT => ' ',
                 default => $token[1],
             };
         }
 
-        return preg_match($pattern, $code) !== 1;
+        // A failed match (false) is no proof the comment was the only mention.
+        return preg_match($pattern, $code) === 0;
     }
 
     /**

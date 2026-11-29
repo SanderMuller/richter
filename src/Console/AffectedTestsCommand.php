@@ -247,7 +247,7 @@ final class AffectedTestsCommand extends Command
             foreach ($withheld['blockers'] as $blocker) {
                 $this->line($blocker['cause'] === 'reader'
                     ? "    {$blocker['file']} names it, and the analysis cannot place that file"
-                    : "    {$blocker['file']} names it, and the tests that use that file are not known");
+                    : "    {$blocker['file']} names it, and the tests that use that file cannot be listed");
             }
         }
 

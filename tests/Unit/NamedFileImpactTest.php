@@ -363,6 +363,31 @@ final class NamedFileImpactTest extends TestCase
         $this->assertSame([self::READER], $impact['readers']);
     }
 
+    /** A test can still read it through a directory listing, which the scan does not find. */
+    #[Test]
+    public function a_fixture_named_only_in_comments_of_unplaced_files_withdraws_the_selection(): void
+    {
+        $impact = $this->assess(['tests/Fixtures/prices/basic.json'], [
+            'tests/Fixtures/prices/basic.json' => '{}',
+            'config/pricing.php' => "<?php\n// Pinned by tests/Fixtures/prices/basic.json.\nreturn ['currency' => 'EUR'];\n",
+        ]);
+
+        $this->assertSame(['tests/Fixtures/prices/basic.json'], $impact['vetoed']);
+    }
+
+    /** Code can read a docblock through reflection, so a mention there still counts. */
+    #[Test]
+    public function a_reader_the_graph_cannot_place_that_names_a_fixture_in_a_docblock_withdraws_the_selection(): void
+    {
+        $impact = $this->assess(['tests/Fixtures/prices/basic.json'], [
+            'tests/Fixtures/prices/basic.json' => '{}',
+            'config/pricing.php' => "<?php\n/** @schema tests/Fixtures/prices/basic.json */\nreturn ['currency' => 'EUR'];\n",
+            'tests/Feature/PriceTest.php' => "<?php\n\$json = file_get_contents(base_path('tests/Fixtures/prices/basic.json'));\n",
+        ]);
+
+        $this->assertSame(['tests/Fixtures/prices/basic.json'], $impact['vetoed']);
+    }
+
     #[Test]
     public function a_reader_the_graph_cannot_place_that_names_a_fixture_in_code_withdraws_the_selection(): void
     {
