@@ -336,7 +336,7 @@ final class UnreadFileImpact
      */
     private static function usersAfterIncludeChange(string $file, TestReferenceIndex $tests, array $includeChanged, array $includeRemoved, array $includeAdded): ?array
     {
-        return in_array($file, $includeRemoved, true) ? null : $tests->runnableUsersOf([$file], in_array($file, $includeChanged, true), in_array($file, $includeAdded, true));
+        return in_array($file, $includeRemoved, true) ? null : $tests->runnableUsersOf([$file], in_array($file, $includeChanged, true), $includeAdded);
     }
 
     /**

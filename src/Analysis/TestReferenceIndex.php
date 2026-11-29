@@ -66,7 +66,7 @@ final class TestReferenceIndex
 
     public function __construct()
     {
-        $this->supportUsers = new TestSupportUsers(new TestSupportOptIns(RichterConfig::subprocessScripts(), RichterConfig::harmlessTopLevelPaths()));
+        $this->supportUsers = new TestSupportUsers(TestSupportOptIns::fromConfig());
         $this->helperCalls = new TestHelperCalls();
         $this->selectionOnly = new SelectionOnlyTests();
         $this->factories = new FactoryReferences();
@@ -315,13 +315,13 @@ final class TestReferenceIndex
      * @param  list<string>  $files
      * @param  bool  $includesChanged  whether the files' includes changed, so the callers of
      *   what they include are reached too
-     * @param  bool  $new  whether the files are new: only the files they include that no other test
-     *   loads count as changed
+     * @param  list<string>  $added  the new files of the diff: when every given file is one, only
+     *   the files they include that no other test loads count as changed
      * @return list<string>|null
      */
-    public function runnableUsersOf(array $files, bool $includesChanged = false, bool $new = false): ?array
+    public function runnableUsersOf(array $files, bool $includesChanged = false, array $added = []): ?array
     {
-        return $this->supportUsers->runnableUsersOf($files, $includesChanged, $new);
+        return $this->supportUsers->runnableUsersOf($files, $includesChanged, $added);
     }
 
     /**

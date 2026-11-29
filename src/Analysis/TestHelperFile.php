@@ -43,7 +43,7 @@ final class TestHelperFile
     /**
      * Null when the file does not parse.
      *
-     * @return array{functions: list<string>, constants: list<string>, includes: list<string>, runsCode: bool, untracked: bool}|null
+     * @return array{functions: list<string>, constants: list<string>, includes: list<string>, plainIncludes: list<string>, runsCode: bool, untracked: bool}|null
      */
     public static function read(string $source, string $file): ?array
     {
@@ -53,7 +53,7 @@ final class TestHelperFile
             return null;
         }
 
-        $shape = ['functions' => [], 'constants' => [], 'includes' => [], 'runsCode' => false, 'untracked' => false];
+        $shape = ['functions' => [], 'constants' => [], 'includes' => [], 'plainIncludes' => [], 'runsCode' => false, 'untracked' => false];
         self::walk($statements, dirname($file), $shape);
 
         return $shape;
@@ -61,8 +61,8 @@ final class TestHelperFile
 
     /**
      * @param  array<Stmt>  $statements
-     * @param  array{functions: list<string>, constants: list<string>, includes: list<string>, runsCode: bool, untracked: bool}  $shape
-     * @param-out array{functions: list<string>, constants: list<string>, includes: list<string>, runsCode: bool, untracked: bool}  $shape
+     * @param  array{functions: list<string>, constants: list<string>, includes: list<string>, plainIncludes: list<string>, runsCode: bool, untracked: bool}  $shape
+     * @param-out array{functions: list<string>, constants: list<string>, includes: list<string>, plainIncludes: list<string>, runsCode: bool, untracked: bool}  $shape
      */
     private static function walk(array $statements, string $directory, array &$shape): void
     {
@@ -89,6 +89,11 @@ final class TestHelperFile
 
             if ($included !== null) {
                 $shape['includes'][] = $included;
+
+                // `include` and `require` load the file again where `_once` would not.
+                if (in_array($statement->expr->type, [Include_::TYPE_INCLUDE, Include_::TYPE_REQUIRE], true)) {
+                    $shape['plainIncludes'][] = $included;
+                }
 
                 continue;
             }

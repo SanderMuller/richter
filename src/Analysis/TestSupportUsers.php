@@ -54,6 +54,9 @@ final class TestSupportUsers
     /** @var array<string, list<string>> file => the files that include it by a literal path */
     private array $includedBy = [];
 
+    /** @var array<string, true> files some file includes with a plain `include` or `require` */
+    private array $plainlyIncluded = [];
+
     /** @var array<string, true> files with an include whose path is not a literal, or that do not parse */
     private array $includesUnread = [];
 
@@ -185,15 +188,17 @@ final class TestSupportUsers
      * When the files' includes changed, the files they include count as changed as well: an
      * include can make another file's functions available to code that never loads it itself.
      *
-     * For a new file, only the included files that no other test loads count as changed: a new
-     * include of a file that is loaded already adds nothing. It is null, as for any changed
-     * include, when a loaded file runs code on load, and also when a loaded file declares a
-     * function or constant that another file declares, because the load order then decides.
+     * For files that are all new, only the included files that no test outside the new files loads
+     * count as changed: a new include of a file that is loaded already adds nothing. It is null, as
+     * for any changed include, when a loaded file runs code on load. It is null too when a loaded
+     * file declares a function or constant that another file declares, because the load order then
+     * decides, and when any file includes a loaded file with a plain `require`, which loads it again.
      *
      * @param  list<string>  $files
+     * @param  list<string>  $added  the new files of the diff
      * @return list<string>|null
      */
-    public function runnableUsersOf(array $files, bool $includesChanged = false, bool $new = false): ?array
+    public function runnableUsersOf(array $files, bool $includesChanged = false, array $added = []): ?array
     {
         if (! $includesChanged) {
             return $this->walk($files)['users'];
@@ -207,17 +212,19 @@ final class TestSupportUsers
 
         $reached = IncludedFiles::reachedFrom($this->includesOf, $files);
 
-        if (! $new) {
+        if ($added === [] || array_diff($files, $added) !== []) {
             return $this->walk($files, $reached)['users'];
         }
 
         $loaded = [...$files, ...$reached];
 
-        // A file that no other test loads brings its declarations into the process with the new
-        // file, so its users count as for any changed include: `function_exists()` can see them.
-        return IncludedFiles::declaresANameTwice([...$this->functionsIn, ...$this->runsOnLoad], $loaded) || IncludedFiles::declaresANameTwice($this->constantsIn, $loaded)
-            ? null
-            : $this->walk($files, array_values(array_diff($reached, IncludedFiles::loadedWithout($this->includesOf, $files))))['users'];
+        if (array_intersect_key($this->plainlyIncluded, array_flip($loaded)) !== [] || IncludedFiles::declaresANameTwice([...$this->functionsIn, ...$this->runsOnLoad], $loaded) || IncludedFiles::declaresANameTwice($this->constantsIn, $loaded)) {
+            return null;
+        }
+
+        // A file that only new files load brings its declarations into the process with them, so
+        // its users count as for any changed include: `function_exists()` can see them.
+        return $this->walk($files, array_values(array_diff($reached, IncludedFiles::loadedWithout($this->includesOf, [...$files, ...$added]))))['users'];
     }
 
     /**
@@ -401,6 +408,8 @@ final class TestSupportUsers
         foreach ($helper['includes'] as $included) {
             $this->includedBy[$included][] = $file;
         }
+
+        $this->plainlyIncluded += array_fill_keys($helper['plainIncludes'], true);
 
         if (preg_match_all(IncludedFiles::KEYWORD, $source) > count($helper['includes'])) {
             $this->includesUnread[$file] = true;

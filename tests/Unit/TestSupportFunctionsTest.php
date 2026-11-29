@@ -338,34 +338,49 @@ final class TestSupportFunctionsTest extends TestCase
         $index->addSource($test, 'tests/Feature/MaintenanceTest.php');
         $index->addSource($test, 'tests/Feature/LoadsMaintenanceTest.php');
 
-        $this->assertSame([], $index->runnableUsersOf(['tests/Feature/MaintenanceTest.php'], includesChanged: true, new: true));
+        $this->assertSame([], $index->runnableUsersOf(['tests/Feature/MaintenanceTest.php'], includesChanged: true, added: ['tests/Feature/MaintenanceTest.php']));
 
         $probes = new TestReferenceIndex();
         $probes->addSource(self::HELPER, 'tests/Support/Maintenance.php');
         $probes->addSource($test, 'tests/Feature/MaintenanceTest.php');
         $probes->addSource("<?php\nit('has no maintenance yet', fn () => expect(function_exists('runMaintenance'))->toBeFalse());\n", 'tests/Feature/ProbeTest.php');
 
-        $this->assertSame(['tests/Feature/MaintenanceTest.php', 'tests/Feature/ProbeTest.php'], $probes->runnableUsersOf(['tests/Feature/MaintenanceTest.php'], includesChanged: true, new: true));
+        $this->assertSame(['tests/Feature/MaintenanceTest.php', 'tests/Feature/ProbeTest.php'], $probes->runnableUsersOf(['tests/Feature/MaintenanceTest.php'], includesChanged: true, added: ['tests/Feature/MaintenanceTest.php']));
 
         $twice = new TestReferenceIndex();
         $twice->addSource(self::HELPER, 'tests/Support/Maintenance.php');
         $twice->addSource("<?php\nif (! function_exists('runMaintenance')) {\n    function runMaintenance(): void {}\n}\n", 'tests/Support/Fallback.php');
         $twice->addSource($test, 'tests/Feature/MaintenanceTest.php');
 
-        $this->assertNull($twice->runnableUsersOf(['tests/Feature/MaintenanceTest.php'], includesChanged: true, new: true));
+        $this->assertNull($twice->runnableUsersOf(['tests/Feature/MaintenanceTest.php'], includesChanged: true, added: ['tests/Feature/MaintenanceTest.php']));
 
         $constant = new TestReferenceIndex();
         $constant->addSource(str_replace("\nfunction", "\nconst TIMEOUT = 5;\n\nfunction", self::HELPER), 'tests/Support/Maintenance.php');
         $constant->addSource("<?php\nconst TIMEOUT = 10;\n", 'tests/Support/Timeouts.php');
         $constant->addSource($test, 'tests/Feature/MaintenanceTest.php');
 
-        $this->assertNull($constant->runnableUsersOf(['tests/Feature/MaintenanceTest.php'], includesChanged: true, new: true));
+        $this->assertNull($constant->runnableUsersOf(['tests/Feature/MaintenanceTest.php'], includesChanged: true, added: ['tests/Feature/MaintenanceTest.php']));
+
+        $both = new TestReferenceIndex();
+        $both->addSource(self::HELPER, 'tests/Support/Maintenance.php');
+        $both->addSource($test, 'tests/Feature/MaintenanceTest.php');
+        $both->addSource($test, 'tests/Feature/SecondMaintenanceTest.php');
+        $both->addSource("<?php\nit('has no maintenance yet', fn () => expect(function_exists('runMaintenance'))->toBeFalse());\n", 'tests/Feature/ProbeTest.php');
+
+        $this->assertContains('tests/Feature/ProbeTest.php', $both->runnableUsersOf(['tests/Feature/MaintenanceTest.php'], includesChanged: true, added: ['tests/Feature/MaintenanceTest.php', 'tests/Feature/SecondMaintenanceTest.php']) ?? []);
+
+        $plain = new TestReferenceIndex();
+        $plain->addSource(self::HELPER, 'tests/Support/Maintenance.php');
+        $plain->addSource($test, 'tests/Feature/MaintenanceTest.php');
+        $plain->addSource("<?php\nrequire __DIR__ . '/../Support/Maintenance.php';\nit('runs', fn () => runMaintenance());\n", 'tests/Feature/PlainTest.php');
+
+        $this->assertNull($plain->runnableUsersOf(['tests/Feature/MaintenanceTest.php'], includesChanged: true, added: ['tests/Feature/MaintenanceTest.php']));
 
         $runsCode = new TestReferenceIndex();
         $runsCode->addSource(self::HELPER . "\nputenv('MODE=test');\n", 'tests/Support/Maintenance.php');
         $runsCode->addSource($test, 'tests/Feature/MaintenanceTest.php');
 
-        $this->assertNull($runsCode->runnableUsersOf(['tests/Feature/MaintenanceTest.php'], includesChanged: true, new: true));
+        $this->assertNull($runsCode->runnableUsersOf(['tests/Feature/MaintenanceTest.php'], includesChanged: true, added: ['tests/Feature/MaintenanceTest.php']));
     }
 
     /** Pest runs every test in one process, so code an included file runs on load reaches them all. */

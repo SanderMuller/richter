@@ -2,6 +2,8 @@
 
 namespace SanderMuller\Richter\Analysis;
 
+use SanderMuller\Richter\Support\RichterConfig;
+
 /**
  * Support files under `tests/` with top-level code whose users the project states.
  *
@@ -24,6 +26,12 @@ final class TestSupportOptIns
      * @param  list<string>  $harmlessTopLevel  globs, relative to the project root
      */
     public function __construct(private readonly array $subprocessScripts = [], private readonly array $harmlessTopLevel = []) {}
+
+    /** The configured lists, or none where no application config is bound: `fromTests()` on a missing directory. */
+    public static function fromConfig(): self
+    {
+        return app()->bound('config') ? new self(RichterConfig::subprocessScripts(), RichterConfig::harmlessTopLevelPaths()) : new self();
+    }
 
     public function add(string $source, string $file): void
     {
@@ -57,8 +65,8 @@ final class TestSupportOptIns
      * so is a listed file with a constant whose readers the upper-case word scan cannot find: one
      * with another name, or a `define()` with a name that is not a literal.
      *
-     * @param  array{functions: list<string>, constants: list<string>, includes: list<string>, runsCode: bool, untracked: bool}  $helper  {@see TestHelperFile::read()}
-     * @return array{functions: list<string>, constants: list<string>, includes: list<string>, runsCode: bool, untracked: bool}
+     * @param  array{functions: list<string>, constants: list<string>, includes: list<string>, plainIncludes: list<string>, runsCode: bool, untracked: bool}  $helper  {@see TestHelperFile::read()}
+     * @return array{functions: list<string>, constants: list<string>, includes: list<string>, plainIncludes: list<string>, runsCode: bool, untracked: bool}
      */
     public function asDeclared(array $helper, string $source, string $file): array
     {

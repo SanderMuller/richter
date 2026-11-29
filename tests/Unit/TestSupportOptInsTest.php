@@ -2,6 +2,7 @@
 
 namespace SanderMuller\Richter\Tests\Unit;
 
+use Illuminate\Contracts\Config\Repository;
 use Iterator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -171,6 +172,22 @@ final class TestSupportOptInsTest extends TestCase
         ]);
 
         $this->assertNull($index->runnableUsersOf(['tests/Support/Maintenance.php']));
+    }
+
+    /** `fromTests()` on a missing directory needs no booted application. */
+    #[Test]
+    public function an_index_of_a_missing_directory_builds_without_a_bound_config(): void
+    {
+        $config = resolve(Repository::class);
+        app()->offsetUnset('config');
+
+        try {
+            $index = TestReferenceIndex::fromTests(sys_get_temp_dir() . '/richter-no-such-tests');
+        } finally {
+            app()->instance('config', $config);
+        }
+
+        $this->assertSame([], $index->runnableUsersOf(['tests/Support/Maintenance.php']) ?? []);
     }
 
     /** The listed file is followed to its includers, so a listed script that loads it reaches its starters. */
