@@ -293,7 +293,7 @@ A mapping holds only when richter can list everything it covers. These make the 
 
 Some files are loaded whatever the code names, so they always make the selection not determinable: `composer.json`, `composer.lock`, the PHPUnit config, an `.env` file, language files, `bootstrap/`, the Vite manifest under `public/build`, and PHP under a path Composer loads outside `app/`, a path-repository package included.
 
-`composer.lock` is the exception when every changed package is a dev package you list in `richter.tests.tooling_packages`, such as a PHPStan or Rector extension, and no test loads it. richter has no built-in list: the framework loads some dev packages, such as Faker, without your code naming them, and a test can run a tool's binary. With no list, every `composer.lock` change keeps the selection not determinable. A listed package still counts as loaded when:
+`composer.lock` is the exception when every changed package is a dev package you list in `richter.tests.tooling_packages`, such as a PHPStan or Rector extension, and no test loads it. richter has no built-in list: the framework loads some dev packages, such as Faker, without your code naming them, and a test can run a tool's binary. With no list, a `composer.lock` change to any dev package keeps the selection not determinable. A listed package still counts as loaded when:
 
 - Laravel discovers its service provider or alias;
 - Composer autoloads its files or a classmap;
