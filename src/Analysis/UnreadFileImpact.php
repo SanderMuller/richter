@@ -107,9 +107,11 @@ final class UnreadFileImpact
      * @param  list<string>  $includeRemoved  the changed files whose diff removes an include: their
      *   users are not known
      * @param  list<string>  $includeAdded  the new files whose includes changed
+     * @param  array<string, list<string>|null>  $configKeys  a changed config file => its changed keys
+     *   ({@see NamedFileImpact::of()})
      * @return UnreadImpact
      */
-    public static function assess(array $files, Closure $tests, Closure $graph, Closure $sourceOf, string $projectRoot, array $changedTests = [], array $includeChanged = [], array $includeRemoved = [], array $includeAdded = []): array
+    public static function assess(array $files, Closure $tests, Closure $graph, Closure $sourceOf, string $projectRoot, array $changedTests = [], array $includeChanged = [], array $includeRemoved = [], array $includeAdded = [], array $configKeys = []): array
     {
         $impact = self::none();
         $named = [];
@@ -158,6 +160,7 @@ final class UnreadFileImpact
             $named,
             static fn (array $support): ?array => $tests()->runnableUsersOf($support),
             static fn (string $file): bool => $tests()->isUnstartedScript($file),
+            $configKeys,
         );
 
         foreach ($answers as $file => $answer) {

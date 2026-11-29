@@ -103,7 +103,7 @@ final class AffectedTests
                 )], $untracked);
             }
 
-            ['changed' => $changed, 'outOfScope' => $outOfScope, 'includeChanged' => $includeChanged, 'includeRemoved' => $includeRemoved, 'includeAdded' => $includeAdded] = ChangedSymbols::resolveWithScope($base, $head);
+            ['changed' => $changed, 'outOfScope' => $outOfScope, 'includeChanged' => $includeChanged, 'includeRemoved' => $includeRemoved, 'includeAdded' => $includeAdded, 'configKeys' => $configKeys] = ChangedSymbols::resolveWithScope($base, $head);
         } catch (InvalidArgumentException|RuntimeException $exception) {
             // A diff that can't be taken means the selection can't be determined — fail
             // toward the full suite.
@@ -149,6 +149,7 @@ final class AffectedTests
             $includeChanged,
             $includeRemoved,
             $includeAdded,
+            $configKeys,
         );
 
         // One of each index for the selection and the explanation: both read the same tests.

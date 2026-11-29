@@ -1,0 +1,105 @@
+<?php declare(strict_types=1);
+
+namespace SanderMuller\Richter\Tests\Unit;
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use SanderMuller\Richter\Analysis\ConfigKeyChanges;
+
+final class ConfigKeyChangesTest extends TestCase
+{
+    /** @return iterable<string, array{string, bool}> */
+    public static function mentions(): iterable
+    {
+        yield 'the key' => ["config('shop.ops.max_seconds')", true];
+        yield 'the key through a typed getter' => ["config()->integer('shop.ops.max_seconds')", true];
+        yield 'the key set by a test' => ["config(['shop.ops.max_seconds' => 5])", true];
+        yield 'a key above it' => ["config('shop.ops')", true];
+        yield 'a key under it' => ["config('shop.ops.max_seconds.soft')", true];
+        yield 'a concatenation after a key above it' => ["config('shop.ops.' . \$name)", true];
+        yield 'an interpolation after a key above it' => ['config("shop.ops.{$name}")', true];
+        yield 'a format string' => ["config(sprintf('shop.%s', \$name))", true];
+        yield 'a concatenation inside the key name' => ["config('shop.ops.max_' . \$unit)", true];
+        yield 'the whole file through a call' => ["config('shop')", true];
+        yield 'the whole file through the repository' => ["config()->array('shop')", true];
+        yield 'another key of the file' => ["config(['shop.ledger.disk' => 'fake'])", false];
+        yield 'a sibling key' => ["config('shop.ops.min_seconds')", false];
+        yield 'a sibling that shares the start of the name' => ["config('shop.ops.max_rows')", false];
+        yield 'the file name as an array key' => ["['shop' => true]", false];
+    }
+
+    #[Test]
+    #[DataProvider('mentions')]
+    public function the_pattern_finds_what_can_read_the_changed_key(string $source, bool $reads): void
+    {
+        $this->assertSame($reads, preg_match(ConfigKeyChanges::pattern('shop', 'ops.max_seconds'), $source) === 1);
+    }
+
+    #[Test]
+    public function a_changed_value_names_its_dotted_key(): void
+    {
+        $this->assertSame(['ops.max_seconds'], ConfigKeyChanges::between(
+            "<?php\nreturn ['ops' => ['max_seconds' => env('X', 300), 'hosts' => ['a', 'b']], 'name' => 'x'];",
+            "<?php\nreturn ['ops' => ['max_seconds' => env('X', 301), 'hosts' => ['a', 'b']], 'name' => 'x'];",
+        ));
+    }
+
+    #[Test]
+    public function a_list_is_one_value(): void
+    {
+        $this->assertSame(['ops.hosts'], ConfigKeyChanges::between(
+            "<?php\nreturn ['ops' => ['hosts' => ['a', 'b']]];",
+            "<?php\nreturn ['ops' => ['hosts' => ['a', 'c']]];",
+        ));
+    }
+
+    #[Test]
+    public function an_added_or_removed_key_is_changed(): void
+    {
+        $this->assertSame(['old', 'ops.new.b'], ConfigKeyChanges::between(
+            "<?php\nreturn ['ops' => ['a' => 1], 'old' => 2];",
+            "<?php\nreturn ['ops' => ['a' => 1, 'new' => ['b' => 3]]];",
+        ));
+    }
+
+    #[Test]
+    public function comments_and_layout_change_no_key(): void
+    {
+        $this->assertSame([], ConfigKeyChanges::between(
+            "<?php\nreturn ['a' => 1];",
+            "<?php\n\n// The limit.\nreturn [\n    'a' => 1,\n];\n",
+        ));
+    }
+
+    #[Test]
+    public function keys_in_another_order_change_the_array_that_holds_them(): void
+    {
+        $this->assertSame(['ops'], ConfigKeyChanges::between(
+            "<?php\nreturn ['ops' => ['a' => 1, 'b' => 2]];",
+            "<?php\nreturn ['ops' => ['b' => 2, 'a' => 1]];",
+        ));
+    }
+
+    /** @return iterable<string, array{string|null, string|null}> */
+    public static function unknown(): iterable
+    {
+        yield 'no base' => [null, "<?php\nreturn ['a' => 1];"];
+        yield 'no head' => ["<?php\nreturn ['a' => 1];", null];
+        yield 'a source that does not parse' => ["<?php\nreturn ['a' => 1];", "<?php\nreturn ['a' => ;"];
+        yield 'a changed statement beside the return' => ["<?php\n\$v = 1;\nreturn ['a' => \$v];", "<?php\n\$v = 2;\nreturn ['a' => \$v];"];
+        yield 'a changed import' => ["<?php\nuse A\\Driver;\nreturn ['a' => Driver::class];", "<?php\nuse B\\Driver;\nreturn ['a' => Driver::class];"];
+        yield 'a return that is not an array' => ["<?php\nreturn array_merge(['a' => 1]);", "<?php\nreturn array_merge(['a' => 2]);"];
+        yield 'a dotted key' => ["<?php\nreturn ['a.b' => 1];", "<?php\nreturn ['a.b' => 2];"];
+        yield 'a repeated key' => ["<?php\nreturn ['a' => 1, 'a' => 2];", "<?php\nreturn ['a' => 1, 'a' => 3];"];
+        yield 'a spread beside string keys' => ["<?php\nreturn ['a' => 1, ...\$more];", "<?php\nreturn ['a' => 2, ...\$more];"];
+        yield 'top-level keys in another order' => ["<?php\nreturn ['a' => 1, 'b' => 2];", "<?php\nreturn ['b' => 2, 'a' => 1];"];
+    }
+
+    #[Test]
+    #[DataProvider('unknown')]
+    public function what_cannot_be_compared_is_not_known(?string $base, ?string $head): void
+    {
+        $this->assertNull(ConfigKeyChanges::between($base, $head));
+    }
+}

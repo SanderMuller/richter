@@ -13,7 +13,9 @@ use SplFileInfo;
  * file through its key, a seeder through its class, any other file through the directory it is in.
  *
  * A config file the application owns is read through `config('plans.basic')`, so the code and the
- * tests that hold a string starting with `plans.` are the ones a change can reach. A config file a
+ * tests that hold a string starting with `plans.` are the ones a change can reach. When the keys
+ * whose values changed are known, only the strings that can read one of those keys count
+ * ({@see ConfigKeyChanges::pattern()}). A config file a
  * package ships as well (`config/services.php`, `config/app.php`) is read by code this never scans,
  * so it has no such list.
  *
@@ -89,29 +91,59 @@ final class NamedFileImpact
      *   that use a support file under `tests/`, or null when they cannot be listed
      * @param  (callable(string): bool)|null  $runsInNoTest  whether a file under `tests/` runs in no
      *   test, such as a script the project lists as one no test starts: its mention counts for nothing
+     * @param  array<string, list<string>|null>  $changedConfigKeys  a config file => the keys whose
+     *   value changed ({@see ConfigKeyChanges}). What names only other keys of the file reads nothing
+     *   that changed. A file that is absent, or null, is named by any of its keys.
      * @return array<string, NamedImpact|null>
      */
-    public function of(array $files, callable $usersOfSupportFiles, ?callable $runsInNoTest = null): array
+    public function of(array $files, callable $usersOfSupportFiles, ?callable $runsInNoTest = null, array $changedConfigKeys = []): array
     {
         $runsInNoTest ??= static fn (string $file): bool => false;
         $patterns = [];
         $answers = [];
+        /** @var array<string, array<string, string>> $byKey a config file => its pattern id per changed key */
+        $byKey = [];
 
         foreach ($files as $file) {
             $pattern = $this->patternFor($file);
             $answers[$file] = $pattern === null ? null : ['tests' => [], 'readers' => [], 'inComments' => [], 'unmapped' => []];
+            $keys = $pattern === null ? null : $changedConfigKeys[$file] ?? null;
 
-            if ($pattern !== null) {
+            if ($keys === null) {
                 $patterns[$file] = $pattern;
+
+                continue;
+            }
+
+            $root = str_replace('/', '.', substr($file, strlen(self::CONFIG), -4));
+            $byKey[$file] = [];
+
+            foreach ($keys as $key) {
+                $byKey[$file][$key] = "{$file}#{$key}";
+                $patterns["{$file}#{$key}"] = ConfigKeyChanges::pattern($root, $key);
             }
         }
 
+        $patterns = array_filter($patterns, is_string(...));
         $seeders = array_values(array_filter(array_keys($patterns), static fn (string $file): bool => str_starts_with($file, self::SEEDERS)));
         $mentions = $this->mentionsWithCallingSeeders($patterns, $seeders);
+        $mentioning = static fn (string $id, string $file): array => array_values(array_filter(
+            $mentions[$id] ?? [],
+            static fn (string $mention): bool => $mention !== $file && ! $runsInNoTest($mention),
+        ));
 
-        foreach ($patterns as $file => $pattern) {
-            $mentioning = array_values(array_filter($mentions[$file] ?? [], static fn (string $mention): bool => ! $runsInNoTest($mention)));
-            $answers[$file] = $this->answer($file, $pattern, $mentioning, $usersOfSupportFiles);
+        foreach ($patterns as $id => $pattern) {
+            if (! str_contains($id, '#')) {
+                $answers[$id] = $this->answer($id, $pattern, $mentioning($id, $id), $usersOfSupportFiles);
+            }
+        }
+
+        foreach ($byKey as $file => $ids) {
+            // Each changed key is read, or the file is not known: one key that only a computed key
+            // reaches is not covered by what names the others.
+            $perKey = array_map(static fn (string $id): array => $mentioning($id, $file), $ids);
+            $combined = '/' . implode('|', array_map(static fn (string $id): string => substr($patterns[$id], 1, -2), $ids)) . '/i';
+            $answers[$file] = in_array([], $perKey, true) ? null : $this->answer($file, $combined, array_values(array_unique(array_merge(...array_values($perKey)))), $usersOfSupportFiles, keyed: true);
         }
 
         return $answers;
@@ -255,14 +287,15 @@ final class NamedFileImpact
      * @param  callable(list<string>): (list<string>|null)  $usersOfSupportFiles
      * @return NamedImpact|null
      */
-    private function answer(string $file, string $pattern, array $mentions, callable $usersOfSupportFiles): ?array
+    private function answer(string $file, string $pattern, array $mentions, callable $usersOfSupportFiles, bool $keyed = false): ?array
     {
         $mentions = array_values(array_filter($mentions, static fn (string $mention): bool => $mention !== $file));
 
         // A config key nothing names is read through a computed key, or not at all, and a fixture
         // nothing names is read through a directory listing. Not known. A seeder nothing runs, and
-        // a file outside the application nothing reads, reach no test.
-        if ($mentions === [] && (str_starts_with($file, self::CONFIG) || str_starts_with($file, 'tests/'))) {
+        // a file outside the application nothing reads, reach no test. A config file none of whose
+        // values changed is read by nothing either.
+        if ($mentions === [] && ! $keyed && (str_starts_with($file, self::CONFIG) || str_starts_with($file, 'tests/'))) {
             return null;
         }
 

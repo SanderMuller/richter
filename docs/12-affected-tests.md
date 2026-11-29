@@ -262,7 +262,9 @@ The analysis reads PHP under `app/`, routes, migrations, Blade views and the con
 | outside the directories Laravel loads | the same for the tests and the code that name its directory as a path; inert when nothing does |
 | anything else | not determinable |
 
-A config file is reached through its key. `config/plans.php` is read by `config('plans.basic')`, so richter looks for a string that starts with `plans.` in your application and tests. That works for a file only your code reads. `config/services.php` or `config/app.php` is read by the framework too, in code richter never scans, so a file that a package also ships under its own `config/` directory makes the selection not determinable.
+A config file is reached through its key. `config/plans.php` is read by `config('plans.basic')`, so richter looks for a string that starts with `plans.` in your application and tests. That works for a file only your code reads.
+
+When the file is one `return` of an array with string keys, richter compares the values at the base and the head, and only the keys that changed count. A change to `plans.basic.limit` reaches a string that starts with that key, a key above it such as `'plans.basic'` or `'plans.basic.'`, or a key under it, and a call that asks for the whole file. A test case that only sets `plans.pro.limit` reaches nothing. Each changed key needs something that names it. A comment or layout change reaches nothing. Any other change to the file, such as a variable or a `use` beside the `return`, counts as a change to every key. `config/services.php` or `config/app.php` is read by the framework too, in code richter never scans, so a file that a package also ships under its own `config/` directory makes the selection not determinable.
 
 A mapping holds only when richter can list everything it covers. These make the selection not determinable:
 
