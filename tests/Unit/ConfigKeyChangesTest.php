@@ -63,6 +63,43 @@ final class ConfigKeyChangesTest extends TestCase
         ));
     }
 
+    /** @return iterable<string, array{string, string, list<string>}> */
+    public static function plainVariables(): iterable
+    {
+        $flag = "\$isLive = env('APP_ENV') === 'production';\n";
+
+        yield 'a flag passed to env' => ["{$flag}return ['a' => 1, 'b' => env('B', \$isLive ? 'x' : 'y')];", "{$flag}return ['a' => 2, 'b' => env('B', \$isLive ? 'x' : 'y')];", ['a']];
+        yield 'a flag read in a value' => ["{$flag}return ['a' => 1, 'b' => \$isLive ? 'x' : 'y'];", "{$flag}return ['a' => 1, 'b' => \$isLive ? 'x' : 'z'];", ['b']];
+        yield 'a list built in a condition' => [
+            "\$channels = ['daily'];\nif (env('ALERTS')) {\n    \$channels[] = 'alerts';\n}\nreturn ['a' => 1, 'stack' => ['channels' => \$channels]];",
+            "\$channels = ['daily'];\nif (env('ALERTS')) {\n    \$channels[] = 'alerts';\n}\nreturn ['a' => 2, 'stack' => ['channels' => \$channels]];",
+            ['a'],
+        ];
+        yield 'a string built from other values' => [
+            "\$host = env('APP_HOST', 'example.test');\n\$login = \"https://{\$host}/login\";\nreturn ['a' => 1, 'login' => \$login];",
+            "\$host = env('APP_HOST', 'example.test');\n\$login = \"https://{\$host}/login\";\nreturn ['a' => 2, 'login' => \$login];",
+            ['a'],
+        ];
+        yield 'a value assigned in a condition' => [
+            "if (! \$url = env('API_URL')) {\n    \$url = match (env('APP_ENV')) { 'production' => 'https://a.test', default => 'https://b.test' };\n}\nreturn ['a' => 1, 'url' => \$url];",
+            "if (! \$url = env('API_URL')) {\n    \$url = match (env('APP_ENV')) { 'production' => 'https://a.test', default => 'https://b.test' };\n}\nreturn ['a' => 2, 'url' => \$url];",
+            ['a'],
+        ];
+        yield 'an internal function with a plain result' => [
+            "\$live = in_array(env('APP_ENV'), ['production', 'staging'], true);\nreturn ['a' => 1, 'b' => \$live];",
+            "\$live = in_array(env('APP_ENV'), ['production', 'staging'], true);\nreturn ['a' => 2, 'b' => \$live];",
+            ['a'],
+        ];
+    }
+
+    /** @param  list<string>  $changed */
+    #[Test]
+    #[DataProvider('plainVariables')]
+    public function a_variable_that_holds_a_plain_value_keeps_the_keys(string $base, string $head, array $changed): void
+    {
+        $this->assertSame($changed, ConfigKeyChanges::between("<?php\n{$base}", "<?php\n{$head}"));
+    }
+
     #[Test]
     public function a_list_is_one_value(): void
     {
@@ -153,6 +190,12 @@ final class ConfigKeyChangesTest extends TestCase
         yield 'a variable read as a string' => ["<?php\n\$o = new App\\Counter();\nreturn ['a' => \"{\$o}\", 'b' => \"{\$o}\"];", "<?php\n\$o = new App\\Counter();\nreturn ['a' => 'x', 'b' => \"{\$o}\"];"];
         yield 'a constant defined inside the array' => ["<?php\nreturn ['a' => define('LIMIT', 1), 'b' => LIMIT];", "<?php\nreturn ['a' => define('LIMIT', 2), 'b' => LIMIT];"];
         yield 'the file read by its own path' => ["<?php\nreturn ['a' => 1, 'hash' => md5_file(__FILE__)];", "<?php\nreturn ['a' => 2, 'hash' => md5_file(__FILE__)];"];
+        yield 'a variable the file never assigns' => ["<?php\nreturn ['a' => 1, 'b' => \$app->name];", "<?php\nreturn ['a' => 2, 'b' => \$app->name];"];
+        yield 'a variable that holds an object a function returns' => ["<?php\n\$d = date_create('2020-01-01');\nreturn ['a' => date_modify(\$d, '+1 day'), 'b' => \$d];", "<?php\n\$d = date_create('2020-01-01');\nreturn ['a' => date_modify(\$d, '+2 days'), 'b' => \$d];"];
+        yield 'a variable copied from one the file never assigns' => ["<?php\n\$x = \$app;\nreturn ['a' => 1, 'b' => \$x];", "<?php\n\$x = \$app;\nreturn ['a' => 2, 'b' => \$x];"];
+        yield 'a variable from a function of the application' => ["<?php\n\$s = app_settings();\nreturn ['a' => 1, 'b' => \$s];", "<?php\n\$s = app_settings();\nreturn ['a' => 2, 'b' => \$s];"];
+        yield 'a variable written by a loop' => ["<?php\nforeach (['x'] as \$k) {\n    \$m[] = \$k;\n}\nreturn ['a' => 1, 'b' => \$m];", "<?php\nforeach (['x'] as \$k) {\n    \$m[] = \$k;\n}\nreturn ['a' => 2, 'b' => \$m];"];
+        yield 'a plain variable passed by reference' => ["<?php\n\$l = [1, 2, 3];\nreturn ['a' => array_pop(\$l), 'b' => \$l];", "<?php\n\$l = [1, 2, 3];\nreturn ['a' => array_shift(\$l), 'b' => \$l];"];
         yield 'a line number' => ["<?php\nreturn ['line' => __LINE__];", "<?php\n\nreturn ['line' => __LINE__];"];
         yield 'top-level keys in another order' => ["<?php\nreturn ['a' => 1, 'b' => 2];", "<?php\nreturn ['b' => 2, 'a' => 1];"];
     }

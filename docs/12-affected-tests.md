@@ -271,10 +271,10 @@ A whole key that only shares the start of the name, such as `config('plans.basic
 richter falls back to the whole file, as if every key changed, when it cannot compare value by value:
 
 - the diff adds, renames or deletes the file, or a statement beside the `return` changes, such as a variable or a `use`;
-- a value can change state that another value reads: an assignment, a variable from outside the array, a closure that captures a variable, `define()`, `putenv()`, `__LINE__` or `__FILE__`;
+- a value can change state that another value reads: an assignment inside the array, a variable from outside it that can hold an object or that a call can change, a closure that captures a variable, `define()`, `putenv()`, `__LINE__` or `__FILE__`;
 - the order of the file's own keys changes, more than 20 keys change, or a changed key is longer than 120 characters.
 
-A value that reads static state another value changes, such as two calls to one counter class, is not detected.
+A variable that only ever holds a string, a number, a bool or an array is compared as part of the values, for example `$isLive = env('APP_ENV') === 'production'`. A value that reads static state another value changes, such as two calls to one counter class, is not detected.
 
 `config/services.php` or `config/app.php` is read by the framework too, in code richter never scans, so a file that a package also ships under its own `config/` directory makes the selection not determinable.
 

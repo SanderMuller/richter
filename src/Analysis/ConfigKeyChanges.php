@@ -165,7 +165,7 @@ final class ConfigKeyChanges
         $returned = $last instanceof Return_ ? $last->expr : null;
 
         // The `return` comes last, so every statement before it runs.
-        if (! $returned instanceof Array_ || self::sharesState($returned)) {
+        if (! $returned instanceof Array_ || self::sharesState($returned, ConfigValueVariables::in($ast, self::GLOBAL_WRITERS))) {
             return null;
         }
 
@@ -186,9 +186,12 @@ final class ConfigKeyChanges
      * Whether one value can change state that another value reads, which a value-by-value
      * comparison does not see: an assignment or an increment, a variable from outside the array,
      * whose object or iterator any read can change, a closure that captures one, or a global
-     * write with no variable at all.
+     * write with no variable at all. A variable that holds a plain value, read as it is, changes
+     * nothing.
+     *
+     * @param  array<string, true>  $values  the variables that hold a plain value
      */
-    private static function sharesState(Array_ $returned): bool
+    private static function sharesState(Array_ $returned, array $values): bool
     {
         new NodeTraverser(new ParentConnectingVisitor())->traverse([$returned]);
 
@@ -196,7 +199,8 @@ final class ConfigKeyChanges
             || $node instanceof PreInc || $node instanceof PreDec || $node instanceof PostInc || $node instanceof PostDec
             || $node instanceof ClosureUse || $node instanceof Global_ || $node instanceof Static_
             || ($node instanceof FuncCall && $node->name instanceof Name && in_array($node->name->toLowerString(), self::GLOBAL_WRITERS, true))
-            || ($node instanceof Variable && self::isOuter($node, $returned))) instanceof Node;
+            || ($node instanceof Variable && self::isOuter($node, $returned)
+                && ! (is_string($node->name) && isset($values[$node->name]) && ConfigValueVariables::isPlainRead($node, $returned)))) instanceof Node;
     }
 
     /** Whether a variable comes from outside the array: not in a closure's body, nor an arrow function's own parameter. */
