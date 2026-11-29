@@ -146,7 +146,6 @@ final class TestSupportOptInsTest extends TestCase
         yield 'a define with a name built from literals' => ["<?php\ndefine('SHARED' . '_LIMIT', 5);\nfunction runMaintenance(): void {}\n"];
     }
 
-    /** Its readers cannot be found, so listing the file does not make it followable. */
     #[Test]
     #[DataProvider('constantsTheScanCannotSee')]
     public function a_listed_file_with_a_constant_the_scan_cannot_see_keeps_the_veto(string $helper): void
@@ -161,7 +160,20 @@ final class TestSupportOptInsTest extends TestCase
         $this->assertNull($index->runnableUsersOf(['tests/Support/Maintenance.php']));
     }
 
-    /** A helper that includes the listed file is followed, so a script that loads both is too. */
+    #[Test]
+    public function a_glob_without_a_slash_names_a_file_in_the_project_root_only(): void
+    {
+        config()->set('richter.tests.harmless_top_level_paths', ['*.php']);
+
+        $index = $this->index([
+            'tests/Support/Maintenance.php' => self::DEFINES,
+            'tests/Feature/CallTest.php' => "<?php\nit('runs', fn () => runMaintenance());\n",
+        ]);
+
+        $this->assertNull($index->runnableUsersOf(['tests/Support/Maintenance.php']));
+    }
+
+    /** The listed file is followed to its includers, so a listed script that loads it reaches its starters. */
     #[Test]
     public function both_keys_together_follow_a_script_that_loads_a_listed_file(): void
     {

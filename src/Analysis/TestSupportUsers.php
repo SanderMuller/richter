@@ -8,9 +8,11 @@ namespace SanderMuller\Richter\Analysis;
  * call or a `pest()->extend()->use()` chain. A route that only such a file names is still driven by
  * each test that uses it, so {@see AffectedTests} can select those tests instead of the whole suite.
  *
- * A file of helper functions is used by the files that call its functions: its code runs only then.
- * A helper file with top-level code is not followed. That code runs wherever the file is loaded, and
- * Pest loads `tests/Helpers.php` and `tests/Datasets/` with no include to find.
+ * A file of helper functions is used by the files that call its functions or include it. A helper
+ * file with top-level code is not followed. That code runs wherever the file is loaded, and Pest
+ * loads `tests/Helpers.php` and `tests/Datasets/` with no include to find. {@see TestSupportOptIns}
+ * lists the exceptions a project states: scripts a test starts as a process, and files whose
+ * top-level code is harmless.
  *
  * A regex scan, like the rest of {@see TestReferenceIndex}. Class names resolve against the file's
  * namespace and its `use` imports. Function calls match on the last part of the name, and only a
@@ -20,7 +22,6 @@ namespace SanderMuller\Richter\Analysis;
  */
 final class TestSupportUsers
 {
-    /** The file Pest loads before every test. */
     private const string PEST_FILE = 'tests/Pest.php';
 
     /** @var array<string, string> declared FQCN => the file that declares it */
@@ -38,7 +39,7 @@ final class TestSupportUsers
     /** @var array<string, list<string>> file => the functions it declares, lower case */
     private array $functionsIn = [];
 
-    /** @var array<string, list<string>> file => the constants a file with no top-level code declares */
+    /** @var array<string, list<string>> file => the constants a file with no top-level code, or a listed harmless one, declares */
     private array $constantsIn = [];
 
     /** @var array<string, list<string>> upper-case constant name => the files that read it */
@@ -131,9 +132,9 @@ final class TestSupportUsers
     }
 
     /**
-     * Whether a file is a test, or declares a class, a trait or a function whose users can be
-     * followed. Code the file runs on load, itself or through an include, reaches tests that never
-     * use what it declares.
+     * Whether a file is a test, declares a class, a trait or a function whose users can be followed,
+     * or is a listed subprocess script that a file starts. Code a file runs on load, itself or
+     * through an include, reaches tests that never use what it declares.
      */
     private function followable(string $file): bool
     {
@@ -174,8 +175,9 @@ final class TestSupportUsers
     }
 
     /**
-     * The runnable test files that use, directly or through another support file, a class one of
-     * the given files declares, or call a function one of them declares. Null when a user cannot be
+     * The runnable test files that use, directly or through another support file, what one of the
+     * given files declares or runs: they use its class, call its function, read its constant,
+     * include it, or start it as a listed script. Null when a user cannot be
      * mapped to test files: a file that is no test and declares nothing to follow, such as a Pest
      * `uses()->in()` call in `tests/Pest.php` or a Pest dataset file, applies to tests this scan does
      * not resolve. That holds for a given file as much as for a user found on the way.
@@ -183,9 +185,10 @@ final class TestSupportUsers
      * When the files' includes changed, the files they include count as changed as well: an
      * include can make another file's functions available to code that never loads it itself.
      *
-     * A new file's includes only add a load of files that already exist. That reaches another test
-     * only through code that runs on load, checked as for any changed include, or through a
-     * function or constant two files declare, where the load order decides which one wins.
+     * For a new file, only the included files that no other test loads count as changed: a new
+     * include of a file that is loaded already adds nothing. It is null, as for any changed
+     * include, when a loaded file runs code on load, and also when a loaded file declares a
+     * function or constant that another file declares, because the load order then decides.
      *
      * @param  list<string>  $files
      * @return list<string>|null
@@ -323,7 +326,7 @@ final class TestSupportUsers
      * The files whose code runs the given file's code: the users of the classes it declares, the
      * callers of its functions, the readers of its constants, and the files that include it. A file
      * that includes it runs its load-time code even when it calls nothing in it. `tests/Pest.php`
-     * does not count: Pest loads it for every test, so any test that runs loads the file too. The
+     * does not count: every test loads it, so any selected test already runs that code. The
      * starters of a subprocess script run its code as well.
      *
      * @return list<string>

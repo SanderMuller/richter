@@ -129,7 +129,7 @@ final class RichterConfig
 
     /**
      * Globs, relative to the project root, of the scripts under `tests/` that a test starts as a
-     * separate PHP process. Each one's users are the files that name it, not the files it reaches.
+     * separate PHP process. Each one's users are the files that name it.
      *
      * @return list<string>
      */

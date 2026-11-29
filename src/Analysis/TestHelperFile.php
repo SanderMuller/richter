@@ -29,7 +29,8 @@ use SanderMuller\Richter\Support\AppFiles;
 
 /**
  * What a PHP file under `tests/` declares, for {@see TestSupportUsers}: its functions, the sibling
- * files it includes, and whether any other code runs when it is loaded.
+ * files it includes, and whether any other code runs when it is loaded. Also the functions it
+ * calls.
  *
  * A namespace, an import, a declaration, a constant, a function behind a `function_exists()` guard,
  * and an include of a file named by a literal path run no test code of their own. The included

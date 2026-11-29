@@ -328,10 +328,6 @@ final class TestSupportFunctionsTest extends TestCase
         $this->assertNull($index->runnableUsersOf(['tests/Feature/MaintenanceTest.php'], includesChanged: true));
     }
 
-    /**
-     * A new test adds a load of files that exist already. Another test sees that only through code
-     * that runs on load, or through a function or constant two files declare: the load order decides.
-     */
     #[Test]
     public function a_new_test_reaches_another_test_only_through_load_time_code_or_a_name_declared_twice(): void
     {

@@ -100,7 +100,7 @@ final class UnreadFileImpact
      * @param  list<string>  $includeChanged  the changed files whose includes changed
      * @param  list<string>  $includeRemoved  the changed files whose diff removes an include: their
      *   users are not known
-     * @param  list<string>  $includeAdded  the new files with an include
+     * @param  list<string>  $includeAdded  the new files whose includes changed
      * @return UnreadImpact
      */
     public static function assess(array $files, Closure $tests, Closure $graph, Closure $sourceOf, string $projectRoot, array $changedTests = [], array $includeChanged = [], array $includeRemoved = [], array $includeAdded = []): array
@@ -326,8 +326,8 @@ final class UnreadFileImpact
     }
 
     /**
-     * The runnable users of a changed file under `tests/`. Null when its diff removes an include:
-     * what that include loaded is in the base revision only.
+     * The runnable users of a changed file under `tests/`, or null when they cannot be listed. Null
+     * too when its diff removes an include: what that include loaded is in the base revision only.
      *
      * @param  list<string>  $includeChanged
      * @param  list<string>  $includeRemoved

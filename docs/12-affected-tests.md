@@ -56,9 +56,9 @@ The selection is not determinable when the change reaches a server whose URL ric
 
 Only conventionally-named `*Test.php` files are selected; helpers and fixtures under `tests/` never end up as runner arguments, and an entry point that no test names, but a support trait or base class does, selects each test that uses that support file: a test class that `use`s the trait, extends the base class or imports the class (a browser test's page object), directly or through another support file, or a Pest file that names it in `uses()`. Selection is reference-based recall, not proof of coverage: reached entry points nothing references contribute nothing, and the report says how many those are.
 
-A file of helper functions selects each test that calls one of its functions, directly or through another helper or support class. The helper can also hold imports, upper-case constants and a `require_once __DIR__ . '/Other.php'` of a sibling that only declares functions, classes and constants. A test that reads one of the helper's constants counts as a user.
+A file of helper functions selects each test that calls one of its functions, directly or through another helper or support class. The helper can also hold imports, upper-case constants and a `require_once __DIR__ . '/Other.php'` of a sibling that only declares functions, classes and constants. A test that reads one of the helper's constants counts as a user, and so does a file that includes the helper.
 
-When the helper's includes change, a test that reads a constant or calls a function of the sibling counts too. A new file's includes do not count as a change, because they only load files that exist already. They make the selection not determinable only when an included file runs code on load, or declares a function or constant that another file declares too. When a Pest `uses()->in()` call applies it to a directory, or a file that is no test and declares nothing, such as a Pest dataset, calls the helper, the selection is not determinable.
+When the helper's includes change, a test that reads a constant or calls a function of the sibling counts too. A new file's includes count as a change only for files that no other test loads. A new file still makes the selection not determinable when an included file runs code on load, or declares a function or constant that another file declares too. When a Pest `uses()->in()` call applies it to a directory, or a file that is no test and declares nothing, such as a Pest dataset, calls the helper, the selection is not determinable.
 
 The reason names the file that stopped the mapping. A file with top-level code, such as a script a test starts in a child process, a data file or a Pest dataset, stops it unless a config key below lists it. The file can run in the test process, in a child process, through a directory loader or for every test, and a scan of `tests/` cannot list all of those.
 
@@ -264,7 +264,7 @@ A config file is reached through its key. `config/plans.php` is read by `config(
 
 A mapping holds only when richter can list everything it covers. These make the selection not determinable:
 
-- a support file under `tests/` with top-level code, or a class or helper file that includes such a file, `tests/Pest.php`, a support class no test is seen to use, and one that a Pest directory call binds (`pest()->extend(TestCase::class)->in('Feature')`);
+- a support file under `tests/` with top-level code that no config key lists, or a class or helper file that includes such a file, `tests/Pest.php`, a support class no test is seen to use, and one that a Pest directory call binds (`pest()->extend(TestCase::class)->in('Feature')`);
 - a factory richter cannot tie to a model, and one that application code builds models through;
 - a config key that nothing names, one named by a file richter cannot analyse, such as another config file or a provider's bootstrap, and a config file a package provider merges or publishes;
 - a changed file under `tests/` that drops or rewrites an include, and one that adds an include while it includes a file by a path that is not a literal;

@@ -78,9 +78,13 @@ final class TestSupportOptIns
         return ['runsCode' => false, 'constants' => $constants] + $helper;
     }
 
-    /** @param  list<string>  $globs */
+    /**
+     * As `tests.inert_paths` reads a glob: one without a `/` names a file in the project root only.
+     *
+     * @param  list<string>  $globs
+     */
     private function matches(array $globs, string $file): bool
     {
-        return array_any($globs, static fn (string $glob): bool => fnmatch($glob, $file));
+        return array_any($globs, static fn (string $glob): bool => (str_contains($glob, '/') || ! str_contains($file, '/')) && fnmatch($glob, $file));
     }
 }
