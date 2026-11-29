@@ -16,6 +16,9 @@ use SanderMuller\Richter\Support\AppFiles;
  */
 final class IncludedFiles
 {
+    /** The file Pest loads before it runs any test. */
+    public const string PEST_FILE = 'tests/Pest.php';
+
     /** An include keyword. */
     public const string KEYWORD = '/\b(?:include|require)(?:_once)?\b/i';
 
@@ -93,7 +96,7 @@ final class IncludedFiles
     {
         $loaders = array_filter(
             array_keys($includesOf),
-            static fn (string $file): bool => ! in_array($file, $files, true) && ($file === 'tests/Pest.php' || TestReferenceIndex::runnableOnly([$file]) !== []),
+            static fn (string $file): bool => ! in_array($file, $files, true) && ($file === self::PEST_FILE || TestReferenceIndex::runnableOnly([$file]) !== []),
         );
 
         return self::reachedFrom($includesOf, array_values($loaders));

@@ -62,7 +62,7 @@ When the helper's includes change, a test that reads a constant or calls a funct
 
 The reason names the file that stopped the mapping. A file with top-level code, such as a script a test starts in a child process, a data file or a Pest dataset, stops it unless a config key below lists it. The file can run in the test process, in a child process, through a directory loader or for every test, and a scan of `tests/` cannot list all of those.
 
-Two config keys let you state where such code runs. `tests.subprocess_scripts` lists scripts a test starts as a separate PHP process. A listed script's users are the files that name its file name, so list one only when every starter names it. `tests.harmless_top_level_paths` lists support files whose top-level code, such as a `define()`, reaches only the tests that load the file or use what it declares. Never list a file that `tests/Pest.php` loads.
+Two config keys let you state where such code runs. `tests.subprocess_scripts` lists scripts a test starts as a separate PHP process. A listed script's users are the files that name its file name, so list one only when every starter names it. `tests.harmless_top_level_paths` lists support files whose top-level code, such as a `define()`, reaches only the tests that load the file or use what it declares. Any file that names a listed file's file name counts as a loader of it. The key does not apply to a file Pest loads for every test: `tests/Pest.php`, `tests/Helpers.php`, `tests/Helpers/`, a `Datasets/` directory, a file `tests/Pest.php` includes, or one with a Pest `uses()->in()` call.
 
 ```php
 'tests' => [

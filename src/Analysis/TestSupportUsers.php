@@ -22,8 +22,6 @@ namespace SanderMuller\Richter\Analysis;
  */
 final class TestSupportUsers
 {
-    private const string PEST_FILE = 'tests/Pest.php';
-
     /** @var array<string, string> declared FQCN => the file that declares it */
     private array $declaredIn = [];
 
@@ -141,6 +139,11 @@ final class TestSupportUsers
      */
     private function followable(string $file): bool
     {
+        // `tests/Pest.php` runs a listed harmless file's code for every test, and is no user of it.
+        if ($this->optIns->isHarmless($file) && in_array($file, IncludedFiles::reachedFrom($this->includesOf, [IncludedFiles::PEST_FILE]), true)) {
+            return false;
+        }
+
         return TestReferenceIndex::runnableOnly([$file]) !== []
             || (! isset($this->codeOnLoad[$file]) && $this->declaresClassOrFunction($file) && $this->blockingInclude($file) === null)
             // A listed script runs, with all it includes, in its own process: only its starters
@@ -320,6 +323,7 @@ final class TestSupportUsers
     private function obstacle(string $file): string
     {
         return match (true) {
+            $this->optIns->isHarmless($file) && ! isset($this->codeOnLoad[$file]) => "{$file} is listed as harmless, but tests/Pest.php loads it or it declares no class or function",
             $this->optIns->isSubprocessScript($file) => "{$file} is a subprocess script that no other file under tests/ names by its file name",
             isset($this->classless[$file]) => "{$file} applies a support class to a directory through a Pest call",
             isset($this->topLevelCode[$file]) => "{$file} runs top-level code, so the tests it reaches are not known",
@@ -334,15 +338,17 @@ final class TestSupportUsers
      * callers of its functions, the readers of its constants, and the files that include it. A file
      * that includes it runs its load-time code even when it calls nothing in it. `tests/Pest.php`
      * does not count: every test loads it, so any selected test already runs that code. The
-     * starters of a subprocess script run its code as well.
+     * starters of a subprocess script run its code as well, and so may any file that names a listed
+     * harmless file.
      *
      * @return list<string>
      */
     private function dependentsOf(string $file): array
     {
         $dependents = [
-            ...array_diff($this->includedBy[$file] ?? [], [self::PEST_FILE]),
+            ...array_diff($this->includedBy[$file] ?? [], [IncludedFiles::PEST_FILE]),
             ...$this->optIns->startersOf($file),
+            ...$this->optIns->loadersOf($file),
         ];
 
         foreach (array_keys($this->declaredIn, $file, strict: true) as $class) {
@@ -416,7 +422,7 @@ final class TestSupportUsers
         }
 
         $this->untracked[$file] = $helper['untracked'];
-        $helper = $this->optIns->asDeclared($helper, $source, $file);
+        $helper = $this->optIns->asDeclared($helper, $source, $file, bindsByDirectory: isset($this->classless[$file]));
 
         // A test runs its own top-level code, and its callers are followed like any helper's.
         if (! $helper['runsCode'] || $runnable) {

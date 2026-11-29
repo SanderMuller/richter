@@ -35,13 +35,35 @@ final class TestSupportOptIns
 
     public function add(string $source, string $file): void
     {
-        if ($this->subprocessScripts === [] || preg_match_all('/[\w.-]+\.php\b/', $source, $names) === 0) {
+        if (($this->subprocessScripts === [] && $this->harmlessTopLevel === []) || preg_match_all('/[\w.-]+\.php\b/', $source, $names) === 0) {
             return;
         }
 
         foreach (array_unique($names[0]) as $name) {
             $this->namedIn[$name][] = $file;
         }
+    }
+
+    /**
+     * Whether the file is listed as harmless. A file Pest loads by itself, with no include to
+     * find, never is: its code runs for every test.
+     */
+    public function isHarmless(string $file): bool
+    {
+        return $this->matches($this->harmlessTopLevel, $file)
+            && ! in_array($file, [IncludedFiles::PEST_FILE, 'tests/Helpers.php'], true)
+            && ! str_starts_with($file, 'tests/Helpers/') && ! str_contains($file, '/Datasets/');
+    }
+
+    /**
+     * The files that name a listed harmless file, other than the file itself: a test can load it
+     * through a path the include scan cannot read, so any file that names it counts as a loader.
+     *
+     * @return list<string>
+     */
+    public function loadersOf(string $file): array
+    {
+        return $this->isHarmless($file) ? array_values(array_diff($this->namedIn[basename($file)] ?? [], [$file])) : [];
     }
 
     public function isSubprocessScript(string $file): bool
@@ -68,9 +90,10 @@ final class TestSupportOptIns
      * @param  array{functions: list<string>, constants: list<string>, includes: list<string>, plainIncludes: list<string>, runsCode: bool, untracked: bool}  $helper  {@see TestHelperFile::read()}
      * @return array{functions: list<string>, constants: list<string>, includes: list<string>, plainIncludes: list<string>, runsCode: bool, untracked: bool}
      */
-    public function asDeclared(array $helper, string $source, string $file): array
+    public function asDeclared(array $helper, string $source, string $file, bool $bindsByDirectory = false): array
     {
-        if (! $helper['runsCode'] || ! $this->matches($this->harmlessTopLevel, $file)) {
+        // A file that binds a support class to a directory through Pest reaches tests it never names.
+        if (! $helper['runsCode'] || $bindsByDirectory || ! $this->isHarmless($file)) {
             return $helper;
         }
 

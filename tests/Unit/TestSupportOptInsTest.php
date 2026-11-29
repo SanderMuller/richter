@@ -190,6 +190,47 @@ final class TestSupportOptInsTest extends TestCase
         $this->assertSame([], $index->runnableUsersOf(['tests/Support/Maintenance.php']) ?? []);
     }
 
+    /** A test can load the listed file through a path the include scan cannot read. */
+    #[Test]
+    public function a_file_that_names_a_listed_harmless_file_loads_it(): void
+    {
+        config()->set('richter.tests.harmless_top_level_paths', ['tests/Support/Maintenance.php']);
+
+        $index = $this->index([
+            'tests/Support/Maintenance.php' => self::DEFINES . "\n\$rows = [1, 2];\n",
+            'tests/Feature/CallTest.php' => "<?php\nit('runs', fn () => runMaintenance());\n",
+            'tests/Feature/RowsTest.php' => "<?php\nit('reads rows', function () { require base_path('tests/Support/Maintenance.php'); expect(\$rows)->toHaveCount(2); });\n",
+        ]);
+
+        $this->assertEqualsCanonicalizing(['tests/Feature/CallTest.php', 'tests/Feature/RowsTest.php'], $index->runnableUsersOf(['tests/Support/Maintenance.php']));
+    }
+
+    /** @return Iterator<string, array{string, array<string, string>}> */
+    public static function filesPestLoadsForEveryTest(): Iterator
+    {
+        $binds = "<?php\nuses(Tests\\Concerns\\SeedsDatabase::class)->in('Feature');\ndefine('RUN_DATABASE', databaseName());\nfunction runMaintenance(): void {}\n";
+
+        yield 'a file with a Pest directory binding' => ['tests/Support/Maintenance.php', ['tests/Support/Maintenance.php' => $binds]];
+        yield 'a file Pest loads by itself' => ['tests/Helpers.php', ['tests/Helpers.php' => self::DEFINES]];
+        yield 'a file tests/Pest.php includes' => ['tests/Support/Maintenance.php', [
+            'tests/Support/Maintenance.php' => self::DEFINES,
+            'tests/Pest.php' => "<?php\nrequire_once __DIR__ . '/Support/Loader.php';\n",
+            'tests/Support/Loader.php' => "<?php\nrequire_once __DIR__ . '/Maintenance.php';\nfunction loaded(): bool { return true; }\n",
+        ]];
+    }
+
+    /** @param  array<string, string>  $sources */
+    #[Test]
+    #[DataProvider('filesPestLoadsForEveryTest')]
+    public function a_listed_file_whose_code_runs_for_every_test_keeps_the_veto(string $file, array $sources): void
+    {
+        config()->set('richter.tests.harmless_top_level_paths', [$file]);
+
+        $index = $this->index([...$sources, 'tests/Feature/CallTest.php' => "<?php\nit('runs', fn () => runMaintenance());\n"]);
+
+        $this->assertNull($index->runnableUsersOf([$file]));
+    }
+
     /** The listed file is followed to its includers, so a listed script that loads it reaches its starters. */
     #[Test]
     public function both_keys_together_follow_a_script_that_loads_a_listed_file(): void

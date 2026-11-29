@@ -138,9 +138,12 @@ return [
         // Support files under `tests/` whose top-level code, such as a `define()`, reaches only the
         // tests that load the file or use what it declares. Globs as above. A listed file is read
         // as if it only declared, unless it has a constant whose readers the scan cannot find: a
-        // name that is not upper case, or a `define()` whose name is not one string literal. Never
-        // list a file that `tests/Pest.php` loads for every test, or
-        // whose top-level code changes global state that other tests see.
+        // name that is not upper case, or a `define()` whose name is not one string literal. Any
+        // file that names a listed file's file name counts as a loader of it. The key does not
+        // apply to a file Pest loads by itself (`tests/Pest.php`, `tests/Helpers.php`,
+        // `tests/Helpers/`, a `Datasets/` directory), to one `tests/Pest.php` includes, or to one
+        // with a Pest `uses()->in()` call. Never list a file whose top-level code changes global
+        // state that other tests see, or one a test loads through a path that does not name it.
         'harmless_top_level_paths' => [],
     ],
 
