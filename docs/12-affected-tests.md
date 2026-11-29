@@ -264,7 +264,9 @@ The analysis reads PHP under `app/`, routes, migrations, Blade views and the con
 
 A config file is reached through its key. `config/plans.php` is read by `config('plans.basic')`, so richter looks for a string that starts with `plans.` in your application and tests. That works for a file only your code reads.
 
-When the file is one `return` of an array with string keys, richter compares the values at the base and the head, and only the keys that changed count. A change to `plans.basic.limit` reaches the key itself, a key above it such as `'plans.basic'`, a key under it, a string the code goes on to build such as `'plans.basic.' . $name`, and a call that asks for the whole file. A whole key that only shares the start of the name, such as `config('plans.basic.lim')`, does not reach it. A test case that only sets `plans.pro.limit` reaches nothing. Each changed key needs something that names it. A comment or layout change reaches nothing.
+When the file is one `return` of an array with string keys, richter compares the values at the base and the head, and only the keys that changed count. A change to `plans.basic.limit` reaches the key itself, a key above it such as `'plans.basic'`, a key under it, a string the code goes on to build such as `'plans.basic.' . $name`, and a call that asks for the whole file.
+
+A whole key that only shares the start of the name, such as `config('plans.basic.lim')`, does not reach it. A test case that only sets `plans.pro.limit` reaches nothing. Each changed key needs something that names it. A comment or layout change reaches nothing.
 
 richter falls back to the whole file, as if every key changed, when it cannot compare value by value:
 
