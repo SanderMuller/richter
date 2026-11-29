@@ -49,7 +49,7 @@ final class ChangedSymbols
      *   uncommitted and staged edits are included and line up with {@see headSource()}'s working-tree
      *   read (no hunk/source desync); any other ref replays its committed tree via `$base...$head`,
      *   reading both sides from git so a historical diff (e.g. a benchmark fix commit) is unaffected.
-     * @return array{changed: list<ChangedFileSymbols>, outOfScope: list<string>, includeChanged: list<string>, includeRemoved: list<string>}
+     * @return array{changed: list<ChangedFileSymbols>, outOfScope: list<string>, includeChanged: list<string>, includeRemoved: list<string>, includeAdded: list<string>}
      *
      * @throws RuntimeException when the git diff fails (missing base ref / not a checkout).
      */
@@ -98,6 +98,7 @@ final class ChangedSymbols
         $outOfScope = [];
         // The files no lane reads => their base path, for the includes they change.
         $outOfScopeBasePaths = [];
+        $outOfScopeNew = [];
 
         // One checker shared across every classified file: its instance cache bounds the model
         // scan to once per invocation, while a fresh run always rebuilds the set — a relation
@@ -166,6 +167,7 @@ final class ChangedSymbols
             if (! $frontendChanges->isDeliberatelyIgnored($file)) {
                 $outOfScope[] = $file;
                 $outOfScopeBasePaths[$file] = $hunk['oldPath'];
+                $outOfScopeNew[$file] = $hunk['isNew'];
             }
         }
 
@@ -195,7 +197,13 @@ final class ChangedSymbols
             static fn (string $file): ?string => self::headSource($head, $file, $prefix),
         );
 
-        return ['changed' => $changed, 'outOfScope' => $outOfScope, 'includeChanged' => $includes['changed'], 'includeRemoved' => $includes['removed']];
+        return [
+            'changed' => $changed,
+            'outOfScope' => $outOfScope,
+            'includeChanged' => $includes['changed'],
+            'includeRemoved' => $includes['removed'],
+            'includeAdded' => array_values(array_filter($includes['changed'], static fn (string $file): bool => $outOfScopeNew[$file] ?? false)),
+        ];
     }
 
     /**

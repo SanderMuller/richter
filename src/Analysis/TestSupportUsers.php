@@ -180,10 +180,14 @@ final class TestSupportUsers
      * When the files' includes changed, the files they include count as changed as well: an
      * include can make another file's functions available to code that never loads it itself.
      *
+     * A new file's includes only add a load of files that already exist. That reaches another test
+     * only through code that runs on load, checked as for any changed include, or through a
+     * function or constant two files declare, where the load order decides which one wins.
+     *
      * @param  list<string>  $files
      * @return list<string>|null
      */
-    public function runnableUsersOf(array $files, bool $includesChanged = false): ?array
+    public function runnableUsersOf(array $files, bool $includesChanged = false, bool $new = false): ?array
     {
         if (! $includesChanged) {
             return $this->walk($files)['users'];
@@ -195,7 +199,17 @@ final class TestSupportUsers
             return null;
         }
 
-        return $this->walk($files, IncludedFiles::reachedFrom($this->includesOf, $files))['users'];
+        $reached = IncludedFiles::reachedFrom($this->includesOf, $files);
+
+        if (! $new) {
+            return $this->walk($files, $reached)['users'];
+        }
+
+        $loaded = [...$files, ...$reached];
+
+        return IncludedFiles::declaresANameTwice([...$this->functionsIn, ...$this->runsOnLoad], $loaded) || IncludedFiles::declaresANameTwice($this->constantsIn, $loaded)
+            ? null
+            : $this->walk($files)['users'];
     }
 
     /**

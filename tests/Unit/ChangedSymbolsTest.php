@@ -1158,6 +1158,28 @@ final class ChangedSymbolsTest extends TestCase
 
         $this->assertSame(['tests/Feature/AddsTest.php', 'tests/Feature/DropsTest.php', 'tests/Feature/PathTest.php', 'tests/Feature/OrderTest.php'], $resolved['includeChanged']);
         $this->assertSame(['tests/Feature/DropsTest.php', 'tests/Feature/PathTest.php'], $resolved['includeRemoved']);
+        $this->assertSame([], $resolved['includeAdded']);
+    }
+
+    /** A new file is told from the diff's `/dev/null` side, not from a base revision that cannot be read. */
+    #[Test]
+    public function a_new_test_file_with_an_include_is_listed_as_new(): void
+    {
+        $test = "<?php\nrequire_once __DIR__ . '/../Support/Helpers.php';\nit('runs', fn () => true);\n";
+        $new = "diff --git a/tests/Feature/NewTest.php b/tests/Feature/NewTest.php\nnew file mode 100644\n--- /dev/null\n+++ b/tests/Feature/NewTest.php\n@@ -0,0 +1,1 @@\n+x\n";
+
+        $this->fakeGit([
+            '*merge-base*' => Process::result("abc123\n"),
+            '*diff*' => Process::result($new . $this->addedLineDiff('tests/Feature/UnreadTest.php')),
+            '*show*abc123:*' => Process::result('', 'fatal: path does not exist', 128),
+            '*show*head-ref:tests/Feature/NewTest.php*' => Process::result($test),
+            '*show*head-ref:tests/Feature/UnreadTest.php*' => Process::result($test),
+        ]);
+
+        $resolved = ChangedSymbols::resolveWithScope('base-ref', 'head-ref');
+
+        $this->assertSame(['tests/Feature/NewTest.php', 'tests/Feature/UnreadTest.php'], $resolved['includeChanged']);
+        $this->assertSame(['tests/Feature/NewTest.php'], $resolved['includeAdded']);
     }
 
     #[Test]

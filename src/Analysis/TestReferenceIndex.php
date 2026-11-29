@@ -315,11 +315,12 @@ final class TestReferenceIndex
      * @param  list<string>  $files
      * @param  bool  $includesChanged  whether the files' includes changed, so the callers of
      *   what they include are reached too
+     * @param  bool  $new  whether the files are new, so their includes add and change nothing
      * @return list<string>|null
      */
-    public function runnableUsersOf(array $files, bool $includesChanged = false): ?array
+    public function runnableUsersOf(array $files, bool $includesChanged = false, bool $new = false): ?array
     {
-        return $this->supportUsers->runnableUsersOf($files, $includesChanged);
+        return $this->supportUsers->runnableUsersOf($files, $includesChanged, $new);
     }
 
     /**

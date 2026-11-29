@@ -251,23 +251,27 @@ final class UnreadFileImpactTest extends TestCase
         $this->assertSame(['tests/Feature/OrderApiTest.php'], array_keys($impact['selected']));
     }
 
-    /** @return Iterator<string, array{list<string>, list<string>}> */
+    /** @return Iterator<string, array{0: list<string>, 1: list<string>, 2?: list<string>}> */
     public static function changedIncludes(): Iterator
     {
         yield 'a changed test whose includes did not change' => [[], []];
         yield 'a changed test whose includes changed' => [['tests/Feature/MaintenanceTest.php'], ['tests/Feature/MaintenanceTest.php']];
+        yield 'a new test' => [['tests/Feature/MaintenanceTest.php'], [], ['tests/Feature/MaintenanceTest.php']];
     }
 
     /**
      * The helper a changed test loads is called by a script whose tests are not known. The script
      * depends on the test only through its include.
      *
+     * A new test only adds a load of the helper, so the script's tests are not reached.
+     *
      * @param  list<string>  $includeChanged
      * @param  list<string>  $vetoed
+     * @param  list<string>  $includeAdded
      */
     #[Test]
     #[DataProvider('changedIncludes')]
-    public function a_changed_test_reaches_the_callers_of_its_includes_only_when_they_changed(array $includeChanged, array $vetoed): void
+    public function a_changed_test_reaches_the_callers_of_its_includes_only_when_they_changed(array $includeChanged, array $vetoed, array $includeAdded = []): void
     {
         $index = new TestReferenceIndex();
         $index->addSource("<?php\nfunction runMaintenance(): void {}\n", 'tests/Support/Maintenance.php');
@@ -282,6 +286,7 @@ final class UnreadFileImpactTest extends TestCase
             sys_get_temp_dir() . '/richter-no-such-project',
             changedTests: ['tests/Feature/MaintenanceTest.php'],
             includeChanged: $includeChanged,
+            includeAdded: $includeAdded,
         );
 
         $this->assertSame($vetoed, $impact['vetoed']);

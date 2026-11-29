@@ -58,7 +58,7 @@ Only conventionally-named `*Test.php` files are selected; helpers and fixtures u
 
 A file of helper functions selects each test that calls one of its functions, directly or through another helper or support class. The helper can also hold imports, upper-case constants and a `require_once __DIR__ . '/Other.php'` of a sibling that only declares functions, classes and constants. A test that reads one of the helper's constants counts as a user.
 
-When the helper's includes change, a test that reads a constant or calls a function of the sibling counts too. When a Pest `uses()->in()` call applies it to a directory, or a file that is no test and declares nothing, such as a Pest dataset, calls the helper, the selection is not determinable.
+When the helper's includes change, a test that reads a constant or calls a function of the sibling counts too. A new file's includes do not count as a change, because they only load files that exist already. They make the selection not determinable only when an included file runs code on load, or declares a function or constant that another file declares too. When a Pest `uses()->in()` call applies it to a directory, or a file that is no test and declares nothing, such as a Pest dataset, calls the helper, the selection is not determinable.
 
 The reason names the file that stopped the mapping. A file with top-level code, such as a script a test starts in a child process, a data file or a Pest dataset, stops it unless a config key below lists it. The file can run in the test process, in a child process, through a directory loader or for every test, and a scan of `tests/` cannot list all of those.
 

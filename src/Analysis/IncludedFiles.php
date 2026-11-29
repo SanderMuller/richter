@@ -93,6 +93,29 @@ final class IncludedFiles
     }
 
     /**
+     * Whether one of the given files declares a name, a function or a constant, that another file
+     * declares as well.
+     *
+     * @param  array<string, list<string>>  $namesIn  file => the names it declares
+     * @param  list<string>  $files
+     */
+    public static function declaresANameTwice(array $namesIn, array $files): bool
+    {
+        $declarers = [];
+
+        foreach ($namesIn as $file => $names) {
+            foreach ($names as $name) {
+                $declarers[$name][$file] = true;
+            }
+        }
+
+        return array_any($files, static fn (string $file): bool => array_any(
+            $namesIn[$file] ?? [],
+            static fn (string $name): bool => count($declarers[$name]) > 1,
+        ));
+    }
+
+    /**
      * The files the given ones include, directly or through another include.
      *
      * @param  array<string, list<string>>  $includesOf  file => the files it includes

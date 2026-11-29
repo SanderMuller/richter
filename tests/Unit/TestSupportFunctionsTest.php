@@ -328,6 +328,42 @@ final class TestSupportFunctionsTest extends TestCase
         $this->assertNull($index->runnableUsersOf(['tests/Feature/MaintenanceTest.php'], includesChanged: true));
     }
 
+    /**
+     * A new test adds a load of files that exist already. Another test sees that only through code
+     * that runs on load, or through a function or constant two files declare: the load order decides.
+     */
+    #[Test]
+    public function a_new_test_reaches_another_test_only_through_load_time_code_or_a_name_declared_twice(): void
+    {
+        $test = "<?php\nrequire_once __DIR__ . '/../Support/Maintenance.php';\nit('runs maintenance', fn () => runMaintenance());\n";
+        $index = new TestReferenceIndex();
+        $index->addSource(self::HELPER, 'tests/Support/Maintenance.php');
+        $index->addSource(self::WORKER, 'tests/Support/worker.php');
+        $index->addSource($test, 'tests/Feature/MaintenanceTest.php');
+
+        $this->assertSame([], $index->runnableUsersOf(['tests/Feature/MaintenanceTest.php'], includesChanged: true, new: true));
+
+        $twice = new TestReferenceIndex();
+        $twice->addSource(self::HELPER, 'tests/Support/Maintenance.php');
+        $twice->addSource("<?php\nif (! function_exists('runMaintenance')) {\n    function runMaintenance(): void {}\n}\n", 'tests/Support/Fallback.php');
+        $twice->addSource($test, 'tests/Feature/MaintenanceTest.php');
+
+        $this->assertNull($twice->runnableUsersOf(['tests/Feature/MaintenanceTest.php'], includesChanged: true, new: true));
+
+        $constant = new TestReferenceIndex();
+        $constant->addSource(str_replace("\nfunction", "\nconst TIMEOUT = 5;\n\nfunction", self::HELPER), 'tests/Support/Maintenance.php');
+        $constant->addSource("<?php\nconst TIMEOUT = 10;\n", 'tests/Support/Timeouts.php');
+        $constant->addSource($test, 'tests/Feature/MaintenanceTest.php');
+
+        $this->assertNull($constant->runnableUsersOf(['tests/Feature/MaintenanceTest.php'], includesChanged: true, new: true));
+
+        $runsCode = new TestReferenceIndex();
+        $runsCode->addSource(self::HELPER . "\nputenv('MODE=test');\n", 'tests/Support/Maintenance.php');
+        $runsCode->addSource($test, 'tests/Feature/MaintenanceTest.php');
+
+        $this->assertNull($runsCode->runnableUsersOf(['tests/Feature/MaintenanceTest.php'], includesChanged: true, new: true));
+    }
+
     /** Pest runs every test in one process, so code an included file runs on load reaches them all. */
     #[Test]
     public function a_changed_include_of_a_file_that_runs_code_keeps_the_veto(): void

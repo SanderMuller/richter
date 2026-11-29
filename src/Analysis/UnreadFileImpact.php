@@ -100,9 +100,10 @@ final class UnreadFileImpact
      * @param  list<string>  $includeChanged  the changed files whose includes changed
      * @param  list<string>  $includeRemoved  the changed files whose diff removes an include: their
      *   users are not known
+     * @param  list<string>  $includeAdded  the new files with an include
      * @return UnreadImpact
      */
-    public static function assess(array $files, Closure $tests, Closure $graph, Closure $sourceOf, string $projectRoot, array $changedTests = [], array $includeChanged = [], array $includeRemoved = []): array
+    public static function assess(array $files, Closure $tests, Closure $graph, Closure $sourceOf, string $projectRoot, array $changedTests = [], array $includeChanged = [], array $includeRemoved = [], array $includeAdded = []): array
     {
         $impact = self::none();
         $named = [];
@@ -113,7 +114,7 @@ final class UnreadFileImpact
         // A changed test that other tests extend or use: an abstract `BaseApiTest` runs nothing
         // itself, and what it changed runs in every test under it.
         foreach ($changedTests as $file) {
-            $users = self::usersAfterIncludeChange($file, $tests(), $includeChanged, $includeRemoved);
+            $users = self::usersAfterIncludeChange($file, $tests(), $includeChanged, $includeRemoved, $includeAdded);
             self::record($impact, $file, 'support', $users);
         }
 
@@ -121,7 +122,7 @@ final class UnreadFileImpact
             $php = str_ends_with($file, '.php');
 
             if ($php && str_starts_with($file, 'tests/')) {
-                self::record($impact, $file, 'support', self::usersOfSupportFile($file, $tests(), $includeChanged, $includeRemoved));
+                self::record($impact, $file, 'support', self::usersOfSupportFile($file, $tests(), $includeChanged, $includeRemoved, $includeAdded));
 
                 continue;
             }
@@ -314,11 +315,12 @@ final class UnreadFileImpact
      *
      * @param  list<string>  $includeChanged
      * @param  list<string>  $includeRemoved
+     * @param  list<string>  $includeAdded
      * @return list<string>|null
      */
-    private static function usersOfSupportFile(string $file, TestReferenceIndex $tests, array $includeChanged, array $includeRemoved): ?array
+    private static function usersOfSupportFile(string $file, TestReferenceIndex $tests, array $includeChanged, array $includeRemoved, array $includeAdded): ?array
     {
-        $users = self::usersAfterIncludeChange($file, $tests, $includeChanged, $includeRemoved);
+        $users = self::usersAfterIncludeChange($file, $tests, $includeChanged, $includeRemoved, $includeAdded);
 
         return $users === null || $users === [] ? null : $users;
     }
@@ -329,11 +331,12 @@ final class UnreadFileImpact
      *
      * @param  list<string>  $includeChanged
      * @param  list<string>  $includeRemoved
+     * @param  list<string>  $includeAdded
      * @return list<string>|null
      */
-    private static function usersAfterIncludeChange(string $file, TestReferenceIndex $tests, array $includeChanged, array $includeRemoved): ?array
+    private static function usersAfterIncludeChange(string $file, TestReferenceIndex $tests, array $includeChanged, array $includeRemoved, array $includeAdded): ?array
     {
-        return in_array($file, $includeRemoved, true) ? null : $tests->runnableUsersOf([$file], in_array($file, $includeChanged, true));
+        return in_array($file, $includeRemoved, true) ? null : $tests->runnableUsersOf([$file], in_array($file, $includeChanged, true), in_array($file, $includeAdded, true));
     }
 
     /**
