@@ -352,6 +352,54 @@ final class McpServerBuildTest extends TestCase
         $this->assertSame(['tests/Feature/Mcp/EndpointTest.php'], $selection['tests']);
     }
 
+    /**
+     * A tool added to a server's list, with its import.
+     *
+     * @return array{reasons: list<string>, determinable: bool, tests: list<string>}
+     */
+    private function selectForAToolListChange(string $modifier): array
+    {
+        $server = static fn (string $imports, string $tools): string => "<?php\nnamespace App\\Mcp\\Servers;\nuse App\\Mcp\\Tools\\FindOrderTool;\n{$imports}use Laravel\\Mcp\\Server;\n{$modifier}class OrderServer extends Server\n{\n    protected array \$tools = [{$tools}];\n}\n";
+        $before = $server('', 'FindOrderTool::class');
+        $after = $server("use App\\Mcp\\Tools\\ListOrdersTool;\n", 'FindOrderTool::class, ListOrdersTool::class');
+        $this->mcpEdges([
+            'routes/ai.php' => $this->routes("Mcp::web('/mcp', OrderServer::class);"),
+            'app/Mcp/Servers/OrderServer.php' => $after,
+            'app/Mcp/Tools/ListOrdersTool.php' => "<?php\nnamespace App\\Mcp\\Tools;\nuse Laravel\\Mcp\\Server\\Tool;\nfinal class ListOrdersTool extends Tool\n{\n    public function handle(): string { return 'orders'; }\n}\n",
+        ]);
+        $graph = new CodeGraph(new CodeGraphBuilder()->buildTracerBranch($this->projectRoot)['edges'], hasUnparseableFiles: false);
+        $changed = [ChangedSymbols::classifyFile('app/Mcp/Servers/OrderServer.php', $after, $before, [
+            'added' => [['line' => 4, 'text' => 'use App\\Mcp\\Tools\\ListOrdersTool;'], ['line' => 8, 'text' => '    protected array $tools = [FindOrderTool::class, ListOrdersTool::class];']],
+            'removed' => [['line' => 7, 'text' => '    protected array $tools = [FindOrderTool::class];']],
+        ])];
+        $index = new TestReferenceIndex();
+        $index->addSource("<?php\n\$this->postJson('/mcp', []);\n", 'tests/Feature/Mcp/EndpointTest.php');
+        $index->addSource("<?php\nuse App\\Mcp\\Servers\\OrderServer;\nOrderServer::tool('find-order');\n", 'tests/Feature/Mcp/ToolsTest.php');
+        $index->addSource("<?php\nuse App\\Models\\Post;\n", 'tests/Feature/PostTest.php');
+
+        $result = new ImpactAnalyzer($graph)->detectChanges($changed);
+        $selection = AffectedTests::select($result, $changed, $index, [], $graph);
+
+        return ['reasons' => $selection['reasons'], 'determinable' => $selection['determinable'], 'tests' => $selection['tests']];
+    }
+
+    #[Test]
+    public function a_change_to_a_final_servers_tool_list_selects_the_tests_behind_the_server(): void
+    {
+        $selection = $this->selectForAToolListChange('final ');
+
+        $this->assertSame([], $selection['reasons']);
+        $this->assertTrue($selection['determinable']);
+        $this->assertSame(['tests/Feature/Mcp/EndpointTest.php', 'tests/Feature/Mcp/ToolsTest.php'], $selection['tests']);
+    }
+
+    /** A subclass could inherit the list and run the change through a server node of its own. */
+    #[Test]
+    public function a_change_to_the_tool_list_of_a_server_that_is_not_final_withdraws_the_selection(): void
+    {
+        $this->assertFalse($this->selectForAToolListChange('')['determinable']);
+    }
+
     #[Test]
     public function a_reached_server_without_a_readable_uri_withdraws_the_selection(): void
     {

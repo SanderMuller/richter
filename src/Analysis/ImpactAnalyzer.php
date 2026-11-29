@@ -692,17 +692,19 @@ final readonly class ImpactAnalyzer
         $fileSeeds = [];
 
         foreach ($file->directSeeds as $directSeed) {
-            if (Str::startsWith($directSeed, self::ENTRY_POINT_PREFIXES)) {
+            // A server whose primitive list changed is walked like a view: the routes in front of it
+            // reach the change ({@see McpServerListChange}).
+            if (str_starts_with($directSeed, 'view::') || McpServerTracer::serverOf($directSeed) !== null) {
                 if ($this->graph->hasNode($directSeed)) {
-                    $frontendSeeds[$file->file] = [...$frontendSeeds[$file->file] ?? [], $directSeed];
+                    $fileSeeds[] = $directSeed;
                 }
 
                 continue;
             }
 
-            if (str_starts_with($directSeed, 'view::')) {
+            if (Str::startsWith($directSeed, self::ENTRY_POINT_PREFIXES)) {
                 if ($this->graph->hasNode($directSeed)) {
-                    $fileSeeds[] = $directSeed;
+                    $frontendSeeds[$file->file] = [...$frontendSeeds[$file->file] ?? [], $directSeed];
                 }
 
                 continue;
