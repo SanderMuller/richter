@@ -298,6 +298,7 @@ Some files are loaded whatever the code names, so they always make the selection
 - Laravel discovers its service provider or alias;
 - Composer autoloads its files or a classmap;
 - it is a Pest or Composer plugin;
+- it is a PHPStan or Rector extension, and your code or tests name `PHPStan\` or `Rector\`, as a test of your own rules does;
 - your application, config, routes, tests, views, PHPUnit config or autoload paths name its namespace, its package name or one of its binaries;
 - a loaded package requires it.
 

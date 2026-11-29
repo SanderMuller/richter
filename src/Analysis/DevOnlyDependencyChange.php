@@ -40,6 +40,12 @@ final class DevOnlyDependencyChange
     private const array TOOLING_TYPES = ['phpstan-extension', 'rector-extension'];
 
     /**
+     * Extension type => the tool's namespace. A test of the project's own rules runs the tool with
+     * the project's config, which loads every installed extension, so naming the tool loads them.
+     */
+    private const array EXTENSION_HOSTS = ['phpstan-extension' => 'PHPStan\\', 'rector-extension' => 'Rector\\'];
+
+    /**
      * PHPStan and Rector are not here: their autoloaded bootstrap file runs in every test process.
      * Neither is Pint, which maps the `App\` namespace.
      */
@@ -162,7 +168,8 @@ final class DevOnlyDependencyChange
             || isset($extra['pest'])
             || ($package['type'] ?? null) === 'composer-plugin'
             || in_array($name, self::RUNNERS, true)
-            || $scan->namesPackage($name, $package);
+            || $scan->namesPackage($name, $package)
+            || (is_string($package['type'] ?? null) && isset(self::EXTENSION_HOSTS[$package['type']]) && $scan->namesNamespace(self::EXTENSION_HOSTS[$package['type']]));
     }
 
     /**

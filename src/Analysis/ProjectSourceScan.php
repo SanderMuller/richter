@@ -57,17 +57,30 @@ final class ProjectSourceScan
             return true;
         }
 
+        $binaries = array_map(static fn (mixed $bin): string => basename(is_string($bin) ? $bin : ''), is_array($package['bin'] ?? null) ? $package['bin'] : []);
+
+        return $this->namesAny([...$namespaces, ...array_map(static fn (string $namespace): string => str_replace('\\', '\\\\', $namespace), $namespaces), $name, ...$binaries]);
+    }
+
+    /**
+     * True when a project file names a namespace, written with single or doubled backslashes, and
+     * also when a file cannot be read.
+     */
+    public function namesNamespace(string $namespace): bool
+    {
+        return $this->namesAny([$namespace, str_replace('\\', '\\\\', $namespace)]);
+    }
+
+    /** @param  array<string>  $needles */
+    private function namesAny(array $needles): bool
+    {
         $sources = $this->sources();
 
         if ($sources === null) {
             return true;
         }
 
-        $binaries = array_map(static fn (mixed $bin): string => basename(is_string($bin) ? $bin : ''), is_array($package['bin'] ?? null) ? $package['bin'] : []);
-        $needles = array_values(array_filter(
-            [...$namespaces, ...array_map(static fn (string $namespace): string => str_replace('\\', '\\\\', $namespace), $namespaces), $name, ...$binaries],
-            static fn (string $needle): bool => $needle !== '',
-        ));
+        $needles = array_filter($needles, static fn (string $needle): bool => $needle !== '');
 
         return array_any($sources, static fn (string $source): bool => array_any($needles, static fn (string $needle): bool => str_contains($source, $needle)));
     }

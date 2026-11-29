@@ -116,6 +116,24 @@ final class DevOnlyDependencyChangeTest extends TestCase
         $this->assertFalse($this->inert($this->lock([$preset('1.0.0')]), $this->lock([$preset('1.1.0')], hash: 'b')));
     }
 
+    /** @return Iterator<string, array{0: string, 1: string}> */
+    public static function toolsUnderTest(): Iterator
+    {
+        yield 'a PHPStan rule test' => ['phpstan-extension', "<?php\nuse PHPStan\\Testing\\RuleTestCase;\n"];
+        yield 'a Rector rule test' => ['rector-extension', "<?php\nuse Rector\\Testing\\PHPUnit\\AbstractRectorTestCase;\n"];
+    }
+
+    #[Test]
+    #[DataProvider('toolsUnderTest')]
+    public function an_extension_of_a_tool_the_tests_run_keeps_the_veto(string $type, string $test): void
+    {
+        // The rule test loads the project's config, which includes the extension by its file path.
+        File::put("{$this->root}/tests/Feature/RuleTest.php", $test);
+        $extension = static fn (string $version): array => self::package('acme/rules', $version, ['type' => $type]);
+
+        $this->assertFalse($this->inert($this->lock([$extension('1.0.0')]), $this->lock([$extension('1.1.0')], hash: 'b'), tooling: []));
+    }
+
     #[Test]
     public function tooling_that_a_file_in_an_autoload_path_names_keeps_the_veto(): void
     {
