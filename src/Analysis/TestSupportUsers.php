@@ -139,8 +139,8 @@ final class TestSupportUsers
      */
     private function followable(string $file): bool
     {
-        // `tests/Pest.php` runs a listed harmless file's code for every test, and is no user of it.
-        if ($this->optIns->isHarmless($file) && in_array($file, IncludedFiles::reachedFrom($this->includesOf, [IncludedFiles::PEST_FILE]), true)) {
+        // A file Pest loads by itself runs a listed harmless file's code for every test.
+        if ($this->optIns->isHarmless($file) && in_array($file, IncludedFiles::reachedFrom($this->includesOf, array_values(array_filter(array_keys($this->includesOf), IncludedFiles::pestLoads(...)))), true)) {
             return false;
         }
 
@@ -323,7 +323,7 @@ final class TestSupportUsers
     private function obstacle(string $file): string
     {
         return match (true) {
-            $this->optIns->isHarmless($file) && ! isset($this->codeOnLoad[$file]) => "{$file} is listed as harmless, but tests/Pest.php loads it or it declares no class or function",
+            $this->optIns->isHarmless($file) && ! isset($this->codeOnLoad[$file]) => "{$file} is listed as harmless, but a file Pest loads for every test includes it, or it declares no class or function",
             $this->optIns->isSubprocessScript($file) => "{$file} is a subprocess script that no other file under tests/ names by its file name",
             isset($this->classless[$file]) => "{$file} applies a support class to a directory through a Pest call",
             isset($this->topLevelCode[$file]) => "{$file} runs top-level code, so the tests it reaches are not known",
@@ -422,7 +422,7 @@ final class TestSupportUsers
         }
 
         $this->untracked[$file] = $helper['untracked'];
-        $helper = $this->optIns->asDeclared($helper, $source, $file, bindsByDirectory: isset($this->classless[$file]));
+        $helper = $this->optIns->asDeclared($helper, $source, $file);
 
         // A test runs its own top-level code, and its callers are followed like any helper's.
         if (! $helper['runsCode'] || $runnable) {

@@ -212,6 +212,11 @@ final class TestSupportOptInsTest extends TestCase
 
         yield 'a file with a Pest directory binding' => ['tests/Support/Maintenance.php', ['tests/Support/Maintenance.php' => $binds]];
         yield 'a file Pest loads by itself' => ['tests/Helpers.php', ['tests/Helpers.php' => self::DEFINES]];
+        yield 'a class file with a Pest directory binding' => ['tests/Support/Maintenance.php', ['tests/Support/Maintenance.php' => "<?php\nnamespace Tests\\Support;\nabstract class MaintenanceCase extends \\Tests\\TestCase {}\nuses(MaintenanceCase::class)->in('Feature');\ndefine('RUN_DATABASE', databaseName());\nfunction runMaintenance(): void {}\n"]];
+        yield 'a file tests/Helpers.php includes' => ['tests/Support/Maintenance.php', [
+            'tests/Support/Maintenance.php' => self::DEFINES,
+            'tests/Helpers.php' => "<?php\nrequire_once __DIR__ . '/Support/Maintenance.php';\nfunction helped(): bool { return true; }\n",
+        ]];
         yield 'a file tests/Pest.php includes' => ['tests/Support/Maintenance.php', [
             'tests/Support/Maintenance.php' => self::DEFINES,
             'tests/Pest.php' => "<?php\nrequire_once __DIR__ . '/Support/Loader.php';\n",

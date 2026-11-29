@@ -50,9 +50,7 @@ final class TestSupportOptIns
      */
     public function isHarmless(string $file): bool
     {
-        return $this->matches($this->harmlessTopLevel, $file)
-            && ! in_array($file, [IncludedFiles::PEST_FILE, 'tests/Helpers.php'], true)
-            && ! str_starts_with($file, 'tests/Helpers/') && ! str_contains($file, '/Datasets/');
+        return $this->matches($this->harmlessTopLevel, $file) && ! IncludedFiles::pestLoads($file);
     }
 
     /**
@@ -90,10 +88,11 @@ final class TestSupportOptIns
      * @param  array{functions: list<string>, constants: list<string>, includes: list<string>, plainIncludes: list<string>, runsCode: bool, untracked: bool}  $helper  {@see TestHelperFile::read()}
      * @return array{functions: list<string>, constants: list<string>, includes: list<string>, plainIncludes: list<string>, runsCode: bool, untracked: bool}
      */
-    public function asDeclared(array $helper, string $source, string $file, bool $bindsByDirectory = false): array
+    public function asDeclared(array $helper, string $source, string $file): array
     {
-        // A file that binds a support class to a directory through Pest reaches tests it never names.
-        if (! $helper['runsCode'] || $bindsByDirectory || ! $this->isHarmless($file)) {
+        // A file that binds a support class to a directory through Pest, `uses(...)->in('Feature')`,
+        // reaches tests it never names.
+        if (! $helper['runsCode'] || ! $this->isHarmless($file) || preg_match('/->\s*in\s*\(/', $source) === 1) {
             return $helper;
         }
 

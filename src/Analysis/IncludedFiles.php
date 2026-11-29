@@ -19,6 +19,12 @@ final class IncludedFiles
     /** The file Pest loads before it runs any test. */
     public const string PEST_FILE = 'tests/Pest.php';
 
+    /** Whether Pest loads the file by itself, with no include to find: its code runs for every test. */
+    public static function pestLoads(string $file): bool
+    {
+        return in_array($file, [self::PEST_FILE, 'tests/Helpers.php'], true) || str_starts_with($file, 'tests/Helpers/') || str_contains($file, '/Datasets/');
+    }
+
     /** An include keyword. */
     public const string KEYWORD = '/\b(?:include|require)(?:_once)?\b/i';
 
