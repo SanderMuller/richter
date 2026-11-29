@@ -80,7 +80,7 @@ final class DevOnlyDependencyChangeTest extends TestCase
     }
 
     /** @return Iterator<string, array{0: string, 1: array<string, mixed>}> */
-    public static function builtInTooling(): Iterator
+    public static function wellKnownTools(): Iterator
     {
         yield 'PHP-CS-Fixer' => ['friendsofphp/php-cs-fixer', []];
         yield 'a PHPStan extension' => ['acme/phpstan-rules', ['type' => 'phpstan-extension']];
@@ -89,10 +89,10 @@ final class DevOnlyDependencyChangeTest extends TestCase
 
     /** @param  array<string, mixed>  $shape */
     #[Test]
-    #[DataProvider('builtInTooling')]
-    public function a_bump_of_built_in_tooling_is_inert_without_config(string $name, array $shape): void
+    #[DataProvider('wellKnownTools')]
+    public function a_bump_of_a_well_known_tool_the_project_does_not_list_keeps_the_veto(string $name, array $shape): void
     {
-        $this->assertTrue($this->inert(
+        $this->assertFalse($this->inert(
             $this->lock([self::package($name, '1.0.0', $shape)]),
             $this->lock([self::package($name, '1.1.0', $shape)], hash: 'b'),
             tooling: [],
@@ -120,6 +120,7 @@ final class DevOnlyDependencyChangeTest extends TestCase
     public static function toolsUnderTest(): Iterator
     {
         yield 'a PHPStan rule test' => ['phpstan-extension', "<?php\nuse PHPStan\\Testing\\RuleTestCase;\n"];
+        yield 'a test that runs PHPStan' => ['phpstan-extension', "<?php\nProcess::run('vendor/bin/phpstan analyse');\n"];
         yield 'a Rector rule test' => ['rector-extension', "<?php\nuse Rector\\Testing\\PHPUnit\\AbstractRectorTestCase;\n"];
     }
 
@@ -131,7 +132,15 @@ final class DevOnlyDependencyChangeTest extends TestCase
         File::put("{$this->root}/tests/Feature/RuleTest.php", $test);
         $extension = static fn (string $version): array => self::package('acme/rules', $version, ['type' => $type]);
 
-        $this->assertFalse($this->inert($this->lock([$extension('1.0.0')]), $this->lock([$extension('1.1.0')], hash: 'b'), tooling: []));
+        $this->assertFalse($this->inert($this->lock([$extension('1.0.0')]), $this->lock([$extension('1.1.0')], hash: 'b'), tooling: ['acme/rules']));
+    }
+
+    #[Test]
+    public function a_listed_extension_of_a_tool_no_test_runs_is_inert(): void
+    {
+        $extension = static fn (string $version): array => self::package('acme/rules', $version, ['type' => 'phpstan-extension']);
+
+        $this->assertTrue($this->inert($this->lock([$extension('1.0.0')]), $this->lock([$extension('1.1.0')], hash: 'b'), tooling: ['acme/rules']));
     }
 
     #[Test]

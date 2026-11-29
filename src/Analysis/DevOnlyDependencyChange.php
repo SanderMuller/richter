@@ -11,11 +11,12 @@ use SanderMuller\Richter\Support\RichterConfig;
  *
  * `composer.json` qualifies when nothing but `require-dev` changed and a lock is committed on both
  * sides: the lock decides what is installed. `composer.lock` qualifies when nothing but dev
- * packages changed, every changed dev package is known tooling, and none is loaded.
+ * packages changed, the project lists every changed dev package as tooling, and none is loaded.
  *
- * Known tooling is a list, not a guess from what a package looks like: the framework loads a
- * package such as Faker through `class_exists()` and a driver name, which no scan of the project
- * finds. A tooling package still counts as loaded when Laravel discovers its service provider or
+ * Only the project's list makes a package tooling, never what the package looks like: the
+ * framework loads Faker through `class_exists()`, a test can run a tool's binary, and a rule test
+ * loads every extension through the project's config. No scan finds every such path, so with no
+ * list every lock change keeps the veto. A listed package still counts as loaded when Laravel discovers its service provider or
  * alias, when Composer's autoloader includes its files or a classmap, when Pest or Composer runs it
  * as a plugin, when the project's own code, config or tests name its namespace, its package name or
  * one of its binaries, or when a loaded package requires it. Every production package counts as loaded.
@@ -36,20 +37,11 @@ final class DevOnlyDependencyChange
     /** Dev packages that run the tests themselves, so their code is in every test process. */
     private const array RUNNERS = ['brianium/paratest'];
 
-    /** Package types that only a static-analysis or refactoring run installs and loads. */
-    private const array TOOLING_TYPES = ['phpstan-extension', 'rector-extension'];
-
     /**
-     * Extension type => the tool's namespace. A test of the project's own rules runs the tool with
-     * the project's config, which loads every installed extension, so naming the tool loads them.
+     * Extension type => the tool's namespace and binary. A test that runs the tool, or tests the
+     * project's own rules, uses the project's config, which loads every installed extension.
      */
-    private const array EXTENSION_HOSTS = ['phpstan-extension' => 'PHPStan\\', 'rector-extension' => 'Rector\\'];
-
-    /**
-     * PHPStan and Rector are not here: their autoloaded bootstrap file runs in every test process.
-     * Neither is Pint, which maps the `App\` namespace.
-     */
-    private const array TOOLING_NAMES = ['friendsofphp/php-cs-fixer', 'squizlabs/php_codesniffer'];
+    private const array EXTENSION_HOSTS = ['phpstan-extension' => ['PHPStan\\', 'bin/phpstan'], 'rector-extension' => ['Rector\\', 'bin/rector']];
 
     /**
      * @param  list<string>  $files  changed files no lane read
@@ -86,7 +78,7 @@ final class DevOnlyDependencyChange
         return self::canonical($before) === self::canonical($after);
     }
 
-    /** @param  list<string>  $toolingPackages  dev packages the project declares tooling, on top of the built-in list */
+    /** @param  list<string>  $toolingPackages  the dev packages the project declares tooling */
     public static function lockChangesOnlyUnloadedDevPackages(?string $base, ?string $head, ?string $manifest, string $projectRoot, array $toolingPackages = []): bool
     {
         $before = self::decode($base);
@@ -107,7 +99,7 @@ final class DevOnlyDependencyChange
             return true;
         }
 
-        if (! array_all($changed, static fn (string $name): bool => self::isTooling($name, $devAfter[$name] ?? $devBefore[$name] ?? [], $toolingPackages))) {
+        if (! array_all($changed, static fn (string $name): bool => in_array($name, $toolingPackages, true))) {
             return false;
         }
 
@@ -129,17 +121,6 @@ final class DevOnlyDependencyChange
         $reachable = self::reachable($loaded, [$all, $devAfter]);
 
         return ! array_any($changed, static fn (string $name): bool => isset($reachable[$name]));
-    }
-
-    /**
-     * @param  array<string, mixed>  $package
-     * @param  list<string>  $toolingPackages
-     */
-    private static function isTooling(string $name, array $package, array $toolingPackages): bool
-    {
-        return in_array($package['type'] ?? null, self::TOOLING_TYPES, true)
-            || in_array($name, self::TOOLING_NAMES, true)
-            || in_array($name, $toolingPackages, true);
     }
 
     /**
@@ -169,7 +150,7 @@ final class DevOnlyDependencyChange
             || ($package['type'] ?? null) === 'composer-plugin'
             || in_array($name, self::RUNNERS, true)
             || $scan->namesPackage($name, $package)
-            || (is_string($package['type'] ?? null) && isset(self::EXTENSION_HOSTS[$package['type']]) && $scan->namesNamespace(self::EXTENSION_HOSTS[$package['type']]));
+            || (is_string($package['type'] ?? null) && isset(self::EXTENSION_HOSTS[$package['type']]) && $scan->namesNamespaceOrPath(...self::EXTENSION_HOSTS[$package['type']]));
     }
 
     /**

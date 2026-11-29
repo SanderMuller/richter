@@ -63,12 +63,12 @@ final class ProjectSourceScan
     }
 
     /**
-     * True when a project file names a namespace, written with single or doubled backslashes, and
-     * also when a file cannot be read.
+     * True when a project file names a namespace, written with single or doubled backslashes, or a
+     * path, and also when a file cannot be read.
      */
-    public function namesNamespace(string $namespace): bool
+    public function namesNamespaceOrPath(string $namespace, string $path): bool
     {
-        return $this->namesAny([$namespace, str_replace('\\', '\\\\', $namespace)]);
+        return $this->namesAny([$namespace, str_replace('\\', '\\\\', $namespace), $path]);
     }
 
     /** @param  array<string>  $needles */

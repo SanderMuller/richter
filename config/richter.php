@@ -148,11 +148,11 @@ return [
         // state that other tests see, or one a test loads through a path that does not name it.
         'harmless_top_level_paths' => [],
 
-        // Dev packages that only tools outside the test process run, for example a code
-        // generator or a docs builder. A change to `composer.lock` that bumps only such packages
-        // keeps the selection determinable. PHPStan and Rector extensions, PHP-CS-Fixer and
-        // PHP_CodeSniffer count already. Never list a package that a test, a
-        // service provider or the framework can load, such as Faker or a mail or queue driver.
+        // Dev packages that only tools outside the test process run, for example a PHPStan or
+        // Rector extension. A change to `composer.lock` that bumps only listed packages keeps the
+        // selection determinable, unless a test still loads one. With no list, every change to
+        // `composer.lock` makes the selection not determinable. Never list a package that a test,
+        // a service provider or the framework can load, such as Faker or a mail or queue driver.
         'tooling_packages' => [],
     ],
 
