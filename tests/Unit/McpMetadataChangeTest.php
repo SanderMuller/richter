@@ -87,10 +87,6 @@ final class McpMetadataChangeTest extends TestCase
             self::HEADER . "#[Description('Before'), \\Deprecated]\nfinal class StatusTool extends Tool\n{\n" . self::HANDLE . "}\n",
             self::HEADER . "#[Description('After'), \\Deprecated]\nfinal class StatusTool extends Tool\n{\n" . self::HANDLE . "}\n",
         ];
-        yield 'a server' => [
-            str_replace('Server\\Tool;', 'Server;', self::HEADER) . "#[Description('Before')]\nfinal class StatusServer extends Server\n{\n" . self::HANDLE . "}\n",
-            str_replace('Server\\Tool;', 'Server;', self::HEADER) . "#[Description('After')]\nfinal class StatusServer extends Server\n{\n" . self::HANDLE . "}\n",
-        ];
         yield 'a tool that is not final' => [
             self::HEADER . "#[Description('Before')]\nclass StatusTool extends Tool\n{\n" . self::HANDLE . "}\n",
             self::HEADER . "#[Description('After')]\nclass StatusTool extends Tool\n{\n" . self::HANDLE . "}\n",
@@ -108,6 +104,19 @@ final class McpMetadataChangeTest extends TestCase
         $file = ChangedSymbols::classifyFile('app/Mcp/Tools/StatusTool.php', $head, $base, $this->hunk($base, $head));
 
         $this->assertTrue($file->needsCoarseSeed());
+    }
+
+    #[Test]
+    public function a_metadata_edit_on_a_final_server_seeds_the_server_node(): void
+    {
+        $header = str_replace('Server\\Tool;', 'Server;', self::HEADER);
+        $base = $header . "#[Description('Before')]\nfinal class StatusServer extends Server\n{\n}\n";
+        $head = $header . "#[Description('After')]\nfinal class StatusServer extends Server\n{\n}\n";
+
+        $file = ChangedSymbols::classifyFile('app/Mcp/Servers/StatusServer.php', $head, $base, $this->hunk($base, $head));
+
+        $this->assertFalse($file->needsCoarseSeed());
+        $this->assertSame(['mcp::App\\Mcp\\Servers\\StatusServer'], $file->directSeeds);
     }
 
     /**

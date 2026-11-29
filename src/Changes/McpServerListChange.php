@@ -18,6 +18,10 @@ use SanderMuller\Richter\Tracers\McpServerTracer;
  * Only on a final class: a subclass that inherits the list would run the change through a server
  * node this does not seed.
  *
+ * A change to the server's own `laravel/mcp` attributes, such as `#[Version]` or `#[Instructions]`,
+ * reaches the same node: the server reads them when a client connects
+ * ({@see McpMetadataChange::serverMetadataChanged()}).
+ *
  * @internal
  */
 final class McpServerListChange
@@ -32,9 +36,13 @@ final class McpServerListChange
      * @param  list<MemberChange>  $members
      * @return array{members: list<MemberChange>, seeds: list<string>, cosmeticOnly: bool}
      */
-    public static function split(array $members, string $fqcn, string $headSrc): array
+    public static function split(array $members, string $fqcn, string $headSrc, ?string $baseSrc = null): array
     {
         $isList = static fn (MemberChange $member): bool => $member->kind === MemberChange::KIND_PROPERTY && in_array($member->name, self::LISTS, true);
+
+        if ($baseSrc !== null && McpMetadataChange::serverMetadataChanged($headSrc, $baseSrc)) {
+            return ['members' => array_values(array_filter($members, static fn (MemberChange $member): bool => ! $isList($member))), 'seeds' => [McpServerTracer::NODE_PREFIX . $fqcn], 'cosmeticOnly' => false];
+        }
 
         if (! array_any($members, $isList) || ! str_contains($headSrc, 'Laravel\\Mcp\\')) {
             return ['members' => $members, 'seeds' => [], 'cosmeticOnly' => $members === []];

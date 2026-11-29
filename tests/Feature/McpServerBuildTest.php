@@ -400,6 +400,59 @@ final class McpServerBuildTest extends TestCase
         $this->assertFalse($this->selectForAToolListChange('')['determinable']);
     }
 
+    /**
+     * A server attribute such as `#[Version]` changed, and nothing else.
+     *
+     * @return array{reasons: list<string>, determinable: bool, tests: list<string>}
+     */
+    private function selectForAServerAttributeChange(string $modifier, string $extra = ''): array
+    {
+        $server = static fn (string $version): string => "<?php\nnamespace App\\Mcp\\Servers;\nuse App\\Mcp\\Tools\\FindOrderTool;\nuse Laravel\\Mcp\\Server;\nuse Laravel\\Mcp\\Server\\Attributes\\Version;\n#[Version('{$version}')]{$extra}\n{$modifier}class OrderServer extends Server\n{\n    protected array \$tools = [FindOrderTool::class];\n}\n";
+        $before = $server('1.0.0');
+        $after = str_replace($extra, '', $server('1.1.0'));
+        $this->mcpEdges([
+            'routes/ai.php' => $this->routes("Mcp::web('/mcp', OrderServer::class);"),
+            'app/Mcp/Servers/OrderServer.php' => $after,
+        ]);
+        $graph = new CodeGraph(new CodeGraphBuilder()->buildTracerBranch($this->projectRoot)['edges'], hasUnparseableFiles: false);
+        $changed = [ChangedSymbols::classifyFile('app/Mcp/Servers/OrderServer.php', $after, $before, [
+            'added' => [['line' => 6, 'text' => "#[Version('1.1.0')]"]],
+            'removed' => [['line' => 6, 'text' => "#[Version('1.0.0')]{$extra}"]],
+        ])];
+        $index = new TestReferenceIndex();
+        $index->addSource("<?php\n\$this->postJson('/mcp', []);\n", 'tests/Feature/Mcp/EndpointTest.php');
+        $index->addSource("<?php\nuse App\\Mcp\\Servers\\OrderServer;\nOrderServer::tool('find-order');\n", 'tests/Feature/Mcp/ToolsTest.php');
+        $index->addSource("<?php\nuse App\\Models\\Post;\n", 'tests/Feature/PostTest.php');
+
+        $result = new ImpactAnalyzer($graph)->detectChanges($changed);
+        $selection = AffectedTests::select($result, $changed, $index, [], $graph);
+
+        return ['reasons' => $selection['reasons'], 'determinable' => $selection['determinable'], 'tests' => $selection['tests']];
+    }
+
+    #[Test]
+    public function a_change_to_a_final_servers_attribute_selects_the_tests_behind_the_server(): void
+    {
+        $selection = $this->selectForAServerAttributeChange('final ');
+
+        $this->assertSame([], $selection['reasons']);
+        $this->assertTrue($selection['determinable']);
+        $this->assertSame(['tests/Feature/Mcp/EndpointTest.php', 'tests/Feature/Mcp/ToolsTest.php'], $selection['tests']);
+    }
+
+    #[Test]
+    public function a_change_to_the_attribute_of_a_server_that_is_not_final_withdraws_the_selection(): void
+    {
+        $this->assertFalse($this->selectForAServerAttributeChange('')['determinable']);
+    }
+
+    /** An attribute that is not `laravel/mcp` metadata changes more than what the server answers. */
+    #[Test]
+    public function a_removed_non_metadata_attribute_on_a_final_server_withdraws_the_selection(): void
+    {
+        $this->assertFalse($this->selectForAServerAttributeChange('final ', ' #[\\AllowDynamicProperties]')['determinable']);
+    }
+
     #[Test]
     public function a_reached_server_without_a_readable_uri_withdraws_the_selection(): void
     {

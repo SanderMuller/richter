@@ -52,7 +52,7 @@ A `laravel/mcp` server is an entry surface. `Mcp::web('/mcp', OrderServer::class
 
 An edit to a `laravel/mcp` attribute such as `#[Description]` or `#[Name]` on a tool, resource or prompt counts as a change to its `handle()`, so it reaches the server and the route too. This holds when the class is `final`, declares `handle()` itself, and nothing else in its declaration changed. `laravel/mcp` reads these attributes up the parent chain, so an edit on a base class stays a class-level change.
 
-A change to the `$tools`, `$resources` or `$prompts` list of a `final` server reaches the server and its route, so the tests that name the server or post to the route are selected. On a server that is not `final`, a subclass can inherit the list, so the change stays a class-level change.
+A change to the `$tools`, `$resources` or `$prompts` list of a `final` server reaches the server and its route, so the tests that name the server or post to the route are selected. So does a change to the server's own `laravel/mcp` attributes, such as `#[Version]` or `#[Instructions]`, when nothing else in its declaration changed. On a server that is not `final`, a subclass can inherit the list or the attributes, so the change stays a class-level change.
 
 The selection is not determinable when the change reaches a server whose URL richter could not read, because a test that posts to it cannot be matched. It is also not determinable when a server's tools could not be read and the change is, or is called by, a class that can be one. [Coverage](16-coverage.md#known-limits) says which registrations and lists are read.
 

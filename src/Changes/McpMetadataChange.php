@@ -36,6 +36,8 @@ final class McpMetadataChange
 {
     private const string ATTRIBUTES = 'Laravel\\Mcp\\Server\\Attributes\\';
 
+    private const string SERVER = 'Laravel\\Mcp\\Server';
+
     private const array PRIMITIVES = ['Laravel\\Mcp\\Server\\Tool', 'Laravel\\Mcp\\Server\\Resource', 'Laravel\\Mcp\\Server\\Prompt'];
 
     /**
@@ -59,19 +61,73 @@ final class McpMetadataChange
         $head = self::declaration($headSrc);
         $base = self::declaration($baseSrc);
 
-        if (! $head instanceof Class_ || ! $head->isFinal() || ! $base instanceof Class_ || ! $head->getMethod('handle') instanceof ClassMethod || ! self::isPrimitive($head)) {
+        if (! $head instanceof Class_ || ! $head->isFinal() || ! $base instanceof Class_ || ! self::sameHeader($head, $base)) {
             return null;
         }
 
-        $printer = new Standard();
+        if (self::isServer($head)) {
+            return $members;
+        }
 
-        if ($printer->prettyPrint([self::header($head)]) !== $printer->prettyPrint([self::header($base)])) {
+        if (! $head->getMethod('handle') instanceof ClassMethod || ! self::isPrimitive($head)) {
             return null;
         }
 
         $listed = array_any($members, static fn (MemberChange $member): bool => $member->kind === MemberChange::KIND_METHOD && strtolower($member->name) === 'handle');
 
         return $listed ? $members : [...$members, new MemberChange('handle', MemberChange::KIND_METHOD, MemberChange::CHANGE_MODIFIED, resolvable: true)];
+    }
+
+    /**
+     * Whether a final `laravel/mcp` server changed its metadata attributes and nothing else at
+     * class level. The server reads them when a client connects, so the change reaches what
+     * reaches the server ({@see McpServerListChange}).
+     */
+    public static function serverMetadataChanged(string $headSrc, string $baseSrc): bool
+    {
+        if (! str_contains($headSrc, 'Laravel\\Mcp\\')) {
+            return false;
+        }
+
+        $head = self::declaration($headSrc);
+        $base = self::declaration($baseSrc);
+
+        if (! $head instanceof Class_ || ! $head->isFinal() || ! $base instanceof Class_ || ! self::isServer($head) || ! self::sameHeader($head, $base)) {
+            return false;
+        }
+
+        $printer = new Standard();
+
+        return $printer->prettyPrint([self::attributes($head)]) !== $printer->prettyPrint([self::attributes($base)]);
+    }
+
+    private static function sameHeader(Class_ $head, Class_ $base): bool
+    {
+        $printer = new Standard();
+
+        return $printer->prettyPrint([self::header($head)]) === $printer->prettyPrint([self::header($base)]);
+    }
+
+    /** The declaration with only its attribute groups, for comparing them alone. */
+    private static function attributes(Class_ $class): Class_
+    {
+        $attributes = clone $class;
+        $attributes->setAttribute('comments', []);
+        $attributes->stmts = [];
+
+        return $attributes;
+    }
+
+    /** A direct `laravel/mcp` server, or a loadable subclass of one. */
+    private static function isServer(Class_ $class): bool
+    {
+        if (! $class->extends instanceof Name) {
+            return false;
+        }
+
+        $parent = AppFiles::resolveName($class->extends);
+
+        return $parent === self::SERVER || (LoadableClass::exists($parent) && is_subclass_of($parent, self::SERVER));
     }
 
     /** The one class-like the source declares, or null for none, several, or a parse failure. */
