@@ -102,6 +102,17 @@ final class SelectionProvenanceTest extends TestCase
     }
 
     #[Test]
+    public function a_runner_glob_never_excludes_a_frontend_spec(): void
+    {
+        $provenance = new SelectionProvenance();
+        $provenance->changedFile('tests/Browser/cart.spec.ts');
+        $provenance->excludedBy(['tests/Browser/cart.spec.ts' => 'tests/Browser/*', 'tests/Browser/CartTest.php' => 'tests/Browser/*']);
+
+        $this->assertTrue($provenance->explain('tests/Browser/cart.spec.ts', determinable: true)['selected']);
+        $this->assertSame('excluded', $provenance->explain('tests/Browser/CartTest.php', determinable: true)['notSelected'] ?? null);
+    }
+
+    #[Test]
     public function a_queried_path_is_normalised_before_it_is_looked_up(): void
     {
         // Every recorded path comes from a git diff or a normalised scan, so a caller pasting a

@@ -243,7 +243,7 @@ final class AffectedTestsCommand extends Command
         }
 
         foreach ($explanation['withheld'] ?? [] as $withheld) {
-            $through = isset($withheld['reader']) ? " through {$withheld['reader']}, which reads it," : ',';
+            $through = isset($withheld['reader']) ? " through {$withheld['reader']}, which names it," : ',';
             $this->line("  - the changed file {$withheld['file']} would select it{$through} but withdraws the selection:");
 
             foreach ($withheld['blockers'] as $blocker) {

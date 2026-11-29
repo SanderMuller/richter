@@ -163,6 +163,6 @@ final class WithheldReaderExplainTest extends TestCase
 
         Artisan::call('richter:affected-tests', ['--base' => 'some-base', '--no-cache' => true, '--explain' => self::READER_TEST]);
 
-        $this->assertStringContainsString('the changed file ' . self::FIXTURE . ' would select it through ' . self::READER . ', which reads it, but withdraws the selection:', Artisan::output());
+        $this->assertStringContainsString('the changed file ' . self::FIXTURE . ' would select it through ' . self::READER . ', which names it, but withdraws the selection:', Artisan::output());
     }
 }

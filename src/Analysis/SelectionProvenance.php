@@ -89,10 +89,15 @@ final class SelectionProvenance
         }
     }
 
-    /** @param  array<string, string>  $excluded */
+    /**
+     * A frontend spec is never excluded: the runner globs remove PHP tests from the selection, not
+     * the specs beside it.
+     *
+     * @param  array<string, string>  $excluded
+     */
     public function excludedBy(array $excluded): void
     {
-        $this->excluded = [...$this->excluded, ...$excluded];
+        $this->excluded = [...$this->excluded, ...array_filter($excluded, static fn (string $file): bool => ! FrontendTestIndex::isSpecFile($file), ARRAY_FILTER_USE_KEY)];
     }
 
     public function considered(int $entryPoints, int $classes): void
