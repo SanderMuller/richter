@@ -4,6 +4,7 @@ namespace SanderMuller\Richter\Analysis;
 
 use Closure;
 use PhpParser\Node;
+use PhpParser\Node\Arg;
 use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Expr\Assign;
@@ -13,6 +14,7 @@ use PhpParser\Node\Expr\PostDec;
 use PhpParser\Node\Expr\PostInc;
 use PhpParser\Node\Expr\PreDec;
 use PhpParser\Node\Expr\PreInc;
+use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Scalar\MagicConst\Line;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt\Nop;
@@ -118,7 +120,7 @@ final class ConfigKeyChanges
         // continues, and one that ends on a separator, as a prefix kept in a variable does.
         return "/['\"]{$file}\.(?:" . implode('|', $whole) . ")['\"]"
             . "|['\"]{$file}\." . preg_quote($key, '/') . '\\.'
-            . "|['\"]{$file}\.{$above}(?:[^\w.'\"-]|['\"]\s*\.|(?<=[._-])['\"])"
+            . "|['\"]{$file}\.{$above}(?:[^\w.'\"-]|['\"](?:[\s)]|\/\*.*?\*\/)*\.|(?<=[._-])['\"])"
             . "|(?:\bconfig|(?:->|::)\w+)\s*\(\s*(?:key\s*:\s*)?['\"]{$file}['\"]/i";
     }
 
@@ -139,15 +141,21 @@ final class ConfigKeyChanges
             $node->setAttribute('comments', []);
         }
 
+        // `__LINE__` changes when a line above it does, which the printed source does not show.
+        if (new NodeFinder()->findFirstInstanceOf($ast, Line::class) instanceof Node) {
+            return null;
+        }
+
         $ast = array_values(array_filter($ast, static fn (Node $statement): bool => ! $statement instanceof Nop));
         $last = array_pop($ast);
         $returned = $last instanceof Return_ ? $last->expr : null;
 
         // The `return` comes last, so every statement before it runs. A value that writes a
-        // variable ties another value to it, and `__LINE__` changes when a line above it does:
-        // a value-by-value comparison of the source sees neither.
+        // variable ties another value to it: an assignment, an increment, or a variable passed to
+        // a call, which can take it by reference. A value-by-value comparison sees none of these.
         if (! $returned instanceof Array_ || new NodeFinder()->findFirst($returned, static fn (Node $node): bool => $node instanceof Assign || $node instanceof AssignOp || $node instanceof AssignRef
-            || $node instanceof PreInc || $node instanceof PreDec || $node instanceof PostInc || $node instanceof PostDec || $node instanceof Line) instanceof Node) {
+            || $node instanceof PreInc || $node instanceof PreDec || $node instanceof PostInc || $node instanceof PostDec
+            || ($node instanceof Arg && $node->value instanceof Variable)) instanceof Node) {
             return null;
         }
 

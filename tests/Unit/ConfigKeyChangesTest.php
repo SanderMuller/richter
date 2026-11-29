@@ -22,6 +22,8 @@ final class ConfigKeyChangesTest extends TestCase
         yield 'a format string' => ["config(sprintf('shop.%s', \$name))", true];
         yield 'a concatenation inside the key name' => ["config('shop.ops.max_' . \$unit)", true];
         yield 'an interpolation inside the key name' => ['config("shop.ops.max_{$unit}")', true];
+        yield 'a concatenation after a bracket' => ["config(('shop.ops.max') . '_seconds')", true];
+        yield 'a concatenation after a comment' => ["config('shop.ops.max' /* unit */ . '_seconds')", true];
         yield 'a prefix kept in a variable' => ["\$prefix = 'shop.ops.';", true];
         yield 'a start kept in a variable' => ["\$prefix = 'shop.ops.max_';", true];
         yield 'the whole file through a call' => ["config('shop')", true];
@@ -131,6 +133,8 @@ final class ConfigKeyChangesTest extends TestCase
         yield 'a whole number as a key of the file' => ["<?php\nreturn ['200' => 1];", "<?php\nreturn ['200' => 2];"];
         yield 'too long a key' => ["<?php\nreturn ['" . str_repeat('a', 61) . "' => 1];", "<?php\nreturn ['" . str_repeat('a', 61) . "' => 2];"];
         yield 'an increment inside the array' => ["<?php\n\$n = 0;\nreturn ['a' => 1, 'b' => \$n];", "<?php\n\$n = 0;\nreturn ['a' => ++\$n, 'b' => \$n];"];
+        yield 'a line number before the return' => ["<?php\n\$line = __LINE__;\nreturn ['line' => \$line];", "<?php\n\n\$line = __LINE__;\nreturn ['line' => \$line];"];
+        yield 'a variable passed to a call' => ["<?php\nreturn ['a' => preg_match('/x(.)/', 'xy', \$m), 'b' => \$m[1] ?? null];", "<?php\nreturn ['a' => preg_match('/x(.)./', 'xyz', \$m), 'b' => \$m[1] ?? null];"];
         yield 'a line number' => ["<?php\nreturn ['line' => __LINE__];", "<?php\n\nreturn ['line' => __LINE__];"];
         yield 'top-level keys in another order' => ["<?php\nreturn ['a' => 1, 'b' => 2];", "<?php\nreturn ['b' => 2, 'a' => 1];"];
     }
