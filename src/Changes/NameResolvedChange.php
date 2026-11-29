@@ -1,0 +1,268 @@
+<?php declare(strict_types=1);
+
+namespace SanderMuller\Richter\Changes;
+
+use PhpParser\Node;
+use PhpParser\Node\Stmt;
+use PhpParser\Node\Stmt\ClassConst;
+use PhpParser\Node\Stmt\ClassLike;
+use PhpParser\Node\Stmt\ClassMethod;
+use PhpParser\Node\Stmt\EnumCase;
+use PhpParser\Node\Stmt\GroupUse;
+use PhpParser\Node\Stmt\Namespace_;
+use PhpParser\Node\Stmt\Nop;
+use PhpParser\Node\Stmt\Property;
+use PhpParser\Node\Stmt\TraitUse;
+use PhpParser\Node\Stmt\Use_;
+use PhpParser\NodeFinder;
+use PhpParser\NodeTraverser;
+use PhpParser\NodeVisitor\NameResolver;
+use PhpParser\NodeVisitorAbstract;
+use PhpParser\PrettyPrinter\Standard;
+use SanderMuller\Richter\Support\AppFiles;
+
+/**
+ * Changes that a line diff cannot place on a member: an edit outside every class.
+ *
+ * Two shapes reach here. A swapped or removed `use` import changes what a short name inside an
+ * untouched member means. A file of top-level functions has no class members at all, so an edit
+ * to a function body maps to nothing. Both read as cosmetic before.
+ *
+ * Each side is printed with every name resolved and every comment dropped, and the prints are
+ * compared per unit. A reordered import, an import nothing uses, or a comment edit prints the
+ * same and stays cosmetic.
+ *
+ * @internal
+ */
+final class NameResolvedChange
+{
+    private const string OUTSIDE = 'outside';
+
+    private const string HEADER = 'header|';
+
+    private const string TEXT = 'text|';
+
+    /**
+     * The members plus what an edit outside every class changed: each member whose resolved code
+     * differs, a coarse class change for a class header that resolves differently, and a coarse
+     * class change for changed code outside every class. A new file (no base) is additive as a
+     * whole and gets nothing.
+     *
+     * @param  list<MemberChange>  $members
+     * @param  array{added: list<array{line: int, text: string}>, removed: list<array{line: int, text: string}>}  $hunk
+     * @param  array{members: list<array{name: string, kind: string, resolvable: bool, start: int, end: int}>, classRanges: list<array{start: int, end: int}>, ...}  $head
+     * @param  array{classRanges: list<array{start: int, end: int}>, ...}  $base
+     * @return list<MemberChange>
+     */
+    public static function addTo(array $members, array $hunk, array $head, array $base, string $headSrc, ?string $baseSrc): array
+    {
+        if ($baseSrc === null || (! self::touchesOutside($hunk['added'], $head['classRanges']) && ! self::touchesOutside($hunk['removed'], $base['classRanges']))) {
+            return $members;
+        }
+
+        $headUnits = self::units($headSrc);
+        $baseUnits = self::units($baseSrc);
+
+        if ($headUnits === null || $baseUnits === null) {
+            return $members;
+        }
+
+        $coarse = false;
+
+        foreach ($headUnits as $key => $print) {
+            if (str_starts_with($key, self::TEXT) || ! isset($baseUnits[$key]) || $baseUnits[$key] === $print) {
+                continue;
+            }
+
+            $member = self::headMember($head['members'], $key);
+
+            if ($member === null) {
+                $coarse = $coarse || self::headerTextUnchanged($key, $headUnits, $baseUnits);
+            } elseif (! self::listed($members, $member['kind'], $member['name'])) {
+                $members[] = new MemberChange($member['name'], $member['kind'], MemberChange::CHANGE_MODIFIED, $member['resolvable']);
+            }
+        }
+
+        if ($coarse && ! self::listed($members, MemberChange::KIND_CLASS, '')) {
+            $members[] = new MemberChange('', MemberChange::KIND_CLASS, MemberChange::CHANGE_MODIFIED, resolvable: false);
+        }
+
+        return $members;
+    }
+
+    /**
+     * Whether a changed unit with no member is an import change. A class header whose text also
+     * changed is left to the line-based class-level check, which pins some header edits more
+     * precisely than a coarse change ({@see McpMetadataChange}). Code outside every class has no
+     * such check, so it always counts.
+     *
+     * @param  array<string, string>  $headUnits
+     * @param  array<string, string>  $baseUnits
+     */
+    private static function headerTextUnchanged(string $key, array $headUnits, array $baseUnits): bool
+    {
+        if (! str_starts_with($key, self::HEADER)) {
+            return true;
+        }
+
+        $textKey = self::TEXT . substr($key, strlen(self::HEADER));
+
+        return ($headUnits[$textKey] ?? null) === ($baseUnits[$textKey] ?? null);
+    }
+
+    /**
+     * @param  list<array{line: int, text: string}>  $lines
+     * @param  list<array{start: int, end: int}>  $classRanges
+     */
+    private static function touchesOutside(array $lines, array $classRanges): bool
+    {
+        foreach ($lines as $line) {
+            if (trim($line['text']) === '') {
+                continue;
+            }
+
+            if (! array_any($classRanges, static fn (array $range): bool => $line['line'] >= $range['start'] && $line['line'] <= $range['end'])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The resolved print of each unit: `kind|name` per class member, `header|Class` per named
+     * class (its declaration and trait uses), `text|Class` for the same header before names are
+     * resolved, and `outside` for all code outside every class except imports. Null when the
+     * source does not parse.
+     *
+     * @return array<string, string>|null
+     */
+    private static function units(string $src): ?array
+    {
+        $ast = AppFiles::parse($src);
+
+        if ($ast === null) {
+            return null;
+        }
+
+        new NodeTraverser(new class extends NodeVisitorAbstract {
+            public function enterNode(Node $node): null
+            {
+                $node->setAttribute('comments', []);
+
+                return null;
+            }
+        })->traverse($ast);
+
+        $printer = new Standard();
+        $classes = new NodeFinder()->findInstanceOf($ast, ClassLike::class);
+        $units = self::headers($classes, $printer, self::TEXT);
+        new NodeTraverser(new NameResolver(options: ['replaceNodes' => true]))->traverse($ast);
+        $units = [...$units, ...self::headers($classes, $printer, self::HEADER), self::OUTSIDE => $printer->prettyPrint(self::outsideStatements($ast))];
+
+        /** @var ClassLike $class */
+        foreach ($classes as $class) {
+            foreach ($class->stmts as $stmt) {
+                foreach (self::memberUnits($stmt) as $key => $unit) {
+                    $units[$key] = ($units[$key] ?? '') . $printer->prettyPrint([$unit]);
+                }
+            }
+        }
+
+        return $units;
+    }
+
+    /**
+     * The print of each named class's declaration and trait uses, keyed `$prefix . Class`.
+     *
+     * @param  array<ClassLike>  $classes
+     * @return array<string, string>
+     */
+    private static function headers(array $classes, Standard $printer, string $prefix): array
+    {
+        $headers = [];
+
+        foreach ($classes as $class) {
+            if ($class->name !== null) {
+                $header = clone $class;
+                $header->stmts = array_values(array_filter($class->stmts, static fn (Stmt $stmt): bool => $stmt instanceof TraitUse));
+                $headers[$prefix . $class->name->toString()] = $printer->prettyPrint([$header]);
+            }
+        }
+
+        return $headers;
+    }
+
+    /**
+     * @param  array<Stmt>  $stmts
+     * @return list<Stmt>
+     */
+    private static function outsideStatements(array $stmts): array
+    {
+        $outside = [];
+
+        foreach ($stmts as $stmt) {
+            if ($stmt instanceof Namespace_) {
+                $outside = [...$outside, ...self::outsideStatements($stmt->stmts)];
+            } elseif (! ($stmt instanceof ClassLike || $stmt instanceof Use_ || $stmt instanceof GroupUse || $stmt instanceof Nop)) {
+                $outside[] = $stmt;
+            }
+        }
+
+        return $outside;
+    }
+
+    /**
+     * Each member a statement declares, keyed `kind|name`. A grouped declaration splits into one
+     * statement per item, so adding a sibling to the group leaves the other items' prints alone.
+     *
+     * @return array<string, Stmt>
+     */
+    private static function memberUnits(Stmt $stmt): array
+    {
+        $units = [];
+
+        if ($stmt instanceof ClassMethod) {
+            $units[MemberChange::KIND_METHOD . '|' . $stmt->name->toString()] = $stmt;
+        } elseif ($stmt instanceof EnumCase) {
+            $units[MemberChange::KIND_ENUM_CASE . '|' . $stmt->name->toString()] = $stmt;
+        } elseif ($stmt instanceof Property) {
+            foreach ($stmt->props as $item) {
+                $single = clone $stmt;
+                $single->props = [$item];
+                $units[MemberChange::KIND_PROPERTY . '|' . $item->name->toString()] = $single;
+            }
+        } elseif ($stmt instanceof ClassConst) {
+            foreach ($stmt->consts as $const) {
+                $single = clone $stmt;
+                $single->consts = [$const];
+                $units[MemberChange::KIND_CONSTANT . '|' . $const->name->toString()] = $single;
+            }
+        }
+
+        return $units;
+    }
+
+    /**
+     * The head member a unit key names, or null for a class header or the code outside classes.
+     *
+     * @param  list<array{name: string, kind: string, resolvable: bool, start: int, end: int}>  $headMembers
+     * @return array{name: string, kind: string, resolvable: bool, start: int, end: int}|null
+     */
+    private static function headMember(array $headMembers, string $key): ?array
+    {
+        foreach ($headMembers as $member) {
+            if ($key === $member['kind'] . '|' . $member['name']) {
+                return $member;
+            }
+        }
+
+        return null;
+    }
+
+    /** @param  list<MemberChange>  $members */
+    private static function listed(array $members, string $kind, string $name): bool
+    {
+        return array_any($members, static fn (MemberChange $member): bool => $member->kind === $kind && $member->name === $name);
+    }
+}

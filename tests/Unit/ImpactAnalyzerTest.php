@@ -592,6 +592,22 @@ final class ImpactAnalyzerTest extends TestCase
     }
 
     #[Test]
+    public function a_changed_top_level_function_reads_as_unresolved(): void
+    {
+        $file = 'app/Support/helpers.php';
+        $base = "<?php\n\nfunction format_title(string \$title): string\n{\n    return ucfirst(\$title);\n}\n";
+        $head = str_replace('ucfirst', 'ucwords', $base);
+        $changed = ChangedSymbols::classifyFile($file, $head, $base, [
+            'added' => [['line' => 5, 'text' => '    return ucwords($title);']],
+            'removed' => [['line' => 5, 'text' => '    return ucfirst($title);']],
+        ]);
+
+        $result = $this->analyzer()->detectChanges([$changed]);
+
+        $this->assertSame('unresolved', $result['coverage'][$file]);
+    }
+
+    #[Test]
     public function a_changed_view_never_seeds_a_nested_sibling_view(): void
     {
         // `components.card` is a boundary-clean substring of `components.card.header` — a changed

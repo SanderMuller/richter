@@ -371,6 +371,8 @@ final class ChangedSymbols
             $members = McpMetadataChange::pinnedTo($members, $headSrc, $baseSrc) ?? [...$members, self::coarseClassChange()];
         }
 
+        $members = NameResolvedChange::addTo($members, $hunk, $head, $base, $headSrc, $baseSrc);
+
         // An unparseable changed side must not read as cosmetic — a real change we can't map to a member falls back to a coarse class seed rather than seeding nothing.
         $parseFailed = (! $head['parsed'] && $hunk['added'] !== []) || ($baseSrc !== null && ! $base['parsed'] && $hunk['removed'] !== []);
 

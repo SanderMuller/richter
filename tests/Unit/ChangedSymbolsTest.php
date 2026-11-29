@@ -388,6 +388,105 @@ final class ChangedSymbolsTest extends TestCase
     }
 
     #[Test]
+    public function a_swapped_import_modifies_the_member_that_uses_its_short_name(): void
+    {
+        $base = "<?php\nnamespace App\\Http\\Controllers;\n\nuse App\\Events\\PostSaved;\n\nclass PostController\n{\n    public function store(): void\n    {\n        event(new PostSaved());\n    }\n\n    public function index(): void\n    {\n    }\n}\n";
+        $head = str_replace('use App\\Events\\PostSaved;', 'use Vendor\\Blog\\Events\\PostSaved;', $base);
+
+        $result = ChangedSymbols::classifyFile('app/Http/Controllers/PostController.php', $head, $base, $this->hunk([[4, 'use Vendor\\Blog\\Events\\PostSaved;']], [[4, 'use App\\Events\\PostSaved;']]));
+
+        $this->assertFalse($result->hasOnlyAdditiveOrCosmeticChanges());
+        $this->assertSame(['store'], array_map(static fn (MemberChange $member): string => $member->name, $result->members));
+        $this->assertSame(MemberChange::CHANGE_MODIFIED, $result->members[0]->change);
+        $this->assertTrue($result->members[0]->resolvable);
+    }
+
+    #[Test]
+    public function a_removed_import_whose_short_name_is_still_used_modifies_the_member(): void
+    {
+        $head = "<?php\nnamespace App\\Http\\Controllers;\n\nclass PostController\n{\n    public function store(): void\n    {\n        event(new PostSaved());\n    }\n}\n";
+        $base = "<?php\nnamespace App\\Http\\Controllers;\nuse App\\Events\\PostSaved;\n\nclass PostController\n{\n    public function store(): void\n    {\n        event(new PostSaved());\n    }\n}\n";
+
+        $result = ChangedSymbols::classifyFile('app/Http/Controllers/PostController.php', $head, $base, $this->hunk([], [[3, 'use App\\Events\\PostSaved;']]));
+
+        $this->assertSame(['store'], array_map(static fn (MemberChange $member): string => $member->name, $result->members));
+    }
+
+    #[Test]
+    public function a_reordered_or_unused_import_stays_cosmetic(): void
+    {
+        $base = "<?php\nnamespace App\\Http\\Controllers;\n\nuse App\\Events\\PostSaved;\nuse App\\Models\\Post;\n\nclass PostController\n{\n    public function store(Post \$post): void\n    {\n        event(new PostSaved());\n    }\n}\n";
+        $head = "<?php\nnamespace App\\Http\\Controllers;\n\nuse App\\Models\\Post;\nuse App\\Events\\PostSaved;\nuse App\\Models\\Comment;\n\nclass PostController\n{\n    public function store(Post \$post): void\n    {\n        event(new PostSaved());\n    }\n}\n";
+        $hunk = $this->hunk([[4, 'use App\\Models\\Post;'], [5, 'use App\\Events\\PostSaved;'], [6, 'use App\\Models\\Comment;']], [[4, 'use App\\Events\\PostSaved;'], [5, 'use App\\Models\\Post;']]);
+
+        $result = ChangedSymbols::classifyFile('app/Http/Controllers/PostController.php', $head, $base, $hunk);
+
+        $this->assertTrue($result->hasOnlyAdditiveOrCosmeticChanges());
+    }
+
+    #[Test]
+    public function an_added_import_with_a_new_grouped_constant_leaves_its_siblings_alone(): void
+    {
+        $base = "<?php\nnamespace App\\Models;\n\nclass Post\n{\n    public const string\n        TITLE = 'title',\n        BODY = 'body';\n}\n";
+        $head = "<?php\nnamespace App\\Models;\n\nuse App\\Models\\Comment;\n\nclass Post\n{\n    public const string\n        TITLE = 'title',\n        BODY = 'body',\n        SLUG = 'slug';\n}\n";
+        $hunk = $this->hunk([[4, 'use App\\Models\\Comment;'], [10, "        BODY = 'body',"], [11, "        SLUG = 'slug';"]], [[8, "        BODY = 'body';"]]);
+
+        $result = ChangedSymbols::classifyFile('app/Models/Post.php', $head, $base, $hunk);
+
+        $this->assertNotContains('TITLE', array_map(static fn (MemberChange $member): string => $member->name, $result->members));
+    }
+
+    #[Test]
+    public function a_swapped_import_used_by_the_class_header_is_a_class_level_change(): void
+    {
+        $base = "<?php\nnamespace App\\Http\\Controllers;\n\nuse App\\Http\\Controllers\\Controller as Base;\n\nclass PostController extends Base\n{\n    public function index(): void\n    {\n    }\n}\n";
+        $head = str_replace('use App\\Http\\Controllers\\Controller as Base;', 'use Vendor\\Blog\\Controller as Base;', $base);
+
+        $result = ChangedSymbols::classifyFile('app/Http/Controllers/PostController.php', $head, $base, $this->hunk([[4, 'use Vendor\\Blog\\Controller as Base;']], [[4, 'use App\\Http\\Controllers\\Controller as Base;']]));
+
+        $this->assertFalse($result->hasOnlyAdditiveOrCosmeticChanges());
+        $this->assertSame([MemberChange::KIND_CLASS], array_map(static fn (MemberChange $member): string => $member->kind, $result->members));
+    }
+
+    #[Test]
+    public function an_added_import_leaves_a_pinned_mcp_description_edit_pinned(): void
+    {
+        $imports = "<?php\nnamespace App\\Mcp\\Tools;\nuse Laravel\\Mcp\\Server\\Attributes\\Description;\nuse Laravel\\Mcp\\Server\\Tool;\n";
+        $body = "final class StatusTool extends Tool\n{\n    public function handle(): string { return 'ok'; }\n}\n";
+        $base = $imports . "#[Description('Before')]\n" . $body;
+        $head = $imports . "use App\\Models\\Post;\n#[Description('After')]\n" . $body;
+        $hunk = $this->hunk([[5, 'use App\\Models\\Post;'], [6, "#[Description('After')]"]], [[5, "#[Description('Before')]"]]);
+
+        $result = ChangedSymbols::classifyFile('app/Mcp/Tools/StatusTool.php', $head, $base, $hunk);
+
+        $this->assertSame(['method:handle'], array_map(static fn (MemberChange $member): string => $member->kind . ':' . $member->name, $result->members));
+    }
+
+    #[Test]
+    public function a_changed_top_level_function_is_a_class_level_change(): void
+    {
+        $base = "<?php\n\nif (! function_exists('format_title')) {\n    function format_title(string \$title): string\n    {\n        return ucfirst(\$title);\n    }\n}\n";
+        $head = str_replace('ucfirst', 'ucwords', $base);
+
+        $result = ChangedSymbols::classifyFile('app/Support/helpers.php', $head, $base, $this->hunk([[6, '        return ucwords($title);']], [[6, '        return ucfirst($title);']]));
+
+        $this->assertFalse($result->hasOnlyAdditiveOrCosmeticChanges());
+        $this->assertSame([MemberChange::KIND_CLASS], array_map(static fn (MemberChange $member): string => $member->kind, $result->members));
+        $this->assertFalse($result->members[0]->resolvable);
+    }
+
+    #[Test]
+    public function a_comment_edit_in_a_top_level_function_stays_cosmetic(): void
+    {
+        $base = "<?php\n\nfunction format_title(string \$title): string\n{\n    // Capitalise.\n    return ucfirst(\$title);\n}\n";
+        $head = str_replace('// Capitalise.', '// Upper-case the first letter.', $base);
+
+        $result = ChangedSymbols::classifyFile('app/Support/helpers.php', $head, $base, $this->hunk([[5, '    // Upper-case the first letter.']], [[5, '    // Capitalise.']]));
+
+        $this->assertTrue($result->hasOnlyAdditiveOrCosmeticChanges());
+    }
+
+    #[Test]
     public function a_whitespace_only_change_inside_a_method_is_cosmetic(): void
     {
         $head = "<?php\nclass Foo\n{\n    public function bar(): int\n    {\n        return 1;\n    }\n}\n";
