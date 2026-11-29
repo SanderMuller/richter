@@ -73,6 +73,30 @@ final class AffectedTestsTest extends TestCase
     }
 
     #[Test]
+    public function a_route_file_that_reads_a_changed_key_selects_through_its_routes(): void
+    {
+        // The diff changed only a config file. The route file that reads the key is analysed as
+        // changed for the selection, and it is not the diff's route file, so it withdraws nothing.
+        $reader = new ChangedFileSymbols('routes/web.php', '', [], cosmeticOnly: false, directSeeds: ['route::GET::/errors/log']);
+
+        $selection = AffectedTests::select($this->detectResult(['route::GET::/errors/log']), [$reader], $this->index(), unresolvedDispatchSites: [], diffChanges: []);
+
+        $this->assertTrue($selection['determinable']);
+        $this->assertSame(['tests/Feature/ErrorLogTest.php'], $selection['tests']);
+    }
+
+    #[Test]
+    public function a_route_file_the_diff_changed_withdraws_the_selection(): void
+    {
+        $route = new ChangedFileSymbols('routes/web.php', '', [], cosmeticOnly: false);
+
+        $selection = AffectedTests::select($this->detectResult([]), [$route], $this->index(), unresolvedDispatchSites: [], diffChanges: [$route]);
+
+        $this->assertFalse($selection['determinable']);
+        $this->assertSame(['changed file(s) whose effect on tests is not traced: routes/web.php'], $selection['reasons']);
+    }
+
+    #[Test]
     public function a_surface_behind_a_registry_fan_out_still_selects_its_tests(): void
     {
         // The report calls it context, because it names every class the config file lists and cannot

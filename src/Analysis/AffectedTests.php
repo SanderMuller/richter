@@ -244,6 +244,7 @@ final class AffectedTests
             $unrunnable,
             $provenance,
             $unread,
+            $changed,
         );
 
         return ['base' => $base] + $selection + ['untrackedFiles' => $untracked];
@@ -436,12 +437,16 @@ final class AffectedTests
      * @param-out SelectionProvenance $provenance
      * @param  UnreadImpact  $unread  what the changed files no lane read mean for the selection
      *   ({@see UnreadFileImpact}): the tests they reach, and the files that withdraw the verdict
+     * @param  list<ChangedFileSymbols>|null  $diffChanges  the diff's own changes, when `$changed`
+     *   also holds files analysed only because they read a changed file. A route file of the diff
+     *   withdraws the selection ({@see UntracedFiles}), and a route file that only reads a changed
+     *   config key does not. Null means `$changed` is the diff
      * @return array{determinable: bool, reasons: list<string>, tests: list<string>, testsTotal: int, testsShare: float, testsExcluded: int, frontendTests: list<string>, unreferencedEntryPoints: int, unresolvedDispatchSites: list<array{file: string, line: int, dispatcher: string}>, unreadFiles: list<string>}
      */
-    public static function select(array $result, array $changed, TestReferenceIndex $tests, array $unresolvedDispatchSites, ?CodeGraph $graph = null, ?FrontendTestIndex $frontendTests = null, bool $hasUnparseableFiles = false, array $changedTests = [], array $changedFrontendTests = [], array $suiteRunnableFiles = [], array $unrunnablePaths = [], ?SelectionProvenance &$provenance = null, array $unread = ['selected' => [], 'vetoed' => [], 'readers' => []]): array
+    public static function select(array $result, array $changed, TestReferenceIndex $tests, array $unresolvedDispatchSites, ?CodeGraph $graph = null, ?FrontendTestIndex $frontendTests = null, bool $hasUnparseableFiles = false, array $changedTests = [], array $changedFrontendTests = [], array $suiteRunnableFiles = [], array $unrunnablePaths = [], ?SelectionProvenance &$provenance = null, array $unread = ['selected' => [], 'vetoed' => [], 'readers' => []], ?array $diffChanges = null): array
     {
         $provenance ??= new SelectionProvenance();
-        $reasons = [...UnreadFileImpact::reasons($unread), ...UntracedFiles::reasons($changed)];
+        $reasons = [...UnreadFileImpact::reasons($unread), ...UntracedFiles::reasons($diffChanges ?? $changed)];
 
         if (in_array('unresolved', $result['coverage'], strict: true)) {
             $reasons[] = 'changed file(s) could not be placed in the graph (UNRESOLVED)';
