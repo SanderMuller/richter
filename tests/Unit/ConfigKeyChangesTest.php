@@ -64,6 +64,16 @@ final class ConfigKeyChangesTest extends TestCase
     }
 
     #[Test]
+    public function an_array_with_a_dotted_key_is_one_value(): void
+    {
+        // `config('shop.labels.a')` walks `labels` then `a`, so it never reaches `'a.b'`.
+        $this->assertSame(['labels'], ConfigKeyChanges::between(
+            "<?php\nreturn ['labels' => ['a.b' => 'x', 'c' => 'y'], 'ops' => ['max' => 1]];",
+            "<?php\nreturn ['labels' => ['a.b' => 'z', 'c' => 'y'], 'ops' => ['max' => 1]];",
+        ));
+    }
+
+    #[Test]
     public function comments_and_layout_change_no_key(): void
     {
         $this->assertSame([], ConfigKeyChanges::between(
@@ -90,7 +100,7 @@ final class ConfigKeyChangesTest extends TestCase
         yield 'a changed statement beside the return' => ["<?php\n\$v = 1;\nreturn ['a' => \$v];", "<?php\n\$v = 2;\nreturn ['a' => \$v];"];
         yield 'a changed import' => ["<?php\nuse A\\Driver;\nreturn ['a' => Driver::class];", "<?php\nuse B\\Driver;\nreturn ['a' => Driver::class];"];
         yield 'a return that is not an array' => ["<?php\nreturn array_merge(['a' => 1]);", "<?php\nreturn array_merge(['a' => 2]);"];
-        yield 'a dotted key' => ["<?php\nreturn ['a.b' => 1];", "<?php\nreturn ['a.b' => 2];"];
+        yield 'a dotted key of the file itself' => ["<?php\nreturn ['a.b' => 1];", "<?php\nreturn ['a.b' => 2];"];
         yield 'a repeated key' => ["<?php\nreturn ['a' => 1, 'a' => 2];", "<?php\nreturn ['a' => 1, 'a' => 3];"];
         yield 'a spread beside string keys' => ["<?php\nreturn ['a' => 1, ...\$more];", "<?php\nreturn ['a' => 2, ...\$more];"];
         yield 'top-level keys in another order' => ["<?php\nreturn ['a' => 1, 'b' => 2];", "<?php\nreturn ['b' => 2, 'a' => 1];"];

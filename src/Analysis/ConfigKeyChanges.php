@@ -114,7 +114,7 @@ final class ConfigKeyChanges
 
         $values = [];
 
-        if (! $returned instanceof Array_ || ! self::isKeyed($returned) || ! self::flatten($returned, '', $printer, $values)) {
+        if (! $returned instanceof Array_ || ! self::isAddressable($returned) || ! self::flatten($returned, '', $printer, $values)) {
             return null;
         }
 
@@ -128,9 +128,18 @@ final class ConfigKeyChanges
     }
 
     /**
+     * Whether `config()` reaches each item by its own dotted key. A key with a dot in it is not
+     * reached that way, so an array that holds one is one value.
+     */
+    private static function isAddressable(Array_ $array): bool
+    {
+        return self::isKeyed($array) && array_all($array->items, static fn (ArrayItem $item): bool => $item->key instanceof String_ && ! str_contains($item->key->value, '.') && ! str_contains($item->key->value, self::ORDER));
+    }
+
+    /**
      * Adds the array's values to `$values` as dotted key => printed value, and the order of its keys
      * under `<key>#`. False when the keys cannot be read: a string key beside an unkeyed item or a
-     * spread, a dotted key, or a repeated one.
+     * spread, or a repeated key.
      *
      * @param  array<string, string>  $values
      */
@@ -141,16 +150,16 @@ final class ConfigKeyChanges
         foreach ($array->items as $item) {
             $key = $item->key instanceof String_ ? $item->key->value : '';
 
-            if ($item->unpack || str_contains($key, '.') || str_contains($key, self::ORDER) || in_array($key, $keys, true)) {
+            if ($item->unpack || in_array($key, $keys, true)) {
                 return false;
             }
 
             $keys[] = $key;
             $value = $item->value;
 
-            if (! $value instanceof Array_ || ! self::isKeyed($value)) {
-                // A string key here would be a key this cannot place.
-                if ($value instanceof Array_ && array_any($value->items, static fn (ArrayItem $inner): bool => $inner->key instanceof String_)) {
+            if (! $value instanceof Array_ || ! self::isAddressable($value)) {
+                // A string key beside an unkeyed item or a spread is a key this cannot place.
+                if ($value instanceof Array_ && ! self::isKeyed($value) && array_any($value->items, static fn (ArrayItem $inner): bool => $inner->key instanceof String_)) {
                     return false;
                 }
 
