@@ -210,7 +210,7 @@ final class AffectedTestsCommand extends Command
      * change what the command says about the whole diff.
      *
      * @param  array{test: string, selected: bool, determinable: bool, reasons?: list<array{axis: string, node?: string, class?: string, origin?: string, file?: string, via?: string}>, notSelected?: string, excludedBy?: string, withheld?: list<array{file: string, via: string, blockers: list<array{file: string, cause: string}>, reader?: string}>, entryPointsConsidered: int, classesConsidered: int}  $explanation
-     * @param  array{determinable: bool, ...}  $selection
+     * @param  array{determinable: bool, reasons: list<string>, ...}  $selection
      */
     private function explain(bool $json, array $explanation, array $selection): int
     {
@@ -266,6 +266,10 @@ final class AffectedTestsCommand extends Command
         if (! $explanation['determinable']) {
             $this->line('');
             $this->warn('The selection is not determinable — it is a floor, not the answer. Run the full suite.');
+
+            foreach ($selection['reasons'] as $reason) {
+                $this->line("  - {$reason}");
+            }
         }
 
         return $exit;

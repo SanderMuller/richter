@@ -297,6 +297,24 @@ final class UnreadFileSelectionTest extends TestCase
     }
 
     #[Test]
+    public function the_explain_text_says_why_the_selection_is_not_determinable(): void
+    {
+        $this->write('tests/Feature/PostTest.php', "<?php\nit('runs', fn () => expect(true)->toBeTrue());\n");
+        $this->fakeGit([
+            '*merge-base*' => Process::result("abc123\n"),
+            '*show*' => Process::result("<?php\n\nuse Illuminate\\Support\\Facades\\Route;\n\nRoute::get('/clock', fn () => 'ok');\n"),
+            '*diff*' => Process::result("diff --git a/routes/web.php b/routes/web.php\n--- a/routes/web.php\n+++ b/routes/web.php\n@@ -1,1 +1,1 @@\n-old\n+new\n"),
+        ]);
+
+        $this->withoutMockingConsoleOutput();
+        $exit = Artisan::call('richter:affected-tests', ['--base' => 'some-base', '--explain' => 'tests/Feature/PostTest.php']);
+        $output = Artisan::output();
+
+        $this->assertSame(2, $exit);
+        $this->assertStringContainsString('  - changed file(s) whose effect on tests is not traced: routes/web.php', $output);
+    }
+
+    #[Test]
     public function a_route_file_renamed_out_of_routes_withdraws_the_selection_like_a_deleted_one(): void
     {
         $this->fakeGit([
