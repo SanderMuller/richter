@@ -18,6 +18,12 @@ use SanderMuller\Richter\Support\RichterConfig;
  */
 final class TestSupportOptIns
 {
+    /** The PHP file names {@see add()} finds in a source. */
+    private const string FILE_NAMES = '/[\w.-]+\.php\b/';
+
+    /** A whole file name of that form. */
+    private const string FILE_NAME = '/^[\w.-]+\.php$/';
+
     /** @var array<string, list<string>> a PHP file name => the files that name it */
     private array $namedIn = [];
 
@@ -35,7 +41,7 @@ final class TestSupportOptIns
 
     public function add(string $source, string $file): void
     {
-        if (($this->subprocessScripts === [] && $this->harmlessTopLevel === []) || preg_match_all('/[\w.-]+\.php\b/', $source, $names) === 0) {
+        if (($this->subprocessScripts === [] && $this->harmlessTopLevel === []) || preg_match_all(self::FILE_NAMES, $source, $names) === 0) {
             return;
         }
 
@@ -72,11 +78,12 @@ final class TestSupportOptIns
     /**
      * Whether an entry names the script by its exact path, not through a wildcard. A script listed
      * this way that no file names is one no test starts: a wildcard entry can match a script whose
-     * starter builds its name at runtime.
+     * starter builds its name at runtime. A file name the name scan in {@see add()} cannot read,
+     * such as one with a space, never counts.
      */
     public function listsScriptByPath(string $file): bool
     {
-        return in_array($file, $this->subprocessScripts, strict: true);
+        return in_array($file, $this->subprocessScripts, strict: true) && preg_match(self::FILE_NAME, basename($file)) === 1;
     }
 
     /** Whether the file is a script an entry lists by its path and that no file starts: it runs in no test. */

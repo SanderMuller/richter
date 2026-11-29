@@ -464,6 +464,18 @@ final class NamedFileImpactTest extends TestCase
     }
 
     #[Test]
+    public function a_config_file_another_config_file_reads_through_a_named_argument_withdraws_the_selection(): void
+    {
+        $impact = $this->assess(['config/pricing.php'], [
+            'config/pricing.php' => "<?php\nreturn ['currency' => 'EUR'];\n",
+            'config/billing.php' => "<?php\n// Built from config('pricing').\nreturn ['prices' => config(key: 'pricing')];\n",
+            'tests/Feature/PriceTest.php' => "<?php\nexpect(config('pricing.currency'))->toBe('EUR');\n",
+        ]);
+
+        $this->assertSame(['config/pricing.php'], $impact['vetoed']);
+    }
+
+    #[Test]
     public function a_fixture_only_a_script_no_test_starts_reads_withdraws_the_selection(): void
     {
         config()->set('richter.tests.subprocess_scripts', ['tests/Support/smoke.php']);

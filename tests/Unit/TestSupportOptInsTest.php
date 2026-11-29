@@ -79,6 +79,21 @@ final class TestSupportOptInsTest extends TestCase
         $this->assertSame(['tests/Feature/CallTest.php'], $index->runnableUsersOf(['tests/Support/Maintenance.php']));
     }
 
+    /** The name scan cannot read a file name with a space, so a starter that names it is not seen. */
+    #[Test]
+    public function a_script_listed_by_a_path_the_name_scan_cannot_read_keeps_the_veto(): void
+    {
+        config()->set('richter.tests.subprocess_scripts', ['tests/Support/queue worker.php']);
+
+        $index = $this->index([
+            'tests/Support/Maintenance.php' => self::HELPER,
+            'tests/Support/queue worker.php' => self::WORKER,
+            'tests/Feature/WorkerTest.php' => "<?php\nit('runs the worker', fn () => exec('php \"tests/Support/queue worker.php\"'));\n",
+        ]);
+
+        $this->assertNull($index->runnableUsersOf(['tests/Support/Maintenance.php']));
+    }
+
     /** A wildcard entry can match a script whose starter builds its name at runtime. */
     #[Test]
     public function a_script_only_a_wildcard_lists_that_no_file_names_keeps_the_veto(): void

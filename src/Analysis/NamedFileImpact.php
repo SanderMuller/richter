@@ -151,7 +151,7 @@ final class NamedFileImpact
             // The bare word alone is not enough: `'site'` is also an array key.
             return $this->shippedByAPackage($file)
                 ? null
-                : "/['\"]{$key}\.[^'\"]*['\"]|(?:\bconfig|(?:->|::)\w+)\s*\(\s*['\"]{$key}['\"]/i";
+                : "/['\"]{$key}\.[^'\"]*['\"]|(?:\bconfig|(?:->|::)\w+)\s*\(\s*(?:key\s*:\s*)?['\"]{$key}['\"]/i";
         }
 
         if (str_starts_with($file, self::SEEDERS) && str_ends_with($file, '.php')) {
