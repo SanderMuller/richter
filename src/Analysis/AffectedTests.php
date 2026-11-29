@@ -103,7 +103,7 @@ final class AffectedTests
                 )], $untracked);
             }
 
-            ['changed' => $changed, 'outOfScope' => $outOfScope, 'includeChanged' => $includeChanged, 'includeRemoved' => $includeRemoved, 'includeAdded' => $includeAdded, 'configKeys' => $configKeys] = ChangedSymbols::resolveWithScope($base, $head);
+            ['changed' => $changed, 'outOfScope' => $outOfScope, 'includeChanged' => $includeChanged, 'includeRemoved' => $includeRemoved, 'includeAdded' => $includeAdded, 'configKeys' => $configKeys, 'inertDependencyFiles' => $inertDependencyFiles] = ChangedSymbols::resolveWithScope($base, $head);
         } catch (InvalidArgumentException|RuntimeException $exception) {
             // A diff that can't be taken means the selection can't be determined — fail
             // toward the full suite.
@@ -133,7 +133,7 @@ final class AffectedTests
 
         // The changed files no lane read and no glob calls harmless. Each either names the tests it
         // reaches or withdraws the selection: ignoring one is a determined answer that is too small.
-        $unreadFiles = UnreadFileImpact::candidates($outOfScope, RichterConfig::inertTestPaths());
+        $unreadFiles = UnreadFileImpact::candidates(array_values(array_diff($outOfScope, $inertDependencyFiles)), RichterConfig::inertTestPaths());
         $sourceOf = static fn (string $file): ?string => is_file(base_path($file)) ? (string) file_get_contents(base_path($file)) : null;
 
         // Neither the graph nor the test index is built unless an unread file or a changed test

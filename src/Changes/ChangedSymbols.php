@@ -5,6 +5,7 @@ namespace SanderMuller\Richter\Changes;
 use Illuminate\Support\Facades\Process;
 use RuntimeException;
 use SanderMuller\Richter\Analysis\ConfigKeyChanges;
+use SanderMuller\Richter\Analysis\DevOnlyDependencyChange;
 use SanderMuller\Richter\Analysis\Hazards\GuardCalls;
 use SanderMuller\Richter\Analysis\Hazards\GuardMiddleware;
 use SanderMuller\Richter\Analysis\Hazards\HazardLanes;
@@ -50,7 +51,7 @@ final class ChangedSymbols
      *   uncommitted and staged edits are included and line up with {@see headSource()}'s working-tree
      *   read (no hunk/source desync); any other ref replays its committed tree via `$base...$head`,
      *   reading both sides from git so a historical diff (e.g. a benchmark fix commit) is unaffected.
-     * @return array{changed: list<ChangedFileSymbols>, outOfScope: list<string>, includeChanged: list<string>, includeRemoved: list<string>, includeAdded: list<string>, configKeys: array<string, list<string>|null>}
+     * @return array{changed: list<ChangedFileSymbols>, outOfScope: list<string>, includeChanged: list<string>, includeRemoved: list<string>, includeAdded: list<string>, configKeys: array<string, list<string>|null>, inertDependencyFiles: list<string>}
      *   `configKeys`: each changed config file no lane reads => its changed keys, or null when
      *   they are not known ({@see ConfigKeyChanges})
      *
@@ -220,6 +221,12 @@ final class ChangedSymbols
                 $outOfScopeNew,
                 static fn (string $file): ?string => self::baseSource($mergeBase, $file, $prefix),
                 static fn (string $file): ?string => self::headSource($head, $file, $prefix),
+            ),
+            'inertDependencyFiles' => DevOnlyDependencyChange::inertFiles(
+                $outOfScope,
+                static fn (string $file): ?string => self::baseSource($mergeBase, $file, $prefix),
+                static fn (string $file): ?string => self::headSource($head, $file, $prefix),
+                base_path(),
             ),
         ];
     }

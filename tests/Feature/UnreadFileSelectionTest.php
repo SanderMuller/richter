@@ -297,6 +297,35 @@ final class UnreadFileSelectionTest extends TestCase
     }
 
     #[Test]
+    public function a_bump_of_a_dev_package_no_test_loads_keeps_the_selection_determinable(): void
+    {
+        $package = static fn (string $version): array => ['name' => 'acme/rector-preset', 'version' => $version, 'autoload' => ['psr-4' => ['Acme\\RectorPreset\\' => 'src/']]];
+        $lock = static fn (string $version): string => (string) json_encode(['content-hash' => $version, 'packages' => [], 'packages-dev' => [$package($version)]]);
+        $manifest = static fn (string $version): string => (string) json_encode(['require' => ['php' => '^8.4'], 'require-dev' => ['acme/rector-preset' => "^{$version}"]]);
+        $diff = '';
+
+        foreach (['composer.json', 'composer.lock'] as $file) {
+            $diff .= "diff --git a/{$file} b/{$file}\n--- a/{$file}\n+++ b/{$file}\n@@ -1,1 +1,1 @@\n-old\n+new\n";
+        }
+
+        $this->fakeGit([
+            '*merge-base*' => Process::result("abc123\n"),
+            '*^{commit}*' => Process::result("def456\n"),
+            '*show*abc123:composer.lock*' => Process::result($lock('1.0.0')),
+            '*show*abc123:composer.json*' => Process::result($manifest('1.0')),
+            '*show*:composer.lock*' => Process::result($lock('1.1.0')),
+            '*show*:composer.json*' => Process::result($manifest('1.1')),
+            '*diff*' => Process::result($diff),
+        ]);
+
+        $result = $this->select(['--head' => 'some-head']);
+
+        $this->assertSame(0, $result['exit']);
+        $this->assertTrue($result['document']['determinable']);
+        $this->assertSame([], $result['document']['unreadFiles']);
+    }
+
+    #[Test]
     public function the_explain_text_says_why_the_selection_is_not_determinable(): void
     {
         $this->write('tests/Feature/PostTest.php', "<?php\nit('runs', fn () => expect(true)->toBeTrue());\n");
