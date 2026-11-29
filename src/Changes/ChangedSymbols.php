@@ -323,16 +323,19 @@ final class ChangedSymbols
 
         $members = [];
 
-        // Modified/added: a HEAD member whose span a `+` line falls within.
+        // Modified/added: a HEAD member whose span a `+` line falls within, or whose BASE span a `-`
+        // line does, as when a line is deleted.
         foreach ($head['members'] as $member) {
-            if (self::textsIn($hunk['added'], $member['start'], $member['end']) === []) {
+            $key = self::memberKey($member);
+            $before = $baseByKey[$key] ?? null;
+
+            if (self::textsIn($hunk['added'], $member['start'], $member['end']) === [] && self::textsIn($hunk['removed'], $before['start'] ?? 1, $before['end'] ?? 0) === []) {
                 continue;
             }
 
-            $key = self::memberKey($member);
-            $existedBefore = isset($baseByKey[$key]);
+            $existedBefore = $before !== null;
 
-            if ($existedBefore && self::memberChangeIsCosmetic($hunk, $member, $baseByKey[$key])) {
+            if (self::memberChangeIsCosmetic($hunk, $member, $before)) {
                 continue;
             }
 
@@ -557,12 +560,14 @@ final class ChangedSymbols
     /**
      * @param  array{added: list<array{line: int, text: string}>, removed: list<array{line: int, text: string}>}  $hunk
      * @param  array{name: string, kind: string, resolvable: bool, start: int, end: int}  $headMember
-     * @param  array{name: string, kind: string, resolvable: bool, start: int, end: int}  $baseMember
+     * @param  array{name: string, kind: string, resolvable: bool, start: int, end: int}|null  $baseMember
+     *   null for a member new in HEAD, whose BASE span is the empty range 1-0: its added declaration
+     *   is never cosmetic
      */
-    private static function memberChangeIsCosmetic(array $hunk, array $headMember, array $baseMember): bool
+    private static function memberChangeIsCosmetic(array $hunk, array $headMember, ?array $baseMember): bool
     {
         $added = self::textsIn($hunk['added'], $headMember['start'], $headMember['end']);
-        $removed = self::textsIn($hunk['removed'], $baseMember['start'], $baseMember['end']);
+        $removed = self::textsIn($hunk['removed'], $baseMember['start'] ?? 1, $baseMember['end'] ?? 0);
 
         return self::normalize($added) === self::normalize($removed);
     }

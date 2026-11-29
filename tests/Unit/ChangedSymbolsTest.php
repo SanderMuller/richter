@@ -361,6 +361,33 @@ final class ChangedSymbolsTest extends TestCase
     }
 
     #[Test]
+    public function a_line_deleted_from_a_method_modifies_it(): void
+    {
+        $head = "<?php\nclass Foo\n{\n    public function destroy(): void\n    {\n        \$this->delete();\n    }\n}\n";
+        $base = "<?php\nclass Foo\n{\n    public function destroy(): void\n    {\n        \$this->authorize('delete');\n        \$this->delete();\n    }\n}\n";
+        $hunk = $this->hunk([], [[6, "        \$this->authorize('delete');"]]);
+
+        $result = ChangedSymbols::classifyFile('app/Foo.php', $head, $base, $hunk);
+
+        $this->assertFalse($result->hasOnlyAdditiveOrCosmeticChanges());
+        $resolvable = $result->resolvableMembers();
+        $this->assertCount(1, $resolvable);
+        $this->assertSame('destroy', $resolvable[0]->name);
+        $this->assertSame(MemberChange::CHANGE_MODIFIED, $resolvable[0]->change);
+    }
+
+    #[Test]
+    public function a_blank_line_deleted_from_a_method_is_cosmetic(): void
+    {
+        $head = "<?php\nclass Foo\n{\n    public function destroy(): void\n    {\n        \$this->delete();\n    }\n}\n";
+        $base = "<?php\nclass Foo\n{\n    public function destroy(): void\n    {\n\n        \$this->delete();\n    }\n}\n";
+
+        $result = ChangedSymbols::classifyFile('app/Foo.php', $head, $base, $this->hunk([], [[6, '']]));
+
+        $this->assertTrue($result->hasOnlyAdditiveOrCosmeticChanges());
+    }
+
+    #[Test]
     public function a_whitespace_only_change_inside_a_method_is_cosmetic(): void
     {
         $head = "<?php\nclass Foo\n{\n    public function bar(): int\n    {\n        return 1;\n    }\n}\n";
