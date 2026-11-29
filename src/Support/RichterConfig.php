@@ -149,6 +149,16 @@ final class RichterConfig
         return self::stringList('richter.tests.harmless_top_level_paths') ?? [];
     }
 
+    /**
+     * Names of the dev packages that only tools outside the test process run.
+     *
+     * @return list<string>
+     */
+    public static function toolingPackages(): array
+    {
+        return self::stringList('richter.tests.tooling_packages') ?? [];
+    }
+
     /** @return list<string> project-custom callees merged with the scanner's built-in HTTP/route defaults */
     public static function frontendHttpCallees(): array
     {

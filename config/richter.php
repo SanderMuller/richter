@@ -147,6 +147,13 @@ return [
         // with a Pest `uses()->in()` call. Never list a file whose top-level code changes global
         // state that other tests see, or one a test loads through a path that does not name it.
         'harmless_top_level_paths' => [],
+
+        // Dev packages that only tools outside the test process run, for example a code
+        // generator or a docs builder. A change to `composer.lock` that bumps only such packages
+        // keeps the selection determinable. PHPStan and Rector extensions, PHPStan, Rector, Pint,
+        // PHP-CS-Fixer and PHP_CodeSniffer count already. Never list a package that a test, a
+        // service provider or the framework can load, such as Faker or a mail or queue driver.
+        'tooling_packages' => [],
     ],
 
     /*

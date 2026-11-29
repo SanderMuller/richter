@@ -297,9 +297,9 @@ final class UnreadFileSelectionTest extends TestCase
     }
 
     #[Test]
-    public function a_bump_of_a_dev_package_no_test_loads_keeps_the_selection_determinable(): void
+    public function a_bump_of_dev_tooling_no_test_loads_keeps_the_selection_determinable(): void
     {
-        $package = static fn (string $version): array => ['name' => 'acme/rector-preset', 'version' => $version, 'autoload' => ['psr-4' => ['Acme\\RectorPreset\\' => 'src/']]];
+        $package = static fn (string $version): array => ['name' => 'acme/rector-preset', 'type' => 'rector-extension', 'version' => $version, 'autoload' => ['psr-4' => ['Acme\\RectorPreset\\' => 'src/']]];
         $lock = static fn (string $version): string => (string) json_encode(['content-hash' => $version, 'packages' => [], 'packages-dev' => [$package($version)]]);
         $manifest = static fn (string $version): string => (string) json_encode(['require' => ['php' => '^8.4'], 'require-dev' => ['acme/rector-preset' => "^{$version}"]]);
         $diff = '';

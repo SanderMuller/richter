@@ -293,15 +293,15 @@ A mapping holds only when richter can list everything it covers. These make the 
 
 Some files are loaded whatever the code names, so they always make the selection not determinable: `composer.json`, `composer.lock`, the PHPUnit config, an `.env` file, language files, `bootstrap/`, the Vite manifest under `public/build`, and PHP under a path Composer loads outside `app/`, a path-repository package included.
 
-`composer.json` and `composer.lock` are the exception when only dev packages change and no test loads them, such as a Rector preset. A dev package is loaded when:
+`composer.lock` is the exception when only dev tooling changes and no test loads it. Tooling is a PHPStan or Rector extension, PHPStan, Rector, Pint, PHP-CS-Fixer, PHP_CodeSniffer, or a package you list in `richter.tests.tooling_packages`. Any other dev package keeps the selection not determinable, because the framework loads some, such as Faker, without your code naming them. A tooling package still counts as loaded when:
 
 - Laravel discovers its service provider or alias;
 - Composer autoloads its files or a classmap;
-- it is a Pest or Composer plugin, or paratest;
-- your application, config, routes, tests, views or PHPUnit config name its namespace;
+- it is a Pest or Composer plugin;
+- your application, config, routes, tests, views, PHPUnit config or autoload paths name its namespace;
 - a loaded package requires it.
 
-Every production package counts as loaded. A change to `composer.json` outside `require-dev` keeps the selection not determinable.
+Every production package counts as loaded. `composer.json` is the exception only when nothing but `require-dev` changes and `composer.lock` is committed on both sides, because the lock decides what is installed.
 
 A route file, `bootstrap/app.php` and a migration make the selection not determinable too. richter reads them only for the hazards they raise, such as a lost guard or a dropped column, not for the tests they reach. A route's URI or middleware decides what a request test gets, and `RefreshDatabase` runs every migration before the tests run.
 

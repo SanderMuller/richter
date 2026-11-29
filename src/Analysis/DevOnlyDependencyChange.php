@@ -3,20 +3,22 @@
 namespace SanderMuller\Richter\Analysis;
 
 use Closure;
-use RecursiveDirectoryIterator;
-use RecursiveIteratorIterator;
-use SplFileInfo;
+use SanderMuller\Richter\Support\RichterConfig;
 
 /**
  * A change to `composer.json` or `composer.lock` that no test process can see: it only touches dev
- * packages that a test never loads, such as a Rector preset or a static-analysis extension.
+ * tooling that a test never loads, such as a Rector preset or a static-analysis extension.
  *
- * `composer.json` qualifies when nothing but `require-dev` changed: the lock decides what is
- * installed. `composer.lock` qualifies when nothing but dev packages changed, and no changed dev
- * package is loaded. A dev package is loaded when Laravel discovers its service provider or alias,
- * when Composer's autoloader includes its files or a classmap, when Pest or Composer runs it as a
- * plugin, when it runs the tests (paratest), when the project's own code, config or tests name its
- * namespace, or when a loaded package requires it. Every production package counts as loaded.
+ * `composer.json` qualifies when nothing but `require-dev` changed and a lock is committed on both
+ * sides: the lock decides what is installed. `composer.lock` qualifies when nothing but dev
+ * packages changed, every changed dev package is known tooling, and none is loaded.
+ *
+ * Known tooling is a list, not a guess from what a package looks like: the framework loads a
+ * package such as Faker through `class_exists()` and a driver name, which no scan of the project
+ * finds. A tooling package still counts as loaded when Laravel discovers its service provider or
+ * alias, when Composer's autoloader includes its files or a classmap, when Pest or Composer runs it
+ * as a plugin, when the project's own code, config or tests name its namespace, or when a loaded
+ * package requires it. Every production package counts as loaded.
  *
  * Anything this cannot read answers "not inert", so the caller keeps its veto.
  *
@@ -34,10 +36,10 @@ final class DevOnlyDependencyChange
     /** Dev packages that run the tests themselves, so their code is in every test process. */
     private const array RUNNERS = ['brianium/paratest'];
 
-    /** Where the project names a class a test can load. */
-    private const array PROJECT_DIRECTORIES = ['app', 'bootstrap', 'config', 'database', 'routes', 'tests', 'resources/views'];
+    /** Package types that only a static-analysis or refactoring run installs and loads. */
+    private const array TOOLING_TYPES = ['phpstan-extension', 'rector-extension'];
 
-    private const array PROJECT_FILES = ['phpunit.xml', 'phpunit.xml.dist', 'artisan'];
+    private const array TOOLING_NAMES = ['phpstan/phpstan', 'rector/rector', 'laravel/pint', 'friendsofphp/php-cs-fixer', 'squizlabs/php_codesniffer'];
 
     /**
      * @param  list<string>  $files  changed files no lane read
@@ -49,11 +51,11 @@ final class DevOnlyDependencyChange
     {
         $inert = [];
 
-        if (in_array(self::MANIFEST, $files, true) && self::manifestChangesOnlyDevRequirements($baseSource(self::MANIFEST), $headSource(self::MANIFEST))) {
+        if (in_array(self::MANIFEST, $files, true) && $baseSource(self::LOCK) !== null && $headSource(self::LOCK) !== null && self::manifestChangesOnlyDevRequirements($baseSource(self::MANIFEST), $headSource(self::MANIFEST))) {
             $inert[] = self::MANIFEST;
         }
 
-        if (in_array(self::LOCK, $files, true) && self::lockChangesOnlyUnloadedDevPackages($baseSource(self::LOCK), $headSource(self::LOCK), $headSource(self::MANIFEST), $projectRoot)) {
+        if (in_array(self::LOCK, $files, true) && self::lockChangesOnlyUnloadedDevPackages($baseSource(self::LOCK), $headSource(self::LOCK), $headSource(self::MANIFEST), $projectRoot, RichterConfig::toolingPackages())) {
             $inert[] = self::LOCK;
         }
 
@@ -74,7 +76,8 @@ final class DevOnlyDependencyChange
         return self::canonical($before) === self::canonical($after);
     }
 
-    public static function lockChangesOnlyUnloadedDevPackages(?string $base, ?string $head, ?string $manifest, string $projectRoot): bool
+    /** @param  list<string>  $toolingPackages  dev packages the project declares tooling, on top of the built-in list */
+    public static function lockChangesOnlyUnloadedDevPackages(?string $base, ?string $head, ?string $manifest, string $projectRoot, array $toolingPackages = []): bool
     {
         $before = self::decode($base);
         $after = self::decode($head);
@@ -94,18 +97,20 @@ final class DevOnlyDependencyChange
             return true;
         }
 
+        if (! array_all($changed, static fn (string $name): bool => self::isTooling($name, $devAfter[$name] ?? $devBefore[$name] ?? [], $toolingPackages))) {
+            return false;
+        }
+
         $all = [...self::packages($before, 'packages'), ...self::packages($after, 'packages'), ...$devBefore];
         $sides = [$devBefore, $devAfter];
         $loaded = array_keys([...self::packages($before, 'packages'), ...self::packages($after, 'packages')]);
-        $undiscovered = self::undiscovered(self::decode($manifest));
-        $sources = null;
-        $projectSources = static function () use (&$sources, $projectRoot): array {
-            return $sources ??= self::projectSources($projectRoot);
-        };
+        $rootManifest = self::decode($manifest);
+        $undiscovered = self::undiscovered($rootManifest);
+        $scan = new ProjectSourceScan($projectRoot, $rootManifest);
 
         foreach ($sides as $side) {
             foreach ($side as $name => $package) {
-                if (self::isLoaded($name, $package, $undiscovered, $projectSources)) {
+                if (self::isLoaded($name, $package, $undiscovered, $scan)) {
                     $loaded[] = $name;
                 }
             }
@@ -114,6 +119,17 @@ final class DevOnlyDependencyChange
         $reachable = self::reachable($loaded, [$all, $devAfter]);
 
         return ! array_any($changed, static fn (string $name): bool => isset($reachable[$name]));
+    }
+
+    /**
+     * @param  array<string, mixed>  $package
+     * @param  list<string>  $toolingPackages
+     */
+    private static function isTooling(string $name, array $package, array $toolingPackages): bool
+    {
+        return in_array($package['type'] ?? null, self::TOOLING_TYPES, true)
+            || in_array($name, self::TOOLING_NAMES, true)
+            || in_array($name, $toolingPackages, true);
     }
 
     /**
@@ -128,9 +144,8 @@ final class DevOnlyDependencyChange
     /**
      * @param  array<string, mixed>  $package
      * @param  list<string>|true  $undiscovered  packages whose provider Laravel does not discover, or true for all
-     * @param  Closure(): list<string>  $projectSources
      */
-    private static function isLoaded(string $name, array $package, array|true $undiscovered, Closure $projectSources): bool
+    private static function isLoaded(string $name, array $package, array|true $undiscovered, ProjectSourceScan $scan): bool
     {
         $autoload = is_array($package['autoload'] ?? null) ? $package['autoload'] : [];
         $extra = is_array($package['extra'] ?? null) ? $package['extra'] : [];
@@ -143,66 +158,7 @@ final class DevOnlyDependencyChange
             || isset($extra['pest'])
             || ($package['type'] ?? null) === 'composer-plugin'
             || in_array($name, self::RUNNERS, true)
-            || self::projectNamesNamespaceOf($autoload, $projectSources);
-    }
-
-    /**
-     * @param  array<mixed>  $autoload
-     * @param  Closure(): list<string>  $projectSources
-     */
-    private static function projectNamesNamespaceOf(array $autoload, Closure $projectSources): bool
-    {
-        $namespaces = [];
-
-        foreach (['psr-4', 'psr-0'] as $standard) {
-            foreach (array_keys(is_array($autoload[$standard] ?? null) ? $autoload[$standard] : []) as $namespace) {
-                $namespaces[] = rtrim((string) $namespace, '\\');
-            }
-        }
-
-        // A package that maps the root namespace can define any class.
-        if (in_array('', $namespaces, true)) {
-            return true;
-        }
-
-        foreach ($projectSources() as $source) {
-            foreach ($namespaces as $namespace) {
-                if (str_contains($source, $namespace) || str_contains($source, str_replace('\\', '\\\\', $namespace))) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * The project's own code, config and tests.
-     *
-     * @return list<string>
-     */
-    private static function projectSources(string $projectRoot): array
-    {
-        $sources = [];
-
-        foreach (self::PROJECT_FILES as $file) {
-            $source = is_file("{$projectRoot}/{$file}") ? file_get_contents("{$projectRoot}/{$file}") : false;
-            $sources[] = $source === false ? '' : $source;
-        }
-
-        foreach (self::PROJECT_DIRECTORIES as $directory) {
-            if (! is_dir("{$projectRoot}/{$directory}")) {
-                continue;
-            }
-
-            /** @var SplFileInfo $file */
-            foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator("{$projectRoot}/{$directory}", RecursiveDirectoryIterator::SKIP_DOTS)) as $file) {
-                $source = $file->isFile() ? file_get_contents($file->getPathname()) : false;
-                $sources[] = $source === false ? '' : $source;
-            }
-        }
-
-        return $sources;
+            || $scan->namesNamespaceOf($autoload);
     }
 
     /**

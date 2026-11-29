@@ -50,9 +50,13 @@ final class DevOnlyDependencyChangeTest extends TestCase
         return (string) json_encode(['content-hash' => $hash, 'packages' => $packages, 'packages-dev' => $dev, 'minimum-stability' => 'stable']);
     }
 
-    private function inert(string $base, string $head, ?string $manifest = null): bool
+    /** Every package these tests change counts as tooling, so the loaded checks decide, unless a test says otherwise. */
+    private const array TOOLING = ['acme/rector-preset', 'acme/tool', 'acme/fixtures', 'acme/differ', 'acme/logger', 'acme/sdk', 'brianium/paratest'];
+
+    /** @param  list<string>  $tooling */
+    private function inert(string $base, string $head, ?string $manifest = null, array $tooling = self::TOOLING): bool
     {
-        return DevOnlyDependencyChange::lockChangesOnlyUnloadedDevPackages($base, $head, $manifest ?? '{}', $this->root);
+        return DevOnlyDependencyChange::lockChangesOnlyUnloadedDevPackages($base, $head, $manifest ?? '{}', $this->root, $tooling);
     }
 
     #[Test]
@@ -62,6 +66,82 @@ final class DevOnlyDependencyChangeTest extends TestCase
             $this->lock([self::package('acme/rector-preset', '1.0.0')]),
             $this->lock([self::package('acme/rector-preset', '1.1.0')], hash: 'b'),
         ));
+    }
+
+    #[Test]
+    public function a_dev_package_that_is_not_known_tooling_keeps_the_veto(): void
+    {
+        // The framework loads a fake-data library through class_exists(), and no project file names it.
+        $this->assertFalse($this->inert(
+            $this->lock([self::package('acme/fake-data', '1.0.0')]),
+            $this->lock([self::package('acme/fake-data', '1.1.0')], hash: 'b'),
+            tooling: [],
+        ));
+    }
+
+    /** @return Iterator<string, array{0: string, 1: array<string, mixed>}> */
+    public static function builtInTooling(): Iterator
+    {
+        yield 'PHPStan' => ['phpstan/phpstan', []];
+        yield 'a PHPStan extension' => ['acme/phpstan-rules', ['type' => 'phpstan-extension']];
+        yield 'a Rector extension' => ['acme/rector-rules', ['type' => 'rector-extension']];
+    }
+
+    /** @param  array<string, mixed>  $shape */
+    #[Test]
+    #[DataProvider('builtInTooling')]
+    public function a_bump_of_built_in_tooling_is_inert_without_config(string $name, array $shape): void
+    {
+        $this->assertTrue($this->inert(
+            $this->lock([self::package($name, '1.0.0', $shape)]),
+            $this->lock([self::package($name, '1.1.0', $shape)], hash: 'b'),
+            tooling: [],
+        ));
+    }
+
+    #[Test]
+    public function tooling_that_a_file_in_an_autoload_path_names_keeps_the_veto(): void
+    {
+        File::ensureDirectoryExists("{$this->root}/modules/Blog");
+        File::put("{$this->root}/modules/Blog/Check.php", "<?php\nuse Acme\\RectorPreset\\Set;\n");
+        $manifest = (string) json_encode(['autoload' => ['psr-4' => ['Modules\\' => 'modules/']]]);
+
+        $this->assertFalse($this->inert(
+            $this->lock([self::package('acme/rector-preset', '1.0.0')]),
+            $this->lock([self::package('acme/rector-preset', '1.1.0')], hash: 'b'),
+            $manifest,
+        ));
+    }
+
+    #[Test]
+    public function an_autoload_path_at_the_project_root_keeps_the_veto(): void
+    {
+        $manifest = (string) json_encode(['autoload' => ['psr-4' => ['App\\' => '']]]);
+
+        $this->assertFalse($this->inert(
+            $this->lock([self::package('acme/rector-preset', '1.0.0')]),
+            $this->lock([self::package('acme/rector-preset', '1.1.0')], hash: 'b'),
+            $manifest,
+        ));
+    }
+
+    #[Test]
+    public function a_manifest_change_without_a_lock_on_both_sides_keeps_the_veto(): void
+    {
+        $base = ['composer.json' => '{"require-dev": {"acme/tool": "^1.0"}}'];
+        $head = ['composer.json' => '{"require-dev": {"acme/tool": "^2.0"}}'];
+        $withLock = ['composer.lock' => $this->lock([])];
+
+        $inert = fn (array $baseFiles, array $headFiles): array => DevOnlyDependencyChange::inertFiles(
+            ['composer.json'],
+            static fn (string $file): ?string => $baseFiles[$file] ?? null,
+            static fn (string $file): ?string => $headFiles[$file] ?? null,
+            $this->root,
+        );
+
+        $this->assertSame([], $inert($base, $head));
+        $this->assertSame([], $inert($base, $head + $withLock));
+        $this->assertSame(['composer.json'], $inert($base + $withLock, $head + $withLock));
     }
 
     /** @return Iterator<string, array{0: array<string, mixed>}> */
