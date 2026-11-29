@@ -88,6 +88,14 @@ final class McpMetadataChangeTest extends TestCase
             self::HEADER . "#[Description('Before'), \\Deprecated]\nfinal class StatusTool extends Tool\n{\n" . self::HANDLE . "}\n",
             self::HEADER . "#[Description('After'), \\Deprecated]\nfinal class StatusTool extends Tool\n{\n" . self::HANDLE . "}\n",
         ];
+        yield 'an import swap that changes what the tool implements' => [
+            self::HEADER . "use App\\Contracts\\Countable;\n#[Description('Before')]\nfinal class StatusTool extends Tool implements Countable\n{\n" . self::HANDLE . "}\n",
+            self::HEADER . "use Vendor\\Blog\\Countable;\n#[Description('After')]\nfinal class StatusTool extends Tool implements Countable\n{\n" . self::HANDLE . "}\n",
+        ];
+        yield 'an import swap that changes what the server implements' => [
+            str_replace('Server\\Tool;', 'Server;', self::HEADER) . "use App\\Contracts\\Countable;\n#[Description('Before')]\nfinal class StatusServer extends Server implements Countable\n{\n}\n",
+            str_replace('Server\\Tool;', 'Server;', self::HEADER) . "use Vendor\\Blog\\Countable;\n#[Description('After')]\nfinal class StatusServer extends Server implements Countable\n{\n}\n",
+        ];
         yield 'a tool that is not final' => [
             self::HEADER . "#[Description('Before')]\nclass StatusTool extends Tool\n{\n" . self::HANDLE . "}\n",
             self::HEADER . "#[Description('After')]\nclass StatusTool extends Tool\n{\n" . self::HANDLE . "}\n",

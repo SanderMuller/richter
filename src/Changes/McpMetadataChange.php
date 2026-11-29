@@ -2,6 +2,7 @@
 
 namespace SanderMuller\Richter\Changes;
 
+use PhpParser\Node;
 use PhpParser\Node\Attribute;
 use PhpParser\Node\AttributeGroup;
 use PhpParser\Node\Name;
@@ -13,6 +14,7 @@ use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\Node\Stmt\EnumCase;
 use PhpParser\Node\Stmt\Property;
 use PhpParser\NodeFinder;
+use PhpParser\NodeVisitorAbstract;
 use PhpParser\PrettyPrinter\Standard;
 use SanderMuller\Richter\Support\AppFiles;
 use SanderMuller\Richter\Support\LoadableClass;
@@ -134,10 +136,22 @@ final class McpMetadataChange
         return $parent === self::SERVER || (LoadableClass::exists($parent) && is_subclass_of($parent, self::SERVER));
     }
 
-    /** The one class-like the source declares, or null for none, several, or a parse failure. */
+    /**
+     * The one class-like the source declares, or null for none, several, or a parse failure. Every
+     * name is replaced by the name it resolves to, so a header compares by what it means: an import
+     * swap that changes what `implements Countable` names changes the header.
+     */
     private static function declaration(string $source): ?ClassLike
     {
-        $classes = new NodeFinder()->findInstanceOf(AppFiles::parseResolved($source) ?? [], ClassLike::class);
+        $resolved = new class extends NodeVisitorAbstract {
+            public function leaveNode(Node $node): ?Name
+            {
+                $name = $node instanceof Name ? $node->getAttribute('resolvedName') : null;
+
+                return $name instanceof Name ? $name : null;
+            }
+        };
+        $classes = new NodeFinder()->findInstanceOf(AppFiles::parseResolved($source, $resolved) ?? [], ClassLike::class);
 
         return count($classes) === 1 ? $classes[0] : null;
     }
