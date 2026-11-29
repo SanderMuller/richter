@@ -151,7 +151,10 @@ final class AffectedTests
             $includeAdded,
         );
 
-        $unread = WithheldReaders::added($unread, $explainWithheld, $graphOnce, $head, self::configuredFrontendTestIndex(...));
+        // One of each index for the selection and the explanation: both read the same tests.
+        $selectionTestsOnce = self::once(static fn (): TestReferenceIndex => TestReferenceIndex::forProject($graphOnce()));
+        $frontendTestsOnce = self::once(self::configuredFrontendTestIndex(...));
+        $unread = WithheldReaders::added($unread, $explainWithheld, $graphOnce, $head, $selectionTestsOnce, $frontendTestsOnce);
 
         if ($changed === [] && $unread['readers'] === []) {
             // The exclusion applies here too: a diff that edits ONLY a Dusk test never reaches
@@ -183,7 +186,7 @@ final class AffectedTests
         // One index for the selection and, under `$fullAnalysis` on the working tree, the analysis, so
         // one report gives one answer to "is this surface proven". Under a named head the selection
         // still reads it: those are the tests that will run.
-        $selectionTests = TestReferenceIndex::forProject($graph);
+        $selectionTests = $selectionTestsOnce();
         $testsUsed = $fullAnalysis && RichterConfig::analysesWorkingTree($head) ? $selectionTests : null;
         // Parity lanes off: they only produce findings, which the selection never reads —
         // and the consumer lane would otherwise pay a whole frontend-tree scan on a CI
@@ -232,7 +235,7 @@ final class AffectedTests
             $selectionTests,
             $graph->unresolvedDispatchSites(),
             $graph,
-            self::configuredFrontendTestIndex(),
+            $frontendTestsOnce(),
             $graph->hasUnparseableFiles(),
             $changedTests,
             $changedFrontendTests,

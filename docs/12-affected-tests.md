@@ -367,7 +367,7 @@ tests/Feature/OrderTest.php is NOT in the selection.
 
 The third answer is for a changed file that tests reach by name, such as a fixture or a config file, when another file that names it makes the selection not determinable. It names that file: one the analysis cannot place, or a support file under `tests/` whose tests cannot be listed or that no test is seen to use.
 
-The third answer also covers a test that the changed file reaches through an application file that reads it. The line then names that file: `would select it through app/Support/PriceList.php, which names it, but withdraws the selection`.
+The third answer also covers a test that the changed file reaches through an application file that names it, or names a seeder that runs it. The line then names that file: `would select it through app/Support/PriceList.php, but withdraws the selection`.
 
 Past those four the honest answer is that the command does not know, and a diagnostic that guesses is worse than one that stops. A file the run never saw — including one that does not exist — gets the last answer, which is accurate.
 

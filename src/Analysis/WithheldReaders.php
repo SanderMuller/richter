@@ -22,17 +22,15 @@ final class WithheldReaders
      * @param  UnreadImpact  $unread
      * @param  bool  $explaining  whether `--explain` asked: the other callers do not pay for these walks
      * @param  Closure(): CodeGraph  $graph
+     * @param  Closure(): TestReferenceIndex  $tests
      * @param  Closure(): ?FrontendTestIndex  $frontendTests
      * @return UnreadImpact the same impact, with what each such reader reaches added to `withheld`
      */
-    public static function added(array $unread, bool $explaining, Closure $graph, string $head, Closure $frontendTests): array
+    public static function added(array $unread, bool $explaining, Closure $graph, string $head, Closure $tests, Closure $frontendTests): array
     {
         if (! $explaining || ($unread['withheldReaders'] ?? []) === []) {
             return $unread;
         }
-
-        $tests = TestReferenceIndex::forProject($graph());
-        $frontend = $frontendTests();
 
         foreach ($unread['withheldReaders'] as $reader => $withheld) {
             $asMapped = ['selected' => [], 'vetoed' => [], 'readers' => [$reader => array_map(static fn (array $entry): array => ['file' => $entry['file'], 'via' => $entry['via']], $withheld)]];
@@ -43,7 +41,7 @@ final class WithheldReaders
                 attributionEnabled: false,
                 runtimeEvidenceRoot: RichterConfig::runtimeEvidenceRoot($head),
             );
-            $selection = AffectedTests::select($analysis, $changes, $tests, [], $graph(), $frontend, unread: $asMapped);
+            $selection = AffectedTests::select($analysis, $changes, $tests(), [], $graph(), $frontendTests(), unread: $asMapped);
 
             foreach ([...$selection['tests'], ...$selection['frontendTests']] as $test) {
                 $unread['withheld'][$test] = [...$unread['withheld'][$test] ?? [], ...$withheld];
