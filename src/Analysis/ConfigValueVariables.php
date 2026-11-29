@@ -51,8 +51,8 @@ use ReflectionUnionType;
 /**
  * The variables of a config file that hold a plain value: a string, a number, a bool, null or an
  * array of those, which no read can change. Every write to one before the `return` assigns an
- * expression built from literals, constants, operators, `env()`, other such variables, and
- * functions that declare a scalar or array return type and take nothing by reference.
+ * expression built from literals, PHP's own scalar constants, operators, `env()`, other such
+ * variables, and functions that declare a scalar return type and take nothing by reference.
  *
  * A variable the file never assigns is not one: Laravel requires a config file inside a method,
  * whose own variables it then sees.
@@ -61,8 +61,8 @@ use ReflectionUnionType;
  */
 final class ConfigValueVariables
 {
-    /** Scalar and array return types: what a function that cannot hand out an object declares. */
-    private const array PLAIN_TYPES = ['bool', 'int', 'float', 'string', 'array', 'null', 'false', 'true'];
+    /** Scalar return types: an `array` one can still hold objects. */
+    private const array PLAIN_TYPES = ['bool', 'int', 'float', 'string', 'null', 'false', 'true'];
 
     /**
      * @param  list<Stmt>  $rest  the statements before the `return`
@@ -133,7 +133,8 @@ final class ConfigValueVariables
 
         return match (true) {
             $expr instanceof InterpolatedString => array_all($expr->parts, static fn (Node $part): bool => $part instanceof InterpolatedStringPart || $plain($part)),
-            $expr instanceof Scalar, $expr instanceof ConstFetch => true,
+            $expr instanceof Scalar => true,
+            $expr instanceof ConstFetch => self::isPlainConstant($expr),
             $expr instanceof ClassConstFetch => $expr->class instanceof Name && $expr->name instanceof Identifier,
             $expr instanceof Variable => is_string($expr->name) && isset($values[$expr->name]),
             $expr instanceof Array_ => array_all($expr->items, static fn (ArrayItem $item): bool => ! $item->byRef && $plain($item->key) && $plain($item->value)),
@@ -176,6 +177,15 @@ final class ConfigValueVariables
         return ($isCondition || ($parent instanceof Expression && ($top instanceof Assign || $top instanceof AssignOp))) && self::isPlain($top, $values, $globalWriters);
     }
 
+    /** `true`, `false`, `null`, or a constant PHP itself defines with a scalar value: a `define()` can hold an object. */
+    private static function isPlainConstant(ConstFetch $constant): bool
+    {
+        $name = $constant->name->toString();
+
+        return in_array(strtolower($name), ['true', 'false', 'null'], true)
+            || array_any(array_diff_key(get_defined_constants(true), ['user' => true]), static fn (array $constants): bool => array_key_exists($name, $constants) && is_scalar($constants[$name]));
+    }
+
     /** Whether the variable is written: an assignment's target, or the array an assignment adds to. */
     private static function isAssigned(Variable $variable): bool
     {
@@ -198,7 +208,7 @@ final class ConfigValueVariables
 
     /**
      * `env()`, or a function that changes no global state, takes nothing by reference and declares
-     * a scalar or array return type: whatever it does, it hands out no object.
+     * a scalar return type: whatever it does, it hands out no object.
      *
      * @param  list<string>  $globalWriters
      */

@@ -85,6 +85,11 @@ final class ConfigKeyChangesTest extends TestCase
             "if (! \$url = env('API_URL')) {\n    \$url = match (env('APP_ENV')) { 'production' => 'https://a.test', default => 'https://b.test' };\n}\nreturn ['a' => 2, 'url' => \$url];",
             ['a'],
         ];
+        yield 'a constant of PHP' => [
+            "\$eol = PHP_EOL;\nreturn ['a' => 1, 'b' => \$eol];",
+            "\$eol = PHP_EOL;\nreturn ['a' => 2, 'b' => \$eol];",
+            ['a'],
+        ];
         yield 'an internal function with a plain result' => [
             "\$live = in_array(env('APP_ENV'), ['production', 'staging'], true);\nreturn ['a' => 1, 'b' => \$live];",
             "\$live = in_array(env('APP_ENV'), ['production', 'staging'], true);\nreturn ['a' => 2, 'b' => \$live];",
@@ -192,6 +197,8 @@ final class ConfigKeyChangesTest extends TestCase
         yield 'the file read by its own path' => ["<?php\nreturn ['a' => 1, 'hash' => md5_file(__FILE__)];", "<?php\nreturn ['a' => 2, 'hash' => md5_file(__FILE__)];"];
         yield 'a variable the file never assigns' => ["<?php\nreturn ['a' => 1, 'b' => \$app->name];", "<?php\nreturn ['a' => 2, 'b' => \$app->name];"];
         yield 'a variable that holds an object a function returns' => ["<?php\n\$d = date_create('2020-01-01');\nreturn ['a' => date_modify(\$d, '+1 day'), 'b' => \$d];", "<?php\n\$d = date_create('2020-01-01');\nreturn ['a' => date_modify(\$d, '+2 days'), 'b' => \$d];"];
+        yield 'an array a function returns, which can hold objects' => ["<?php\n\$d = array_map('date_create', ['2020-01-01']);\nreturn ['a' => date_modify(\$d[0], '+1 day'), 'b' => date_format(\$d[0], 'Y-m-d')];", "<?php\n\$d = array_map('date_create', ['2020-01-01']);\nreturn ['a' => date_modify(\$d[0], '+2 days'), 'b' => date_format(\$d[0], 'Y-m-d')];"];
+        yield 'a constant the file defines' => ["<?php\ndefine('IT', new NoRewindIterator(new ArrayIterator([1, 2])));\n\$it = IT;\nreturn ['a' => iterator_to_array(\$it), 'b' => iterator_to_array(\$it)];", "<?php\ndefine('IT', new NoRewindIterator(new ArrayIterator([1, 2])));\n\$it = IT;\nreturn ['a' => 0, 'b' => iterator_to_array(\$it)];"];
         yield 'a variable copied from one the file never assigns' => ["<?php\n\$x = \$app;\nreturn ['a' => 1, 'b' => \$x];", "<?php\n\$x = \$app;\nreturn ['a' => 2, 'b' => \$x];"];
         yield 'a variable from a function of the application' => ["<?php\n\$s = app_settings();\nreturn ['a' => 1, 'b' => \$s];", "<?php\n\$s = app_settings();\nreturn ['a' => 2, 'b' => \$s];"];
         yield 'a variable written by a loop' => ["<?php\nforeach (['x'] as \$k) {\n    \$m[] = \$k;\n}\nreturn ['a' => 1, 'b' => \$m];", "<?php\nforeach (['x'] as \$k) {\n    \$m[] = \$k;\n}\nreturn ['a' => 2, 'b' => \$m];"];
