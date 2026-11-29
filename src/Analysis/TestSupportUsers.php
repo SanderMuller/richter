@@ -73,7 +73,7 @@ final class TestSupportUsers
     /** @var array<string, bool> file => whether it declares an enum or interface, whose users the index does not track */
     private array $untracked = [];
 
-    public function __construct(private readonly TestSupportOptIns $optIns = new TestSupportOptIns()) {}
+    public function __construct(private readonly TestSupportOptIns $optIns = new TestSupportOptIns(), private readonly ?string $projectRoot = null) {}
 
     public function add(string $source, string $file): void
     {
@@ -423,7 +423,7 @@ final class TestSupportUsers
 
         $this->plainlyIncluded += array_fill_keys($helper['plainIncludes'], true);
 
-        if (preg_match_all(IncludedFiles::KEYWORD, $source) > count($helper['includes'])) {
+        if (preg_match_all(IncludedFiles::KEYWORD, $source) > count($helper['includes']) + InertIncludes::count($source, $this->projectRoot)) {
             $this->includesUnread[$file] = true;
         }
 

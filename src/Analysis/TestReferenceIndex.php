@@ -64,9 +64,10 @@ final class TestReferenceIndex
 
     private readonly SelectionOnlyTests $selectionOnly;
 
-    public function __construct()
+    /** @param  string|null  $projectRoot  where an include by `base_path()` is read ({@see InertIncludes}) */
+    public function __construct(?string $projectRoot = null)
     {
-        $this->supportUsers = new TestSupportUsers(TestSupportOptIns::fromConfig());
+        $this->supportUsers = new TestSupportUsers(TestSupportOptIns::fromConfig(), $projectRoot);
         $this->helperCalls = new TestHelperCalls();
         $this->selectionOnly = new SelectionOnlyTests();
         $this->factories = new FactoryReferences();
@@ -123,7 +124,7 @@ final class TestReferenceIndex
 
     public static function fromTests(string $testsDir, ?string $projectRoot = null): self
     {
-        $index = new self();
+        $index = new self($projectRoot);
 
         if (! is_dir($testsDir)) {
             return $index;

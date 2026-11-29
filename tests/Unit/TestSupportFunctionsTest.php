@@ -2,6 +2,7 @@
 
 namespace SanderMuller\Richter\Tests\Unit;
 
+use Illuminate\Support\Facades\File;
 use Iterator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -404,6 +405,55 @@ final class TestSupportFunctionsTest extends TestCase
         $index->addSource("<?php\nREQUIRE_ONCE __DIR__ . '/../Support/boot.php';\nit('runs', fn () => true);\n", 'tests/Feature/BootTest.php');
 
         $this->assertNull($index->runnableUsersOf(['tests/Feature/BootTest.php'], includesChanged: true));
+    }
+
+    /**
+     * A test that loads a migration to run it: the migration returns an anonymous class and puts no
+     * name into the process, so the include reaches no other test.
+     *
+     * @return Iterator<string, array{0: string, 1: bool}>
+     */
+    public static function includedMigrations(): Iterator
+    {
+        yield 'an anonymous migration' => ["<?php\nuse Illuminate\\Database\\Migrations\\Migration;\n\nreturn new class extends Migration\n{\n    public function up(): void {}\n};\n", true];
+        yield 'a migration that declares a function' => ["<?php\nfunction slugColumn(): string { return 'slug'; }\n\nreturn new class extends Illuminate\\Database\\Migrations\\Migration {};\n", false];
+        yield 'a named migration class' => ["<?php\nclass AddSlugToPosts extends Illuminate\\Database\\Migrations\\Migration {}\n\nreturn new AddSlugToPosts();\n", false];
+        yield 'an anonymous class with a constructor' => ["<?php\nreturn new class extends Illuminate\\Database\\Migrations\\Migration\n{\n    public function __construct() { putenv('MODE=test'); }\n};\n", false];
+        yield 'code beside the return' => ["<?php\nputenv('MODE=test');\n\nreturn new class extends Illuminate\\Database\\Migrations\\Migration {};\n", false];
+    }
+
+    #[Test]
+    #[DataProvider('includedMigrations')]
+    public function a_new_test_that_loads_a_migration_by_base_path_reaches_another_test_only_when_the_migration_adds_a_name(string $migration, bool $inert): void
+    {
+        $root = sys_get_temp_dir() . '/richter-inert-include-' . bin2hex(random_bytes(6));
+        mkdir("{$root}/database/migrations", recursive: true);
+        file_put_contents("{$root}/database/migrations/2026_01_01_000000_add_slug_to_posts.php", $migration);
+        $test = "<?php\nit('adds the column', function () {\n    \$migration = require base_path('database/migrations/2026_01_01_000000_add_slug_to_posts.php');\n    \$migration->up();\n});\n";
+
+        try {
+            $index = new TestReferenceIndex(projectRoot: $root);
+            $index->addSource($test, 'tests/Feature/SlugTest.php');
+
+            $users = $index->runnableUsersOf(['tests/Feature/SlugTest.php'], includesChanged: true, added: ['tests/Feature/SlugTest.php']);
+
+            $inert ? $this->assertSame([], $users) : $this->assertNull($users);
+        } finally {
+            File::delete("{$root}/database/migrations/2026_01_01_000000_add_slug_to_posts.php");
+            rmdir("{$root}/database/migrations");
+            rmdir("{$root}/database");
+            rmdir($root);
+        }
+    }
+
+    /** The migration is not on disk, so what it loads is not known. */
+    #[Test]
+    public function a_new_test_that_loads_a_missing_file_by_base_path_keeps_the_veto(): void
+    {
+        $index = new TestReferenceIndex(projectRoot: sys_get_temp_dir() . '/richter-no-such-project');
+        $index->addSource("<?php\nit('adds the column', function () {\n    require base_path('database/migrations/2026_01_01_000000_add_slug_to_posts.php');\n});\n", 'tests/Feature/SlugTest.php');
+
+        $this->assertNull($index->runnableUsersOf(['tests/Feature/SlugTest.php'], includesChanged: true, added: ['tests/Feature/SlugTest.php']));
     }
 
     /** An include by a path that is not a literal can load a file that runs code for every test. */
