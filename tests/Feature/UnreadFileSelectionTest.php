@@ -5,6 +5,8 @@ namespace SanderMuller\Richter\Tests\Feature;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
+use Iterator;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use SanderMuller\Richter\Tests\Support\FakesGit;
 use SanderMuller\Richter\Tests\TestCase;
@@ -266,5 +268,31 @@ final class UnreadFileSelectionTest extends TestCase
 
         $this->assertSame(0, $result['exit']);
         $this->assertSame(['tests/Feature/StarterKitTest.php'], $result['document']['tests']);
+    }
+
+    /** @return Iterator<string, array{0: string, 1: string}> */
+    public static function filesReadOnlyForHazards(): Iterator
+    {
+        yield 'a route file' => ['routes/web.php', "<?php\n\nuse Illuminate\\Support\\Facades\\Route;\n\nRoute::get('/clock', fn () => 'ok');\n"];
+        yield 'the middleware bootstrap' => ['bootstrap/app.php', "<?php\n\nreturn Illuminate\\Foundation\\Application::configure(basePath: dirname(__DIR__))->create();\n"];
+        yield 'a migration' => ['database/migrations/2026_01_01_000000_add_rank_to_posts.php', "<?php\n\nuse Illuminate\\Database\\Migrations\\Migration;\nuse Illuminate\\Database\\Schema\\Blueprint;\nuse Illuminate\\Support\\Facades\\Schema;\n\nreturn new class extends Migration\n{\n    public function up(): void\n    {\n        Schema::table('posts', function (Blueprint \$table): void {\n            \$table->string('rank');\n        });\n    }\n};\n"];
+    }
+
+    #[Test]
+    #[DataProvider('filesReadOnlyForHazards')]
+    public function a_file_read_only_for_hazards_withdraws_the_selection(string $file, string $source): void
+    {
+        $diff = "diff --git a/{$file} b/{$file}\n--- a/{$file}\n+++ b/{$file}\n@@ -1,1 +1,1 @@\n-old\n+new\n";
+        $this->fakeGit([
+            '*merge-base*' => Process::result("abc123\n"),
+            '*show*' => Process::result($source),
+            '*diff*' => Process::result($diff),
+        ]);
+
+        $result = $this->select();
+
+        $this->assertSame(2, $result['exit']);
+        $this->assertFalse($result['document']['determinable']);
+        $this->assertSame(["changed file(s) whose effect on tests is not traced: {$file}"], $result['document']['reasons']);
     }
 }

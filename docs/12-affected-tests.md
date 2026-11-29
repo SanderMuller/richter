@@ -293,6 +293,8 @@ A mapping holds only when richter can list everything it covers. These make the 
 
 Some files are loaded whatever the code names, so they always make the selection not determinable: `composer.json`, `composer.lock`, the PHPUnit config, an `.env` file, language files, `bootstrap/`, the Vite manifest under `public/build`, and PHP under a path Composer loads outside `app/`, a path-repository package included.
 
+A route file, `bootstrap/app.php` and a migration make the selection not determinable too. richter reads them only for the guards and columns they remove, not for the tests they reach. A route's URI or middleware decides what a request test gets, and `RefreshDatabase` runs every migration before the tests run.
+
 A file outside those directories, such as a script, a Dockerfile or another service of a monorepo, can only change a PHP test when PHP reads it, and code that reads a file names its path. So richter looks for a string that names the file's top-level directory as a path, such as `base_path('stubs/report.stub')`. A test that holds one is selected, the code that holds one is analysed as changed, and a file nothing names is inert.
 
 "Analysed as changed" means the ordinary analysis runs for that code: the entry points it reaches select their tests, and so do the tests that import it. The code is a class under `app/`, a route file or a view. It does not show as a changed file in a report.

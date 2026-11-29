@@ -441,7 +441,7 @@ final class AffectedTests
     public static function select(array $result, array $changed, TestReferenceIndex $tests, array $unresolvedDispatchSites, ?CodeGraph $graph = null, ?FrontendTestIndex $frontendTests = null, bool $hasUnparseableFiles = false, array $changedTests = [], array $changedFrontendTests = [], array $suiteRunnableFiles = [], array $unrunnablePaths = [], ?SelectionProvenance &$provenance = null, array $unread = ['selected' => [], 'vetoed' => [], 'readers' => []]): array
     {
         $provenance ??= new SelectionProvenance();
-        $reasons = UnreadFileImpact::reasons($unread);
+        $reasons = [...UnreadFileImpact::reasons($unread), ...UntracedFiles::reasons($changed)];
 
         if (in_array('unresolved', $result['coverage'], strict: true)) {
             $reasons[] = 'changed file(s) could not be placed in the graph (UNRESOLVED)';
