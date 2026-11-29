@@ -118,6 +118,9 @@ final class ChangedSymbols
         $frontendChanges = new FrontendChanges();
 
         foreach (UnifiedDiffParser::parse($diff->output()) as $file => $hunk) {
+            // Before every branch: the new path can be any file kind, the old one still went away.
+            array_push($changed, ...NonPhpFileChange::renamedAway($file, $hunk['oldPath'], static fn (): ?string => self::baseSource($mergeBase, $hunk['oldPath'], $prefix)));
+
             if (str_starts_with($file, 'app/') && str_ends_with($file, '.php')) {
                 $changed[] = self::appPhpChange($file, $hunk, $head, $mergeBase, $prefix, $eagerLoadChecker, $featureGateChecker, $inertiaPageChecker);
 
@@ -144,8 +147,6 @@ final class ChangedSymbols
 
                 continue;
             }
-
-            array_push($changed, ...NonPhpFileChange::renamedAway($file, $hunk['oldPath'], static fn (): ?string => self::baseSource($mergeBase, $hunk['oldPath'], $prefix)));
 
             // A file no hazard lane reaches — a route file, the middleware-group bootstrap, a
             // migration, a Blade view. Each has its own reader; sources are resolved lazily so an

@@ -311,4 +311,19 @@ final class UnreadFileSelectionTest extends TestCase
         $this->assertFalse($result['document']['determinable']);
         $this->assertContains('changed file(s) whose effect on tests is not traced: routes/admin.php', $result['document']['reasons']);
     }
+
+    #[Test]
+    public function a_migration_renamed_into_app_withdraws_the_selection_like_a_deleted_one(): void
+    {
+        $this->fakeGit([
+            '*merge-base*' => Process::result("abc123\n"),
+            '*show*' => Process::result("<?php\n\nuse Illuminate\\Database\\Migrations\\Migration;\n\nreturn new class extends Migration\n{\n    public function up(): void {}\n};\n"),
+            '*diff*' => Process::result("diff --git a/database/migrations/2026_01_01_000000_add_rank_to_posts.php b/app/Legacy/AddRankToPosts.php\nsimilarity index 100%\nrename from database/migrations/2026_01_01_000000_add_rank_to_posts.php\nrename to app/Legacy/AddRankToPosts.php\n"),
+        ]);
+
+        $result = $this->select();
+
+        $this->assertSame(2, $result['exit']);
+        $this->assertContains('changed file(s) whose effect on tests is not traced: database/migrations/2026_01_01_000000_add_rank_to_posts.php', $result['document']['reasons']);
+    }
 }
