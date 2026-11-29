@@ -23,7 +23,7 @@ final class UnreadFileImpactTest extends TestCase
      * @param  list<array{source: string, target: string, type: string}>  $edges
      * @param  array<string, string>  $sources  changed file => its source on disk
      * @param  list<string>  $files
-     * @return array{selected: array<string, list<array{file: string, via: string}>>, vetoed: list<string>, readers: array<string, list<array{file: string, via: string}>>, withheld?: array<string, list<array{file: string, via: string, blockers: list<array{file: string, cause: string}>}>>}
+     * @return array{selected: array<string, list<array{file: string, via: string}>>, vetoed: list<string>, readers: array<string, list<array{file: string, via: string}>>, withheld?: array<string, list<array{file: string, via: string, blockers: list<array{file: string, cause: string}>, reader?: string}>>, withheldReaders?: array<string, list<array{file: string, via: string, blockers: list<array{file: string, cause: string}>, reader?: string}>>}
      */
     private function assess(array $files, array $tests = [], array $edges = [], array $sources = []): array
     {

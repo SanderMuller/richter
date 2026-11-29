@@ -73,6 +73,7 @@ final class AffectedTestsCommand extends Command
                 (bool) $this->option('no-cache'),
                 is_string($head) ? $head : null,
                 provenance: $provenance,
+                explainWithheld: $explain !== null,
             );
 
             $this->warnAboutUntrackedFiles($selection['untrackedFiles']);
@@ -208,7 +209,7 @@ final class AffectedTestsCommand extends Command
      * "run the full suite" from an undeterminable run, and asking why one file was picked must never
      * change what the command says about the whole diff.
      *
-     * @param  array{test: string, selected: bool, determinable: bool, reasons?: list<array{axis: string, node?: string, class?: string, origin?: string, file?: string, via?: string}>, notSelected?: string, excludedBy?: string, withheld?: list<array{file: string, via: string, blockers: list<array{file: string, cause: string}>}>, entryPointsConsidered: int, classesConsidered: int}  $explanation
+     * @param  array{test: string, selected: bool, determinable: bool, reasons?: list<array{axis: string, node?: string, class?: string, origin?: string, file?: string, via?: string}>, notSelected?: string, excludedBy?: string, withheld?: list<array{file: string, via: string, blockers: list<array{file: string, cause: string}>, reader?: string}>, entryPointsConsidered: int, classesConsidered: int}  $explanation
      * @param  array{determinable: bool, ...}  $selection
      */
     private function explain(bool $json, array $explanation, array $selection): int
@@ -242,7 +243,8 @@ final class AffectedTestsCommand extends Command
         }
 
         foreach ($explanation['withheld'] ?? [] as $withheld) {
-            $this->line("  - the changed file {$withheld['file']} would select it, but withdraws the selection:");
+            $through = isset($withheld['reader']) ? " through {$withheld['reader']}, which reads it," : ',';
+            $this->line("  - the changed file {$withheld['file']} would select it{$through} but withdraws the selection:");
 
             foreach ($withheld['blockers'] as $blocker) {
                 $this->line($blocker['cause'] === 'reader'

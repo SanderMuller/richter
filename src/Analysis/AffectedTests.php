@@ -68,10 +68,13 @@ final class AffectedTests
      *   ({@see TestReferenceIndex::forHead()}). Internal: richter's own task-slice command and tool
      *   pass it, and it can change in a minor release
      * @param-out TestReferenceIndex|null $testsUsed
+     * @param  bool  $explainWithheld  also find what the application files that a withdrawing file names
+     *   would select, for `--explain` only: one more graph walk per such file, on a run that is not
+     *   determinable anyway ({@see WithheldReaders})
      *
      * @return array{base: string, determinable: bool, reasons: list<string>, tests: list<string>, testsTotal: int, testsShare: float, testsExcluded: int, frontendTests: list<string>, unreferencedEntryPoints: int, unresolvedDispatchSites: list<array{file: string, line: int, dispatcher: string}>, unreadFiles: list<string>, untrackedFiles: list<string>}
      */
-    public static function selectForCurrentDiff(GraphCache $graphs, ?string $requestedBase, bool $fresh = false, ?string $requestedHead = null, bool $fullAnalysis = false, ?array &$analysisUsed = null, ?SelectionProvenance &$provenance = null, ?TestReferenceIndex &$testsUsed = null): array
+    public static function selectForCurrentDiff(GraphCache $graphs, ?string $requestedBase, bool $fresh = false, ?string $requestedHead = null, bool $fullAnalysis = false, ?array &$analysisUsed = null, ?SelectionProvenance &$provenance = null, ?TestReferenceIndex &$testsUsed = null, bool $explainWithheld = false): array
     {
         $provenance = new SelectionProvenance();
         $untracked = [];
@@ -148,6 +151,8 @@ final class AffectedTests
             $includeAdded,
         );
 
+        $unread = WithheldReaders::added($unread, $explainWithheld, $graphOnce, $head, self::configuredFrontendTestIndex(...));
+
         if ($changed === [] && $unread['readers'] === []) {
             // The exclusion applies here too: a diff that edits ONLY a Dusk test never reaches
             // select(), and handing that path to `php artisan test` is the failure this key exists
@@ -166,6 +171,7 @@ final class AffectedTests
             // A withheld test the globs exclude is explained as excluded: it is in no selection.
             $provenance->excludedBy(self::partitionUnrunnable(array_keys($unread['withheld'] ?? []), $unrunnable)['excluded']);
             $provenance->considered(0, 0);
+
             $reasons = UnreadFileImpact::reasons($unread);
 
             return ['base' => $base, 'determinable' => $reasons === [], 'reasons' => $reasons, 'tests' => $kept]

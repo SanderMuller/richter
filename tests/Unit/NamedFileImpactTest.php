@@ -40,7 +40,7 @@ final class NamedFileImpactTest extends TestCase
     /**
      * @param  list<string>  $changed
      * @param  array<string, string>  $project  path => source
-     * @return array{selected: list<string>, vetoed: list<string>, readers: list<string>, withheld: array<string, list<array{file: string, via: string, blockers: list<array{file: string, cause: string}>}>>}
+     * @return array{selected: list<string>, vetoed: list<string>, readers: list<string>, withheld: array<string, list<array{file: string, via: string, blockers: list<array{file: string, cause: string}>, reader?: string}>>}
      */
     private function assess(array $changed, array $project): array
     {

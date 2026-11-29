@@ -28,12 +28,13 @@ use SanderMuller\Richter\Tracers\FactoryModels;
  * ordinary question the analysis already answers. `withheld` holds, for `--explain` only, the
  * tests a file reached by name would select, and the files that made it withdraw the selection
  * instead: a reader the graph cannot place, or a support file whose users are not known or that
- * no test is seen to use.
+ * no test is seen to use. `withheldReaders` holds, for `--explain` too, the application files such a
+ * file names that the analysis would have read as changed: what they reach is withheld as well.
  *
  * @phpstan-type UnreadReason array{file: string, via: 'support'|'factory'|'config'|'seeder'|'path'|'class'}
  * @phpstan-type UnreadBlocker array{file: string, cause: 'reader'|'support'}
- * @phpstan-type UnreadWithheld array{file: string, via: 'factory'|'config'|'seeder'|'path', blockers: list<UnreadBlocker>}
- * @phpstan-type UnreadImpact array{selected: array<string, list<UnreadReason>>, vetoed: list<string>, readers: array<string, list<UnreadReason>>, withheld?: array<string, list<UnreadWithheld>>}
+ * @phpstan-type UnreadWithheld array{file: string, via: 'factory'|'config'|'seeder'|'path', blockers: list<UnreadBlocker>, reader?: string}
+ * @phpstan-type UnreadImpact array{selected: array<string, list<UnreadReason>>, vetoed: list<string>, readers: array<string, list<UnreadReason>>, withheld?: array<string, list<UnreadWithheld>>, withheldReaders?: array<string, list<UnreadWithheld>>}
  *
  * @internal
  */
@@ -188,7 +189,7 @@ final class UnreadFileImpact
      * Record one answer of {@see NamedFileImpact}: its tests and its readers, or a veto when there is
      * no answer, when it names a reader the graph cannot place outside a comment, or a support file
      * that blocks the mapping. A veto keeps the answer's tests as withheld, with the files that
-     * blocked them.
+     * blocked them, and its readers the graph can place as withheld readers.
      *
      * @param  UnreadImpact  $impact
      * @param  'factory'|'config'|'seeder'|'path'  $via
@@ -236,6 +237,10 @@ final class UnreadFileImpact
 
         foreach ($blockers === [] ? [] : $answer['tests'] as $test) {
             $impact['withheld'][$test][] = ['file' => $file, 'via' => $via, 'blockers' => $blockers];
+        }
+
+        foreach ($blockers === [] ? [] : $readers as $reader) {
+            $impact['withheldReaders'][$reader][] = ['file' => $file, 'via' => $via, 'blockers' => $blockers, 'reader' => $reader];
         }
     }
 
