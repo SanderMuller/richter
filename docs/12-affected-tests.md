@@ -276,7 +276,7 @@ richter falls back to the whole file, as if every key changed, when it cannot co
 
 A variable that only ever holds a string, a number, a bool or an array is compared as part of the values, for example `$isLive = env('APP_ENV') === 'production'`. A value that reads static state another value changes, such as two calls to one counter class, is not detected.
 
-`config/services.php` or `config/app.php` is read by the framework too, in code richter never scans, so a file that a package also ships under its own `config/` directory makes the selection not determinable.
+`config/services.php` or `config/app.php` is read by the framework too, in code richter never scans, so a file that a package also ships under its own `config/` directory makes the selection not determinable. richter's own `config/richter.php` is the exception: only richter's commands read it, so it reaches only a file that names one of its keys or runs a `richter:` command.
 
 A mapping holds only when richter can list everything it covers. These make the selection not determinable:
 

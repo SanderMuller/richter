@@ -203,6 +203,32 @@ final class NamedFileImpactTest extends TestCase
         ]];
     }
 
+    #[Test]
+    public function richters_own_config_file_reaches_no_test_when_nothing_names_it(): void
+    {
+        $impact = $this->assess(['config/richter.php'], [
+            'config/richter.php' => "<?php\nreturn ['tests' => ['subprocess_scripts' => ['tests/Support/child.php']]];\n",
+            'vendor/sandermuller/richter/config/richter.php' => "<?php\nreturn ['tests' => ['subprocess_scripts' => []]];\n",
+            'tests/Feature/PlanTest.php' => "<?php\nit('prices', fn () => expect(config('plans.basic'))->toBe(10));\n",
+        ]);
+
+        $this->assertSame([], $impact['vetoed']);
+        $this->assertSame([], $impact['selected']);
+    }
+
+    #[Test]
+    public function richters_own_config_file_reaches_a_test_that_runs_a_richter_command(): void
+    {
+        $impact = $this->assess(['config/richter.php'], [
+            'config/richter.php' => "<?php\nreturn ['tests' => ['subprocess_scripts' => ['tests/Support/child.php']]];\n",
+            'vendor/sandermuller/richter/config/richter.php' => "<?php\nreturn ['tests' => ['subprocess_scripts' => []]];\n",
+            'tests/Feature/SelectionTest.php' => "<?php\nit('selects', fn () => \$this->artisan('richter:affected-tests')->assertOk());\n",
+        ]);
+
+        $this->assertSame([], $impact['vetoed']);
+        $this->assertSame(['tests/Feature/SelectionTest.php'], $impact['selected']);
+    }
+
     /** @param  array<string, string>  $project */
     #[Test]
     #[DataProvider('configFilesThatCannotBeMapped')]

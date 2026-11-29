@@ -48,6 +48,12 @@ final class NamedFileImpact
 {
     private const string CONFIG = 'config/';
 
+    /**
+     * richter's own config file. Only richter's commands read it, and its service provider reads
+     * none of it on boot, so it reaches only what names one of its keys or runs a richter command.
+     */
+    private const string OWN_CONFIG = 'config/richter.php';
+
     private const string SEEDERS = 'database/seeders/';
 
     private const string DEFAULT_SEEDER = 'DatabaseSeeder';
@@ -109,7 +115,7 @@ final class NamedFileImpact
         foreach ($files as $file) {
             $pattern = $this->patternFor($file);
             $answers[$file] = $pattern === null ? null : ['tests' => [], 'readers' => [], 'inComments' => [], 'unmapped' => []];
-            $keys = $pattern === null ? null : $changedConfigKeys[$file] ?? null;
+            $keys = $pattern === null || $file === self::OWN_CONFIG ? null : $changedConfigKeys[$file] ?? null;
 
             if ($keys === null) {
                 $patterns[$file] = $pattern;
@@ -137,7 +143,7 @@ final class NamedFileImpact
         $keyIds = array_merge([], ...array_map(array_values(...), array_values($byKey)));
 
         foreach (array_diff_key($patterns, array_flip($keyIds)) as $id => $pattern) {
-            $answers[$id] = $this->answer($id, [$pattern], $mentioning($id, $id), $usersOfSupportFiles);
+            $answers[$id] = $this->answer($id, [$pattern], $mentioning($id, $id), $usersOfSupportFiles, keyed: $id === self::OWN_CONFIG);
         }
 
         foreach ($byKey as $file => $ids) {
@@ -187,6 +193,10 @@ final class NamedFileImpact
     /** The regex that finds what names the file, or null when the file withdraws the selection outright. */
     private function patternFor(string $file): ?string
     {
+        if ($file === self::OWN_CONFIG) {
+            return "/['\"]richter[.:]|(?:\\bconfig|(?:->|::)\\w+)\\s*\\(\\s*(?:key\\s*:\\s*)?['\"]richter['\"]/i";
+        }
+
         if (str_starts_with($file, self::CONFIG) && str_ends_with($file, '.php')) {
             $key = str_replace('/', '.', substr($file, strlen(self::CONFIG), -4));
 

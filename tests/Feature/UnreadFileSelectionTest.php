@@ -92,6 +92,20 @@ final class UnreadFileSelectionTest extends TestCase
     }
 
     #[Test]
+    public function a_change_to_only_richters_own_config_file_is_a_determined_empty_selection(): void
+    {
+        $this->write('config/richter.php', "<?php\nreturn ['tests' => ['subprocess_scripts' => ['tests/Support/child.php']]];\n");
+        $this->fakeDiffOf(['config/richter.php']);
+
+        $result = $this->select();
+
+        $this->assertSame(0, $result['exit']);
+        $this->assertTrue($result['document']['determinable']);
+        $this->assertSame([], $result['document']['tests']);
+        $this->assertSame([], $result['document']['unreadFiles']);
+    }
+
+    #[Test]
     public function a_diff_of_only_inert_files_is_a_determined_empty_selection(): void
     {
         $this->fakeDiffOf(['README.md', '.github/workflows/tests.yml', 'phpstan-baseline.neon']);
