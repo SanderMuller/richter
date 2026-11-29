@@ -124,6 +124,22 @@ return [
         // `composer.*`, language files, fixtures, or PHP outside `app/`. A wrong entry drops
         // tests from the selection with nothing to say so.
         'inert_paths' => [],
+
+        // Scripts under `tests/` that a test starts as a separate PHP process, for example with
+        // `new Process(['php', base_path('tests/Support/worker.php')])`. Globs as above. A listed
+        // script's users are the files that name it by its file name, so its top-level code no
+        // longer makes the selection not determinable.
+        //
+        // List a script only when every file that starts it names its file name. A script started
+        // through a computed path is not found, and its starters are then missing from the
+        // selection with nothing to say so.
+        'subprocess_scripts' => [],
+
+        // Support files under `tests/` whose top-level code, such as a `define()`, reaches only the
+        // tests that load the file or use what it declares. Globs as above. A listed file is read
+        // as if it only declared. Never list a file that `tests/Pest.php` loads for every test, or
+        // whose top-level code changes global state that other tests see.
+        'harmless_top_level_paths' => [],
     ],
 
     /*

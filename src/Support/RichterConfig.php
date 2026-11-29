@@ -127,6 +127,28 @@ final class RichterConfig
         return [...UnreadFileImpact::DEFAULT_INERT, ...self::stringList('richter.tests.inert_paths') ?? []];
     }
 
+    /**
+     * Globs, relative to the project root, of the scripts under `tests/` that a test starts as a
+     * separate PHP process. Each one's users are the files that name it, not the files it reaches.
+     *
+     * @return list<string>
+     */
+    public static function subprocessScripts(): array
+    {
+        return self::stringList('richter.tests.subprocess_scripts') ?? [];
+    }
+
+    /**
+     * Globs, relative to the project root, of the support files under `tests/` whose top-level code
+     * reaches only the tests that load them or use what they declare.
+     *
+     * @return list<string>
+     */
+    public static function harmlessTopLevelPaths(): array
+    {
+        return self::stringList('richter.tests.harmless_top_level_paths') ?? [];
+    }
+
     /** @return list<string> project-custom callees merged with the scanner's built-in HTTP/route defaults */
     public static function frontendHttpCallees(): array
     {

@@ -60,7 +60,16 @@ A file of helper functions selects each test that calls one of its functions, di
 
 When the helper's includes change, a test that reads a constant or calls a function of the sibling counts too. When a Pest `uses()->in()` call applies it to a directory, or a file that is no test and declares nothing, such as a Pest dataset, calls the helper, the selection is not determinable.
 
-The reason names the file that stopped the mapping. A file with top-level code, such as a script a test starts in a child process, a data file or a Pest dataset, always stops it. The file can run in the test process, in a child process, through a directory loader or for every test, and a scan of `tests/` cannot list all of those.
+The reason names the file that stopped the mapping. A file with top-level code, such as a script a test starts in a child process, a data file or a Pest dataset, stops it unless a config key below lists it. The file can run in the test process, in a child process, through a directory loader or for every test, and a scan of `tests/` cannot list all of those.
+
+Two config keys let you state where such code runs. `tests.subprocess_scripts` lists scripts a test starts as a separate PHP process. A listed script's users are the files that name its file name, so list one only when every starter names it. `tests.harmless_top_level_paths` lists support files whose top-level code, such as a `define()`, reaches only the tests that load the file or use what it declares. Never list a file that `tests/Pest.php` loads.
+
+```php
+'tests' => [
+    'subprocess_scripts' => ['tests/Support/*-worker.php'],
+    'harmless_top_level_paths' => ['tests/Support/DatabaseSupport.php'],
+],
+```
 
 A changed class with `#[TypeScript]` that no PHP outside `tests/` names has no graph node, but it does not block determination. The tests that name it, the tests that use a support file that names it, and the tests that run `typescript:transform` are selected. Any other mention of the class, even in a comment, keeps it UNRESOLVED. So does a support file whose users cannot be listed, and application code that runs `typescript:transform`.
 

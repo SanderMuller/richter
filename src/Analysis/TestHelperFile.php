@@ -148,4 +148,32 @@ final class TestHelperFile
             && $statement->cond->expr->name->toLowerString() === 'function_exists'
             && array_all($statement->stmts, static fn (Stmt $stmt): bool => $stmt instanceof Function_);
     }
+
+    /**
+     * The function calls and string callables in a source, lower case. A name in a `use function`
+     * statement counts, so an alias or a group still counts.
+     *
+     * @return list<string>
+     */
+    public static function calledNames(string $source): array
+    {
+        $calls = [];
+        $strings = [];
+
+        preg_match_all('/(?<!->)(?<!::)(?<![\w$\\\\])(?:[\w\\\\]+\\\\)?(\w+)\s*\(|[\'"](?:[\w\\\\]+\\\\)?(\w+)[\'"]/', $source, $words, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
+
+        foreach ($words as [, $call, $string]) {
+            if ($call !== null) {
+                $calls[] = strtolower($call);
+            } elseif ($string !== null) {
+                $strings[] = strtolower($string);
+            }
+        }
+
+        if (preg_match_all('/^use\s+function\s+([^;]+);/m', $source, $imports) > 0 && preg_match_all('/\w+/', implode(' ', $imports[1]), $names) > 0) {
+            array_push($calls, ...array_map(strtolower(...), $names[0]));
+        }
+
+        return array_values(array_unique([...$calls, ...$strings]));
+    }
 }

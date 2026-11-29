@@ -68,8 +68,12 @@ final class TestSupportUsers
     /** @var array<string, bool> file => whether it declares an enum or interface, whose users the index does not track */
     private array $untracked = [];
 
+    public function __construct(private readonly TestSupportOptIns $optIns = new TestSupportOptIns()) {}
+
     public function add(string $source, string $file): void
     {
+        $this->optIns->add($source, $file);
+
         $namespace = preg_match('/^namespace\s+([\w\\\\]+)\s*;/m', $source, $match) === 1 ? $match[1] . '\\' : '';
         $imports = $this->imports($source);
         $resolve = static function (string $name) use ($namespace, $imports): string {
@@ -131,7 +135,10 @@ final class TestSupportUsers
     private function followable(string $file): bool
     {
         return TestReferenceIndex::runnableOnly([$file]) !== []
-            || (! isset($this->codeOnLoad[$file]) && $this->declaresClassOrFunction($file) && $this->blockingInclude($file) === null);
+            || (! isset($this->codeOnLoad[$file]) && $this->declaresClassOrFunction($file) && $this->blockingInclude($file) === null)
+            // A listed script runs, with all it includes, in its own process: only its starters
+            // see that code, so how it includes files does not matter once it is reached.
+            || $this->optIns->startersOf($file) !== [];
     }
 
     /**
@@ -284,6 +291,7 @@ final class TestSupportUsers
     private function obstacle(string $file): string
     {
         return match (true) {
+            $this->optIns->isSubprocessScript($file) => "{$file} is a subprocess script that no other file under tests/ names by its file name",
             isset($this->classless[$file]) => "{$file} applies a support class to a directory through a Pest call",
             isset($this->topLevelCode[$file]) => "{$file} runs top-level code, so the tests it reaches are not known",
             isset($this->codeOnLoad[$file]) => "{$file} does not parse",
@@ -296,13 +304,17 @@ final class TestSupportUsers
      * The files whose code runs the given file's code: the users of the classes it declares, the
      * callers of its functions, the readers of its constants, and the files that include it. A file
      * that includes it runs its load-time code even when it calls nothing in it. `tests/Pest.php`
-     * does not count: Pest loads it for every test, so any test that runs loads the file too.
+     * does not count: Pest loads it for every test, so any test that runs loads the file too. The
+     * starters of a subprocess script run its code as well.
      *
      * @return list<string>
      */
     private function dependentsOf(string $file): array
     {
-        $dependents = IncludedFiles::includersOf(array_diff_key($this->includesOf, [self::PEST_FILE => true]), $file);
+        $dependents = [
+            ...IncludedFiles::includersOf(array_diff_key($this->includesOf, [self::PEST_FILE => true]), $file),
+            ...$this->optIns->startersOf($file),
+        ];
 
         foreach (array_keys($this->declaredIn, $file, strict: true) as $class) {
             array_push($dependents, ...$this->usedBy[$class] ?? []);
@@ -330,7 +342,7 @@ final class TestSupportUsers
 
         $this->readHelper($source, $file);
 
-        foreach ($this->calledNames($source) as $name) {
+        foreach (TestHelperFile::calledNames($source) as $name) {
             $this->callers[$name][] = $file;
         }
 
@@ -369,6 +381,7 @@ final class TestSupportUsers
         }
 
         $this->untracked[$file] = $helper['untracked'];
+        $helper = $this->optIns->asDeclared($helper, $source, $file);
 
         // A test runs its own top-level code, and its callers are followed like any helper's.
         if (! $helper['runsCode'] || $runnable) {
@@ -387,34 +400,6 @@ final class TestSupportUsers
 
         $this->codeOnLoad[$file] = true;
         $this->topLevelCode[$file] = true;
-    }
-
-    /**
-     * The function calls and string callables in a source, lower case. A name in a `use function`
-     * statement counts, so an alias or a group still counts.
-     *
-     * @return list<string>
-     */
-    private function calledNames(string $source): array
-    {
-        $calls = [];
-        $strings = [];
-
-        preg_match_all('/(?<!->)(?<!::)(?<![\w$\\\\])(?:[\w\\\\]+\\\\)?(\w+)\s*\(|[\'"](?:[\w\\\\]+\\\\)?(\w+)[\'"]/', $source, $words, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
-
-        foreach ($words as [, $call, $string]) {
-            if ($call !== null) {
-                $calls[] = strtolower($call);
-            } elseif ($string !== null) {
-                $strings[] = strtolower($string);
-            }
-        }
-
-        if (preg_match_all('/^use\s+function\s+([^;]+);/m', $source, $imports) > 0 && preg_match_all('/\w+/', implode(' ', $imports[1]), $names) > 0) {
-            array_push($calls, ...array_map(strtolower(...), $names[0]));
-        }
-
-        return array_values(array_unique([...$calls, ...$strings]));
     }
 
     /** @return array<string, string> alias => imported FQCN */

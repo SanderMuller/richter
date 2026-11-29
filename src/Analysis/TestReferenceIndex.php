@@ -66,7 +66,7 @@ final class TestReferenceIndex
 
     public function __construct()
     {
-        $this->supportUsers = new TestSupportUsers();
+        $this->supportUsers = new TestSupportUsers(new TestSupportOptIns(RichterConfig::subprocessScripts(), RichterConfig::harmlessTopLevelPaths()));
         $this->helperCalls = new TestHelperCalls();
         $this->selectionOnly = new SelectionOnlyTests();
         $this->factories = new FactoryReferences();
