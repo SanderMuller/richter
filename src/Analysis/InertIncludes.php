@@ -13,6 +13,7 @@ use PhpParser\Node\Stmt\Declare_;
 use PhpParser\Node\Stmt\GroupUse;
 use PhpParser\Node\Stmt\Nop;
 use PhpParser\Node\Stmt\Return_;
+use PhpParser\Node\Stmt\TraitUse;
 use PhpParser\Node\Stmt\Use_;
 use PhpParser\NodeFinder;
 use SanderMuller\Richter\Support\AppFiles;
@@ -24,13 +25,16 @@ use SanderMuller\Richter\Support\AppFiles;
  * A changed include can make an included file's functions, constants or load-time code reach every
  * later test in the process, so {@see TestSupportUsers} gives up on an include it cannot follow. An
  * include here is one it need not follow: its path is `base_path()` of a literal, and the file on
- * disk only imports and returns an anonymous class built with no arguments and no constructor. It
- * declares no name and runs no code of its own when it is loaded.
+ * disk only imports and returns an anonymous class built with no arguments and no constructor of
+ * its own, of a trait or of a parent other than Laravel's `Migration`. It declares no name and runs
+ * no code when it is loaded.
  *
  * @internal
  */
 final class InertIncludes
 {
+    private const string MIGRATION = 'Illuminate\\Database\\Migrations\\Migration';
+
     /** How many includes in the source load an inert file. None without a project root to read from. */
     public static function count(string $source, ?string $projectRoot): int
     {
@@ -74,7 +78,7 @@ final class InertIncludes
     private static function isInert(string $file): bool
     {
         $source = is_file($file) ? file_get_contents($file) : false;
-        $statements = $source === false ? null : AppFiles::parse($source);
+        $statements = $source === false ? null : AppFiles::parseResolved($source);
 
         if ($statements === null) {
             return false;
@@ -89,6 +93,17 @@ final class InertIncludes
 
         $new = array_values($returns)[0]->expr;
 
-        return $new instanceof New_ && $new->class instanceof Class_ && $new->args === [] && $new->class->getMethod('__construct') === null;
+        return $new instanceof New_ && $new->class instanceof Class_ && $new->args === [] && self::constructsNothing($new->class);
+    }
+
+    /**
+     * No constructor runs when the class is built: it declares none, uses no trait, and has no
+     * parent but Laravel's `Migration`, which declares none either. An app parent or a trait could.
+     */
+    private static function constructsNothing(Class_ $class): bool
+    {
+        return $class->getMethod('__construct') === null
+            && ! array_any($class->stmts, static fn (Stmt $stmt): bool => $stmt instanceof TraitUse)
+            && (! $class->extends instanceof Name || AppFiles::resolveName($class->extends) === self::MIGRATION);
     }
 }

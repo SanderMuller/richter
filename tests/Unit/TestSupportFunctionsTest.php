@@ -419,6 +419,9 @@ final class TestSupportFunctionsTest extends TestCase
         yield 'a migration that declares a function' => ["<?php\nfunction slugColumn(): string { return 'slug'; }\n\nreturn new class extends Illuminate\\Database\\Migrations\\Migration {};\n", false];
         yield 'a named migration class' => ["<?php\nclass AddSlugToPosts extends Illuminate\\Database\\Migrations\\Migration {}\n\nreturn new AddSlugToPosts();\n", false];
         yield 'an anonymous class with a constructor' => ["<?php\nreturn new class extends Illuminate\\Database\\Migrations\\Migration\n{\n    public function __construct() { putenv('MODE=test'); }\n};\n", false];
+        yield 'an app parent class, which can declare a constructor' => ["<?php\nreturn new class extends App\\Database\\BaseMigration {};\n", false];
+        yield 'a trait, which can declare a constructor' => ["<?php\nuse Illuminate\\Database\\Migrations\\Migration;\n\nreturn new class extends Migration\n{\n    use App\\Concerns\\PreparesSchema;\n};\n", false];
+        yield 'no parent class' => ["<?php\nreturn new class\n{\n    public function up(): void {}\n};\n", true];
         yield 'code beside the return' => ["<?php\nputenv('MODE=test');\n\nreturn new class extends Illuminate\\Database\\Migrations\\Migration {};\n", false];
     }
 
