@@ -153,8 +153,9 @@ return [
         // selection determinable, unless a test still loads one. With no list, a change to any
         // dev package in `composer.lock` makes the selection not determinable. Never list a
         // package that a test, a service provider or the framework can load, such as Faker or a
-        // mail or queue driver. `sandermuller/richter` itself is the exception: its provider
-        // loads nothing a test sees, so it can be listed unless a test names its commands or config.
+        // mail or queue driver. `sandermuller/richter` itself is the exception: its provider only
+        // registers commands, config and an MCP server, so it can be listed unless a test names
+        // its commands or config.
         'tooling_packages' => [],
     ],
 

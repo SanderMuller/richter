@@ -45,6 +45,9 @@ final class DevOnlyDependencyChange
 
     private const string RICHTER = 'sandermuller/richter';
 
+    /** Richter's own config: only richter reads it, and its comments name richter's commands. */
+    private const string RICHTER_CONFIG = 'config/richter.php';
+
     /** How a test reaches richter without its namespace: a command, or a config key. */
     private const array RICHTER_NEEDLES = ['richter:', "'richter", '"richter'];
 
@@ -153,16 +156,19 @@ final class DevOnlyDependencyChange
         $laravel = is_array($extra['laravel'] ?? null) ? $extra['laravel'] : [];
         $discovered = ($laravel['providers'] ?? []) !== [] || ($laravel['aliases'] ?? []) !== [];
 
-        // Richter's provider only registers its commands, its config and an MCP server, so its
-        // discovery loads nothing of its own that a test sees. What it requires stays loaded.
+        // Richter's provider registers its commands, its config and an MCP server. Any Artisan call
+        // in a test builds the commands, and none declares a constructor, so the discovery runs
+        // nothing a test sees. What richter requires stays loaded.
+        $skipped = $name === self::RICHTER ? [self::RICHTER_CONFIG] : [];
+
         return ($discovered && $name !== self::RICHTER && $undiscovered !== true && ! in_array($name, $undiscovered, true))
-            || ($name === self::RICHTER && $scan->namesAny(self::RICHTER_NEEDLES))
+            || ($name === self::RICHTER && $scan->namesAny(self::RICHTER_NEEDLES, $skipped))
             || ($autoload['files'] ?? []) !== []
             || isset($autoload['classmap'])
             || isset($extra['pest'])
             || ($package['type'] ?? null) === 'composer-plugin'
             || in_array($name, self::RUNNERS, true)
-            || $scan->namesPackage($name, $package)
+            || $scan->namesPackage($name, $package, $skipped)
             || (is_string($package['type'] ?? null) && isset(self::EXTENSION_HOSTS[$package['type']]) && $scan->namesTool(...self::EXTENSION_HOSTS[$package['type']]));
     }
 

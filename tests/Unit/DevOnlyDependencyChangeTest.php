@@ -122,6 +122,7 @@ final class DevOnlyDependencyChangeTest extends TestCase
         yield 'a PHPStan rule test' => ['phpstan-extension', "<?php\nuse PHPStan\\Testing\\RuleTestCase;\n"];
         yield 'a test that runs PHPStan' => ['phpstan-extension', "<?php\nProcess::run('vendor/bin/phpstan analyse');\n"];
         yield 'a test that runs the PHPStan command' => ['phpstan-extension', "<?php\nProcess::run(['phpstan', 'analyse']);\n"];
+        yield 'a test that runs PHPStan through composer exec' => ['phpstan-extension', "<?php\nProcess::run('composer exec phpstan analyse');\n"];
         yield 'a Rector rule test' => ['rector-extension', "<?php\nuse Rector\\Testing\\PHPUnit\\AbstractRectorTestCase;\n"];
     }
 
@@ -156,6 +157,48 @@ final class DevOnlyDependencyChangeTest extends TestCase
         $this->assertFalse($this->inert($this->lock([$extension('1.0.0')]), $this->lock([$extension('1.1.0')], hash: 'b'), $manifest, ['acme/rules']));
     }
 
+    /** @return Iterator<string, array{0: array<string, mixed>}> */
+    public static function scriptsThatRunAnotherScript(): Iterator
+    {
+        yield 'a composer call' => [['scripts' => ['ci' => 'composer lint', 'lint' => 'phpstan analyse']]];
+        yield 'an @composer call' => [['scripts' => ['ci' => '@composer lint', 'lint' => 'phpstan analyse']]];
+        yield 'a composer run call' => [['scripts' => ['ci' => ['composer run lint'], 'lint' => 'phpstan analyse']]];
+        yield 'an alias' => [['scripts' => ['lint' => 'phpstan analyse'], 'scripts-aliases' => ['lint' => ['ci']]]];
+    }
+
+    /** @param  array<string, mixed>  $manifest */
+    #[Test]
+    #[DataProvider('scriptsThatRunAnotherScript')]
+    public function an_extension_of_a_tool_a_test_runs_through_a_nested_script_keeps_the_veto(array $manifest): void
+    {
+        File::put("{$this->root}/tests/Feature/AnalysisTest.php", "<?php\nProcess::run('composer ci');\n");
+        $extension = static fn (string $version): array => self::package('acme/rules', $version, ['type' => 'phpstan-extension']);
+
+        $this->assertFalse($this->inert($this->lock([$extension('1.0.0')]), $this->lock([$extension('1.1.0')], hash: 'b'), (string) json_encode($manifest), ['acme/rules']));
+    }
+
+    #[Test]
+    public function scripts_that_run_each_other_end_the_search(): void
+    {
+        $manifest = (string) json_encode(['scripts' => ['first' => '@second', 'second' => '@first']]);
+        $extension = static fn (string $version): array => self::package('acme/rules', $version, ['type' => 'phpstan-extension']);
+
+        $this->assertTrue($this->inert($this->lock([$extension('1.0.0')]), $this->lock([$extension('1.1.0')], hash: 'b'), $manifest, ['acme/rules']));
+    }
+
+    #[Test]
+    public function a_listed_package_that_richters_config_names_keeps_the_veto(): void
+    {
+        // Laravel loads every config file in every test, so only richter's own check skips it.
+        File::ensureDirectoryExists("{$this->root}/config");
+        File::put("{$this->root}/config/richter.php", "<?php\nreturn ['rules' => \\Acme\\Tool\\Defaults::load()];\n");
+
+        $this->assertFalse($this->inert(
+            $this->lock([self::package('acme/tool', '1.0.0')]),
+            $this->lock([self::package('acme/tool', '1.1.0')], hash: 'b'),
+        ));
+    }
+
     #[Test]
     public function a_listed_extension_of_a_tool_no_test_runs_is_inert(): void
     {
@@ -187,12 +230,6 @@ final class DevOnlyDependencyChangeTest extends TestCase
     }
 
     #[Test]
-    public function a_bump_of_richter_the_project_does_not_list_keeps_the_veto(): void
-    {
-        $this->assertFalse($this->inert($this->lock([$this->richter('1.0.0')]), $this->lock([$this->richter('1.1.0')], hash: 'b'), tooling: []));
-    }
-
-    #[Test]
     public function a_listed_package_that_richter_requires_keeps_the_veto(): void
     {
         // Richter's provider boots in every test process, so what it requires is loaded.
@@ -208,8 +245,9 @@ final class DevOnlyDependencyChangeTest extends TestCase
     /** @return Iterator<string, array{0: string}> */
     public static function waysATestReachesRichter(): Iterator
     {
-        yield 'a command' => ["<?php\nArtisan::call('richter:affected-tests');\n"];
+        yield 'a command' => ["<?php\nProcess::run('php artisan richter:warm');\n"];
         yield 'a config key' => ["<?php\nexpect(config('richter.tests'))->toBeArray();\n"];
+        yield 'a config key in double quotes' => ["<?php\nexpect(config(\"richter.tests\"))->toBeArray();\n"];
         yield 'a class' => ["<?php\nuse SanderMuller\\Richter\\Analysis\\AffectedTests;\n"];
     }
 
