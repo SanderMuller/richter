@@ -122,6 +122,7 @@ final class DevOnlyDependencyChangeTest extends TestCase
         yield 'a PHPStan rule test' => ['phpstan-extension', "<?php\nuse PHPStan\\Testing\\RuleTestCase;\n"];
         yield 'a test that runs PHPStan' => ['phpstan-extension', "<?php\nProcess::run('vendor/bin/phpstan analyse');\n"];
         yield 'a test that runs the PHPStan command' => ['phpstan-extension', "<?php\nProcess::run(['phpstan', 'analyse']);\n"];
+        yield 'a test that runs a PHPStan wrapper' => ['phpstan-extension', "<?php\nexec('phpstan_wrapper');\n"];
         yield 'a test that runs PHPStan through composer exec' => ['phpstan-extension', "<?php\nProcess::run('composer exec -- phpstan analyse');\n"];
         yield 'a Rector rule test' => ['rector-extension', "<?php\nuse Rector\\Testing\\PHPUnit\\AbstractRectorTestCase;\n"];
     }
@@ -146,6 +147,10 @@ final class DevOnlyDependencyChangeTest extends TestCase
         yield 'composer run-script' => ["Process::run('composer run-script check')"];
         yield 'an option before the script' => ["Process::run('composer -q check')"];
         yield 'an option before the script name' => ["Process::run('composer run-script --timeout=0 check')"];
+        yield 'the script as its own argument' => ["new Process([\$bin, 'check'])"];
+        yield 'composer.phar' => ["new Process(['php', 'composer.phar', 'run'])"];
+        yield 'the Composer binary from the environment' => ["new Process([getenv('COMPOSER_BINARY'), 'run'])"];
+        yield 'a quoted alias' => ["new Process([\$bin, 'stan'])"];
     }
 
     #[Test]
@@ -153,7 +158,7 @@ final class DevOnlyDependencyChangeTest extends TestCase
     public function an_extension_of_a_tool_a_test_runs_through_a_composer_script_keeps_the_veto(string $run): void
     {
         File::put("{$this->root}/tests/Feature/AnalysisTest.php", "<?php\n{$run};\n");
-        $manifest = (string) json_encode(['scripts' => ['check' => ['@lint', 'phpunit'], 'lint' => '@php vendor/bin/phpstan analyse']]);
+        $manifest = (string) json_encode(['scripts' => ['check' => ['@lint', 'phpunit'], 'lint' => '@php vendor/bin/phpstan analyse'], 'scripts-aliases' => ['check' => ['stan']]]);
         $extension = static fn (string $version): array => self::package('acme/rules', $version, ['type' => 'phpstan-extension']);
 
         $this->assertFalse($this->inert($this->lock([$extension('1.0.0')]), $this->lock([$extension('1.1.0')], hash: 'b'), $manifest, ['acme/rules']));
@@ -179,6 +184,26 @@ final class DevOnlyDependencyChangeTest extends TestCase
         $extension = static fn (string $version): array => self::package('acme/rules', $version, ['type' => 'phpstan-extension']);
 
         $this->assertFalse($this->inert($this->lock([$extension('1.0.0')]), $this->lock([$extension('1.1.0')], hash: 'b'), (string) json_encode($manifest), ['acme/rules']));
+    }
+
+    #[Test]
+    public function a_quoted_script_that_runs_the_tool_through_an_alias_keeps_the_veto(): void
+    {
+        File::put("{$this->root}/tests/Feature/AnalysisTest.php", "<?php\nnew Process([\$bin, 'ci']);\n");
+        $manifest = (string) json_encode(['scripts' => ['ci' => 'composer -q check&&echo ok', 'lint' => 'phpstan analyse'], 'scripts-aliases' => ['lint' => ['check']]]);
+        $extension = static fn (string $version): array => self::package('acme/rules', $version, ['type' => 'phpstan-extension']);
+
+        $this->assertFalse($this->inert($this->lock([$extension('1.0.0')]), $this->lock([$extension('1.1.0')], hash: 'b'), $manifest, ['acme/rules']));
+    }
+
+    #[Test]
+    public function a_quoted_script_that_does_not_run_the_tool_is_inert(): void
+    {
+        File::put("{$this->root}/tests/Feature/SetupTest.php", "<?php\nexpect(['setup', 'test'])->toHaveCount(2);\n");
+        $manifest = (string) json_encode(['scripts' => ['setup' => 'php artisan key:generate', 'test' => 'phpunit', 'lint' => 'phpstan analyse']]);
+        $extension = static fn (string $version): array => self::package('acme/rules', $version, ['type' => 'phpstan-extension']);
+
+        $this->assertTrue($this->inert($this->lock([$extension('1.0.0')]), $this->lock([$extension('1.1.0')], hash: 'b'), $manifest, ['acme/rules']));
     }
 
     #[Test]

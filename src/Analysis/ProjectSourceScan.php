@@ -15,21 +15,27 @@ use SplFileInfo;
 final class ProjectSourceScan
 {
     /** The project files a namespace check reads; other files cannot name a class for PHP. */
-    private const array SOURCE_EXTENSIONS = ['php', 'xml'];
+    private const array SOURCE_EXTENSIONS = ['php', 'phpt', 'xml'];
 
     /** Where the project names a class a test can load. */
     private const array PROJECT_DIRECTORIES = ['app', 'bootstrap', 'config', 'database', 'routes', 'tests', 'resources/views'];
 
-    private const array PROJECT_FILES = ['phpunit.xml', 'phpunit.xml.dist', 'artisan'];
+    private const array PROJECT_FILES = ['phpunit.xml', 'phpunit.xml.dist', 'phpunit.dist.xml', 'artisan'];
 
-    /** `composer` as a command, not as `composer.json` or a `vendor/composer/` path. */
-    private const string COMPOSER_COMMAND = '/(?<![\\w.-])composer(?![\\w.\\/-])/i';
+    /**
+     * `composer` as a command, `composer.phar` and `COMPOSER_BINARY` included, not as
+     * `composer.json`, `composer.lock` or a `vendor/composer/` path.
+     */
+    private const string COMPOSER_COMMAND = '/(?<![\\w.-])composer(?!\\.(?:json|lock)\\b|[a-z0-9\\/-])/i';
 
     /** The caches Laravel builds: they name every discovered package and mirror the files read here. */
     private const string LARAVEL_CACHE = 'bootstrap/cache/';
 
     /** @var array<string, string>|null  project-relative path => source */
     private ?array $sources = null;
+
+    /** @var list<string>|null each source with its comments left out */
+    private ?array $code = null;
 
     private bool $read = false;
 
@@ -75,14 +81,18 @@ final class ProjectSourceScan
      * `@phpstan-type` included, does not count. Also true when a file cannot be read.
      *
      * Words, not spellings: an option, an alias, a nested script or a shell separator still leaves
-     * the tool's name or Composer's name in the file.
+     * the tool's name or Composer's name in the file. The quoted name or alias of a script that
+     * runs the tool counts too, because `[$bin, 'lint']` names neither. Only the start of the tool's name is bounded, so
+     * a wrapper such as `phpstan_wrapper` counts.
      */
     public function namesTool(string $tool): bool
     {
-        $patterns = ['/(?<!\w)' . preg_quote($tool, '/') . '(?!\w)/i'];
+        $patterns = ['/(?<!\w)' . preg_quote($tool, '/') . '/i'];
 
-        if ($this->aScriptRuns($tool)) {
-            $patterns[] = self::COMPOSER_COMMAND;
+        $running = $this->scriptsRunning($tool);
+
+        if ($running !== []) {
+            $patterns = [...$patterns, self::COMPOSER_COMMAND, ...array_map(static fn (string $script): string => '/[\'"]' . preg_quote($script, '/') . '[\'"]/', $running)];
         }
 
         return $this->matchesAny($patterns);
@@ -118,10 +128,16 @@ final class ProjectSourceScan
     {
         $sources = $this->sources();
 
-        return $sources === null || array_any($sources, static fn (string $source): bool => array_any($patterns, static fn (string $pattern): bool => preg_match($pattern, self::withoutComments($source)) === 1));
+        if ($sources === null) {
+            return true;
+        }
+
+        $this->code ??= array_values(array_map($this->withoutComments(...), $sources));
+
+        return array_any($this->code, static fn (string $code): bool => array_any($patterns, static fn (string $pattern): bool => preg_match($pattern, $code) === 1));
     }
 
-    private static function withoutComments(string $source): string
+    private function withoutComments(string $source): string
     {
         $tokens = array_filter(token_get_all($source), static fn (array|string $token): bool => ! is_array($token) || ! in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true));
 
@@ -203,12 +219,36 @@ final class ProjectSourceScan
         return $files;
     }
 
-    /** Whether a command of a root Composer script names the tool. */
-    private function aScriptRuns(string $tool): bool
+    /**
+     * The names and aliases of the root Composer scripts that run the tool, directly or through
+     * another script. Any word of a command that names such a script counts, so `@lint`,
+     * `composer -q lint` and `lint&&echo` all do; a wider match only keeps a veto.
+     *
+     * @return list<string>
+     */
+    private function scriptsRunning(string $tool): array
     {
-        $commands = is_array($this->manifest['scripts'] ?? null) ? $this->manifest['scripts'] : [];
+        $scripts = is_array($this->manifest['scripts'] ?? null) ? $this->manifest['scripts'] : [];
+        $aliases = is_array($this->manifest['scripts-aliases'] ?? null) ? $this->manifest['scripts-aliases'] : [];
+        $words = [];
 
-        return array_any(array_merge(...array_map(static fn (mixed $command): array => is_array($command) ? $command : [$command], array_values($commands))), static fn (mixed $command): bool => is_string($command) && stripos($command, $tool) !== false);
+        foreach ($scripts as $script => $commands) {
+            $words[(string) $script] = array_map(
+                static fn (string $word): string => ltrim($word, '@'),
+                explode(' ', preg_replace('/[\s;&|\'"()]+/', ' ', implode(' ', array_filter(is_array($commands) ? $commands : [$commands], is_string(...)))) ?? ''),
+            );
+        }
+
+        $names = static fn (string $script): array => [$script, ...array_values(array_filter(is_array($aliases[$script] ?? null) ? $aliases[$script] : [], is_string(...)))];
+        $running = array_keys(array_filter($words, static fn (array $commandWords): bool => array_any($commandWords, static fn (string $word): bool => stripos($word, $tool) !== false)));
+
+        do {
+            $known = array_merge(...array_map($names, array_map(strval(...), $running)));
+            $more = array_keys(array_filter($words, static fn (array $commandWords, int|string $script): bool => ! in_array($script, $running, true) && array_intersect($commandWords, $known) !== [], ARRAY_FILTER_USE_BOTH));
+            $running = [...$running, ...$more];
+        } while ($more !== []);
+
+        return array_merge(...array_map($names, array_map(strval(...), $running)));
     }
 
     /**
