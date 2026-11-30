@@ -14,7 +14,7 @@ use SplFileInfo;
  */
 final class ProjectSourceScan
 {
-    /** The project files the scan reads: PHP code, PHPUnit's `.phpt` tests and XML config. */
+    /** The files the scan reads in a directory: PHP code, PHPUnit's `.phpt` tests and XML config. A named file is read whatever its extension. */
     private const array SOURCE_EXTENSIONS = ['php', 'phpt', 'xml'];
 
     /** Where the project names a class a test can load. */
@@ -76,14 +76,14 @@ final class ProjectSourceScan
     }
 
     /**
-     * True when a project file names a tool as a word, as its namespace or its binary does, or runs
+     * True when a project file names a tool at the start of a word, as its namespace or its binary does, or runs
      * Composer while a root Composer script runs the tool. A comment, a docblock tag such as
      * `@phpstan-type` included, does not count. Also true when a file cannot be read.
      *
-     * Words, not spellings: an option, an alias, a nested script or a shell separator still leaves
-     * the tool's name or Composer's name in the file. The quoted name or alias of a script that
-     * runs the tool counts too, because `[$bin, 'lint']` names neither. Only the start of the tool's name is bounded, so
-     * a wrapper such as `phpstan_wrapper` counts.
+     * The name, not a spelling: an option, an alias, a nested script or a shell separator still
+     * leaves the tool's name or Composer's name in the file. The quoted name or alias of a script
+     * that runs the tool counts too, because `[$bin, 'lint']` names neither. Only the start of the
+     * tool's name is bounded, so a wrapper such as `phpstan_wrapper` counts.
      */
     public function namesTool(string $tool): bool
     {
@@ -178,7 +178,13 @@ final class ProjectSourceScan
         $sources = [];
 
         foreach (array_unique($files) as $file) {
-            $path = str_replace('\\', '/', substr($file, strlen($this->projectRoot) + 1));
+            $path = substr($file, strlen($this->projectRoot) + 1);
+
+            // Only Windows separates paths with a backslash. On Unix it is part of a file name, so
+            // `bootstrap/cache\boot.php` sits in bootstrap/ and must not match the cache skip.
+            if (DIRECTORY_SEPARATOR === '\\') {
+                $path = str_replace('\\', '/', $path);
+            }
 
             if (str_starts_with($path, self::LARAVEL_CACHE)) {
                 continue;

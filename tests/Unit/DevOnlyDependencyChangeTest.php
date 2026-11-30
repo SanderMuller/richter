@@ -5,6 +5,7 @@ namespace SanderMuller\Richter\Tests\Unit;
 use Illuminate\Support\Facades\File;
 use Iterator;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RequiresOperatingSystem;
 use PHPUnit\Framework\Attributes\Test;
 use SanderMuller\Richter\Analysis\DevOnlyDependencyChange;
 use SanderMuller\Richter\Tests\TestCase;
@@ -243,6 +244,21 @@ final class DevOnlyDependencyChangeTest extends TestCase
         $this->assertTrue($this->inert(
             $this->lock([self::package('acme/rector-preset', '1.0.0')]),
             $this->lock([self::package('acme/rector-preset', '1.1.0')], hash: 'b'),
+        ));
+    }
+
+    #[Test]
+    #[RequiresOperatingSystem('Darwin|Linux')]
+    public function a_file_whose_name_holds_a_backslash_is_not_read_as_laravels_package_cache(): void
+    {
+        // On Unix a backslash is part of the file name, so this file sits directly in bootstrap/.
+        File::ensureDirectoryExists("{$this->root}/bootstrap");
+        File::put("{$this->root}/bootstrap/cache\\boot.php", "<?php\n\\Acme\\Rules\\Thing::boot();\n");
+
+        $this->assertFalse($this->inert(
+            $this->lock([self::package('acme/rules', '1.0.0')]),
+            $this->lock([self::package('acme/rules', '1.1.0')], hash: 'b'),
+            tooling: ['acme/rules'],
         ));
     }
 
