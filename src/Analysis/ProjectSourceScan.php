@@ -7,14 +7,14 @@ use RecursiveIteratorIterator;
 use SplFileInfo;
 
 /**
- * Whether the project's own code, config or tests name a package's namespace. The files are read
+ * Whether the project's own code, config or tests name a package or a tool. The files are read
  * once, on the first question.
  *
  * @internal
  */
 final class ProjectSourceScan
 {
-    /** The project files a namespace check reads; other files cannot name a class for PHP. */
+    /** The project files the scan reads: PHP code, PHPUnit's `.phpt` tests and XML config. */
     private const array SOURCE_EXTENSIONS = ['php', 'phpt', 'xml'];
 
     /** Where the project names a class a test can load. */
@@ -178,7 +178,7 @@ final class ProjectSourceScan
         $sources = [];
 
         foreach (array_unique($files) as $file) {
-            $path = substr($file, strlen($this->projectRoot) + 1);
+            $path = str_replace('\\', '/', substr($file, strlen($this->projectRoot) + 1));
 
             if (str_starts_with($path, self::LARAVEL_CACHE)) {
                 continue;

@@ -298,14 +298,14 @@ Some files are loaded whatever the code names, so they always make the selection
 - Laravel discovers its service provider or alias, unless the package is richter. A package richter requires still counts as loaded;
 - Composer autoloads its files or a classmap;
 - it is a Pest or Composer plugin;
-- it is a PHPStan or Rector extension, and your code or tests name `phpstan` or `rector` as a word, as `PHPStan\`, `vendor/bin/phpstan` and `['phpstan', 'analyse']` do. A comment, such as a `@phpstan-type` docblock, does not count. It also counts as loaded when one of your Composer scripts runs the tool, directly or through another script, and your code or tests run Composer or quote that script's name or alias;
+- it is a PHPStan or Rector extension, and your code or tests name `phpstan` or `rector` at the start of a word, as `PHPStan\`, `vendor/bin/phpstan` and `['phpstan', 'analyse']` do. A comment, such as a `@phpstan-type` docblock, does not count. It also counts as loaded when one of your Composer scripts runs the tool, directly or through another script, and your code or tests run Composer or quote that script's name or alias;
 - it is richter, and your code or tests name one of its commands or its config, such as `richter:affected-tests` or `config('richter.tests')`;
 - your application, config, routes, tests, views, PHPUnit config or autoload paths name its namespace, its package name or one of its binaries;
 - a loaded package requires it.
 
-richter does not read Laravel's `bootstrap/cache/` for this, because the cache names every discovered package and the discovery has its own check above. For richter itself, it also does not read `config/richter.php`. Any Artisan call in a test, such as the `migrate:fresh` of `RefreshDatabase`, builds richter's commands, and richter declares no constructor in them. A test that lists every Artisan command or prints the whole config still sees a richter bump without naming richter, so do not list richter when a test does that.
+richter does not read Laravel's `bootstrap/cache/` for this, because the cache names every discovered package and the discovery has its own check above. For richter itself, it also does not read `config/richter.php`. Any Artisan call in a test, such as the `migrate:fresh` of `RefreshDatabase`, builds richter's commands, and the installed richter declares no constructor in them. A bump that also changes a package richter requires keeps the veto. A test that lists every Artisan command or prints the whole config still sees a richter bump without naming richter, so do not list richter when a test does that.
 
-The scan reads only PHP, `.phpt` and XML files in the places listed above. It does not see a tool that a test reaches through another runner, such as GrumPHP, CaptainHook, `make` or a shell script, through a name it builds from parts, or through an `.env` value. Do not list an extension when your tests run its tool like that.
+The scan reads only PHP, `.phpt` and XML files in the places listed above, and it cannot see every way a test runs a tool: another runner such as GrumPHP, CaptainHook, `make` or a shell script, a name built from parts, and an `.env` value all hide it. The scan is a backstop, not proof. List an extension only when no test runs its tool.
 
 Every production package counts as loaded. `composer.json` is the exception only when nothing but `require-dev` changes and `composer.lock` is committed on both sides, because the lock decides what is installed.
 

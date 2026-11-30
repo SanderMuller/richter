@@ -117,6 +117,24 @@ final class DevOnlyDependencyChangeTest extends TestCase
     }
 
     /** @return Iterator<string, array{0: string, 1: string}> */
+    public static function otherFilesThatRunTheTool(): Iterator
+    {
+        yield 'a phpt test' => ['tests/Analysis/run.phpt', "--TEST--\nruns\n--FILE--\n<?php\npassthru('vendor/bin/phpstan');\n"];
+        yield 'phpunit.dist.xml' => ['phpunit.dist.xml', "<phpunit><php><env name=\"ANALYSER\" value=\"vendor/bin/phpstan\"/></php></phpunit>\n"];
+    }
+
+    #[Test]
+    #[DataProvider('otherFilesThatRunTheTool')]
+    public function an_extension_of_a_tool_another_test_file_runs_keeps_the_veto(string $file, string $source): void
+    {
+        File::ensureDirectoryExists(dirname("{$this->root}/{$file}"));
+        File::put("{$this->root}/{$file}", $source);
+        $extension = static fn (string $version): array => self::package('acme/rules', $version, ['type' => 'phpstan-extension']);
+
+        $this->assertFalse($this->inert($this->lock([$extension('1.0.0')]), $this->lock([$extension('1.1.0')], hash: 'b'), tooling: ['acme/rules']));
+    }
+
+    /** @return Iterator<string, array{0: string, 1: string}> */
     public static function toolsUnderTest(): Iterator
     {
         yield 'a PHPStan rule test' => ['phpstan-extension', "<?php\nuse PHPStan\\Testing\\RuleTestCase;\n"];
