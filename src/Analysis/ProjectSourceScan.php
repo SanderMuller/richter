@@ -63,12 +63,19 @@ final class ProjectSourceScan
     }
 
     /**
-     * True when a project file names a namespace, written with single or doubled backslashes, or a
-     * path, and also when a file cannot be read.
+     * True when a project file names a tool: its namespace, written with single or doubled
+     * backslashes, its binary, the tool as the start of a quoted command, or a Composer script that
+     * runs it. Also true when a file cannot be read.
      */
-    public function namesNamespaceOrPath(string $namespace, string $path): bool
+    public function namesTool(string $namespace, string $tool): bool
     {
-        return $this->namesAny([$namespace, str_replace('\\', '\\\\', $namespace), $path]);
+        $needles = [$namespace, str_replace('\\', '\\\\', $namespace), "bin/{$tool}", "'{$tool}", "\"{$tool}"];
+
+        foreach ($this->scriptsRunning($tool) as $script) {
+            $needles = [...$needles, "composer {$script}", "'{$script}'", "\"{$script}\""];
+        }
+
+        return $this->namesAny($needles);
     }
 
     /** @param  array<string>  $needles */
@@ -152,6 +159,34 @@ final class ProjectSourceScan
         }
 
         return $files;
+    }
+
+    /**
+     * The root manifest's Composer scripts that run a tool, directly or through another script.
+     *
+     * @return list<string>
+     */
+    private function scriptsRunning(string $tool): array
+    {
+        $scripts = is_array($this->manifest['scripts'] ?? null) ? $this->manifest['scripts'] : [];
+
+        return array_values(array_filter(array_map(strval(...), array_keys($scripts)), fn (string $script): bool => $this->scriptRuns($scripts, $script, $tool, [])));
+    }
+
+    /**
+     * @param  array<mixed>  $scripts
+     * @param  list<string>  $seen
+     */
+    private function scriptRuns(array $scripts, string $script, string $tool, array $seen): bool
+    {
+        if (in_array($script, $seen, true)) {
+            return false;
+        }
+
+        $commands = is_array($scripts[$script] ?? null) ? $scripts[$script] : [$scripts[$script] ?? null];
+
+        return array_any($commands, fn (mixed $command): bool => is_string($command) && (str_contains($command, $tool)
+            || (str_starts_with($command, '@') && $this->scriptRuns($scripts, explode(' ', substr($command, 1))[0], $tool, [...$seen, $script]))));
     }
 
     /**

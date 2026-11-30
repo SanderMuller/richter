@@ -121,6 +121,7 @@ final class DevOnlyDependencyChangeTest extends TestCase
     {
         yield 'a PHPStan rule test' => ['phpstan-extension', "<?php\nuse PHPStan\\Testing\\RuleTestCase;\n"];
         yield 'a test that runs PHPStan' => ['phpstan-extension', "<?php\nProcess::run('vendor/bin/phpstan analyse');\n"];
+        yield 'a test that runs the PHPStan command' => ['phpstan-extension', "<?php\nProcess::run(['phpstan', 'analyse']);\n"];
         yield 'a Rector rule test' => ['rector-extension', "<?php\nuse Rector\\Testing\\PHPUnit\\AbstractRectorTestCase;\n"];
     }
 
@@ -136,11 +137,24 @@ final class DevOnlyDependencyChangeTest extends TestCase
     }
 
     #[Test]
-    public function a_listed_extension_of_a_tool_no_test_runs_is_inert(): void
+    public function an_extension_of_a_tool_a_test_runs_through_a_composer_script_keeps_the_veto(): void
     {
+        File::put("{$this->root}/tests/Feature/AnalysisTest.php", "<?php\nProcess::run(['composer', 'check']);\n");
+        $manifest = (string) json_encode(['scripts' => ['check' => ['@lint', 'phpunit'], 'lint' => '@php vendor/bin/phpstan analyse']]);
         $extension = static fn (string $version): array => self::package('acme/rules', $version, ['type' => 'phpstan-extension']);
 
-        $this->assertTrue($this->inert($this->lock([$extension('1.0.0')]), $this->lock([$extension('1.1.0')], hash: 'b'), tooling: ['acme/rules']));
+        $this->assertFalse($this->inert($this->lock([$extension('1.0.0')]), $this->lock([$extension('1.1.0')], hash: 'b'), $manifest, ['acme/rules']));
+    }
+
+    #[Test]
+    public function a_listed_extension_of_a_tool_no_test_runs_is_inert(): void
+    {
+        // A docblock tag names the tool without running it.
+        File::put("{$this->root}/tests/Feature/RowTest.php", "<?php\n/** @phpstan-type Row array{id: int} */\nfinal class RowTest {}\n");
+        $manifest = (string) json_encode(['scripts' => ['check' => '@lint', 'lint' => 'phpstan analyse']]);
+        $extension = static fn (string $version): array => self::package('acme/rules', $version, ['type' => 'phpstan-extension']);
+
+        $this->assertTrue($this->inert($this->lock([$extension('1.0.0')]), $this->lock([$extension('1.1.0')], hash: 'b'), $manifest, ['acme/rules']));
     }
 
     #[Test]

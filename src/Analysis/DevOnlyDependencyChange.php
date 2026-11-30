@@ -38,10 +38,10 @@ final class DevOnlyDependencyChange
     private const array RUNNERS = ['brianium/paratest'];
 
     /**
-     * Extension type => the tool's namespace and binary. A test that runs the tool, or tests the
+     * Extension type => the tool's namespace and command. A test that runs the tool, or tests the
      * project's own rules, uses the project's config, which loads every installed extension.
      */
-    private const array EXTENSION_HOSTS = ['phpstan-extension' => ['PHPStan\\', 'bin/phpstan'], 'rector-extension' => ['Rector\\', 'bin/rector']];
+    private const array EXTENSION_HOSTS = ['phpstan-extension' => ['PHPStan\\', 'phpstan'], 'rector-extension' => ['Rector\\', 'rector']];
 
     /**
      * @param  list<string>  $files  changed files no lane read
@@ -150,7 +150,7 @@ final class DevOnlyDependencyChange
             || ($package['type'] ?? null) === 'composer-plugin'
             || in_array($name, self::RUNNERS, true)
             || $scan->namesPackage($name, $package)
-            || (is_string($package['type'] ?? null) && isset(self::EXTENSION_HOSTS[$package['type']]) && $scan->namesNamespaceOrPath(...self::EXTENSION_HOSTS[$package['type']]));
+            || (is_string($package['type'] ?? null) && isset(self::EXTENSION_HOSTS[$package['type']]) && $scan->namesTool(...self::EXTENSION_HOSTS[$package['type']]));
     }
 
     /**
