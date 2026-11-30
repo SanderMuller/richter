@@ -251,7 +251,6 @@ final class DevOnlyDependencyChangeTest extends TestCase
     #[RequiresOperatingSystem('Darwin|Linux')]
     public function a_file_whose_name_holds_a_backslash_is_not_read_as_laravels_package_cache(): void
     {
-        // On Unix a backslash is part of the file name, so this file sits directly in bootstrap/.
         File::ensureDirectoryExists("{$this->root}/bootstrap");
         File::put("{$this->root}/bootstrap/cache\\boot.php", "<?php\n\\Acme\\Rules\\Thing::boot();\n");
 
