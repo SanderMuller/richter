@@ -17,7 +17,7 @@ use SanderMuller\Richter\Support\RichterConfig;
  * framework loads Faker through `class_exists()`, a test can run a tool's binary, and a rule test
  * loads every extension through the project's config. No scan finds every such path, so with no
  * list every lock change keeps the veto. A listed package still counts as loaded when Laravel discovers its service provider or
- * alias, when Composer's autoloader includes its files or a classmap, when Pest or Composer runs it
+ * alias, richter's own aside, when Composer's autoloader includes its files or a classmap, when Pest or Composer runs it
  * as a plugin, when the project's own code, config or tests name its namespace, its package name or
  * one of its binaries, or when a loaded package requires it. Every production package counts as loaded.
  *
@@ -42,6 +42,11 @@ final class DevOnlyDependencyChange
      * project's own rules, uses the project's config, which loads every installed extension.
      */
     private const array EXTENSION_HOSTS = ['phpstan-extension' => ['PHPStan\\', 'phpstan'], 'rector-extension' => ['Rector\\', 'rector']];
+
+    private const string RICHTER = 'sandermuller/richter';
+
+    /** How a test reaches richter without its namespace: a command, or a config key. */
+    private const array RICHTER_NEEDLES = ['richter:', "'richter", '"richter'];
 
     /**
      * @param  list<string>  $files  changed files no lane read
@@ -143,7 +148,10 @@ final class DevOnlyDependencyChange
         $laravel = is_array($extra['laravel'] ?? null) ? $extra['laravel'] : [];
         $discovered = ($laravel['providers'] ?? []) !== [] || ($laravel['aliases'] ?? []) !== [];
 
-        return ($discovered && $undiscovered !== true && ! in_array($name, $undiscovered, true))
+        // Richter's provider registers its commands, its config and an MCP server, and the run
+        // that asks this question booted it, so the discovery alone loads nothing a test sees.
+        return ($discovered && $name !== self::RICHTER && $undiscovered !== true && ! in_array($name, $undiscovered, true))
+            || ($name === self::RICHTER && $scan->namesAny(self::RICHTER_NEEDLES))
             || ($autoload['files'] ?? []) !== []
             || isset($autoload['classmap'])
             || isset($extra['pest'])

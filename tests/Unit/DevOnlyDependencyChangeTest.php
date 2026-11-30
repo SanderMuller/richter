@@ -157,6 +157,48 @@ final class DevOnlyDependencyChangeTest extends TestCase
         $this->assertTrue($this->inert($this->lock([$extension('1.0.0')]), $this->lock([$extension('1.1.0')], hash: 'b'), $manifest, ['acme/rules']));
     }
 
+    /** @return array<string, mixed> */
+    private function richter(string $version): array
+    {
+        return self::package('sandermuller/richter', $version, ['autoload' => ['psr-4' => ['SanderMuller\\Richter\\' => 'src/']], 'extra' => ['laravel' => ['providers' => ['SanderMuller\\Richter\\RichterServiceProvider']]]]);
+    }
+
+    #[Test]
+    public function a_bump_of_listed_richter_is_inert(): void
+    {
+        // Richter's own config names its commands, and only richter reads it. Laravel's package
+        // cache names every discovered package.
+        File::ensureDirectoryExists("{$this->root}/config");
+        File::put("{$this->root}/config/richter.php", "<?php\n// Read by richter:affected-tests.\nreturn [];\n");
+        File::ensureDirectoryExists("{$this->root}/bootstrap/cache");
+        File::put("{$this->root}/bootstrap/cache/packages.php", "<?php return ['sandermuller/richter' => ['providers' => []]];\n");
+
+        $this->assertTrue($this->inert($this->lock([$this->richter('1.0.0')]), $this->lock([$this->richter('1.1.0')], hash: 'b'), tooling: ['sandermuller/richter']));
+    }
+
+    #[Test]
+    public function a_bump_of_richter_the_project_does_not_list_keeps_the_veto(): void
+    {
+        $this->assertFalse($this->inert($this->lock([$this->richter('1.0.0')]), $this->lock([$this->richter('1.1.0')], hash: 'b'), tooling: []));
+    }
+
+    /** @return Iterator<string, array{0: string}> */
+    public static function waysATestReachesRichter(): Iterator
+    {
+        yield 'a command' => ["<?php\nArtisan::call('richter:affected-tests');\n"];
+        yield 'a config key' => ["<?php\nexpect(config('richter.tests'))->toBeArray();\n"];
+        yield 'a class' => ["<?php\nuse SanderMuller\\Richter\\Analysis\\AffectedTests;\n"];
+    }
+
+    #[Test]
+    #[DataProvider('waysATestReachesRichter')]
+    public function a_bump_of_listed_richter_that_a_test_reaches_keeps_the_veto(string $test): void
+    {
+        File::put("{$this->root}/tests/Feature/SelectionTest.php", $test);
+
+        $this->assertFalse($this->inert($this->lock([$this->richter('1.0.0')]), $this->lock([$this->richter('1.1.0')], hash: 'b'), tooling: ['sandermuller/richter']));
+    }
+
     #[Test]
     public function tooling_that_a_file_in_an_autoload_path_names_keeps_the_veto(): void
     {

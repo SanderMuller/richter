@@ -22,6 +22,12 @@ final class ProjectSourceScan
 
     private const array PROJECT_FILES = ['phpunit.xml', 'phpunit.xml.dist', 'artisan'];
 
+    /**
+     * Files no test reads for a name: richter's own config, which names richter's commands, and the
+     * caches Laravel builds, which name every discovered package and every config value.
+     */
+    private const array SKIPPED = ['config/richter.php', 'bootstrap/cache/'];
+
     /** @var list<string>|null */
     private ?array $sources = null;
 
@@ -78,8 +84,12 @@ final class ProjectSourceScan
         return $this->namesAny($needles);
     }
 
-    /** @param  array<string>  $needles */
-    private function namesAny(array $needles): bool
+    /**
+     * True when a project file contains one of the needles, and also when a file cannot be read.
+     *
+     * @param  array<string>  $needles
+     */
+    public function namesAny(array $needles): bool
     {
         $sources = $this->sources();
 
@@ -125,7 +135,7 @@ final class ProjectSourceScan
 
         $sources = [];
 
-        foreach (array_unique($files) as $file) {
+        foreach (array_filter(array_unique($files), $this->isRead(...)) as $file) {
             $source = file_get_contents($file);
 
             if ($source === false) {
@@ -136,6 +146,11 @@ final class ProjectSourceScan
         }
 
         return $sources;
+    }
+
+    private function isRead(string $file): bool
+    {
+        return ! array_any(self::SKIPPED, fn (string $skipped): bool => str_starts_with($file, "{$this->projectRoot}/{$skipped}"));
     }
 
     /** @return list<string> */

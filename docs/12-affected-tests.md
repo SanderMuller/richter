@@ -295,12 +295,15 @@ Some files are loaded whatever the code names, so they always make the selection
 
 `composer.lock` is the exception when every changed package is a dev package you list in `richter.tests.tooling_packages`, such as a PHPStan or Rector extension, and no test loads it. richter has no built-in list: the framework loads some dev packages, such as Faker, without your code naming them, and a test can run a tool's binary. With no list, a `composer.lock` change to any dev package keeps the selection not determinable. A listed package still counts as loaded when:
 
-- Laravel discovers its service provider or alias;
+- Laravel discovers its service provider or alias, unless the package is richter;
 - Composer autoloads its files or a classmap;
 - it is a Pest or Composer plugin;
 - it is a PHPStan or Rector extension, and your code or tests name `PHPStan\` or `Rector\`, as a test of your own rules does, or run the tool: by its binary, as a quoted command such as `['phpstan', 'analyse']`, or through a Composer script that runs it;
+- it is richter, and your code or tests name one of its commands or its config, such as `richter:affected-tests` or `config('richter.tests')`;
 - your application, config, routes, tests, views, PHPUnit config or autoload paths name its namespace, its package name or one of its binaries;
 - a loaded package requires it.
+
+richter does not read its own `config/richter.php` or Laravel's `bootstrap/cache/` for this. The cache names every discovered package, and the discovery has its own check above. A test that lists every Artisan command or prints the whole config sees a richter bump without naming richter, so do not list richter when a test does that.
 
 Every production package counts as loaded. `composer.json` is the exception only when nothing but `require-dev` changes and `composer.lock` is committed on both sides, because the lock decides what is installed.
 
