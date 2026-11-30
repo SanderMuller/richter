@@ -136,10 +136,20 @@ final class DevOnlyDependencyChangeTest extends TestCase
         $this->assertFalse($this->inert($this->lock([$extension('1.0.0')]), $this->lock([$extension('1.1.0')], hash: 'b'), tooling: ['acme/rules']));
     }
 
-    #[Test]
-    public function an_extension_of_a_tool_a_test_runs_through_a_composer_script_keeps_the_veto(): void
+    /** @return Iterator<string, array{0: string}> */
+    public static function composerScriptRuns(): Iterator
     {
-        File::put("{$this->root}/tests/Feature/AnalysisTest.php", "<?php\nProcess::run(['composer', 'check']);\n");
+        yield 'a command list' => ["Process::run(['composer', 'check'])"];
+        yield 'a command string' => ["Process::run('composer check')"];
+        yield 'composer run' => ["Process::run('composer run check')"];
+        yield 'composer run-script' => ["Process::run('composer run-script check')"];
+    }
+
+    #[Test]
+    #[DataProvider('composerScriptRuns')]
+    public function an_extension_of_a_tool_a_test_runs_through_a_composer_script_keeps_the_veto(string $run): void
+    {
+        File::put("{$this->root}/tests/Feature/AnalysisTest.php", "<?php\n{$run};\n");
         $manifest = (string) json_encode(['scripts' => ['check' => ['@lint', 'phpunit'], 'lint' => '@php vendor/bin/phpstan analyse']]);
         $extension = static fn (string $version): array => self::package('acme/rules', $version, ['type' => 'phpstan-extension']);
 
@@ -180,6 +190,19 @@ final class DevOnlyDependencyChangeTest extends TestCase
     public function a_bump_of_richter_the_project_does_not_list_keeps_the_veto(): void
     {
         $this->assertFalse($this->inert($this->lock([$this->richter('1.0.0')]), $this->lock([$this->richter('1.1.0')], hash: 'b'), tooling: []));
+    }
+
+    #[Test]
+    public function a_listed_package_that_richter_requires_keeps_the_veto(): void
+    {
+        // Richter's provider boots in every test process, so what it requires is loaded.
+        $richter = $this->richter('1.0.0') + ['require' => ['acme/sdk' => '^1.0']];
+
+        $this->assertFalse($this->inert(
+            $this->lock([$richter, self::package('acme/sdk', '1.0.0')]),
+            $this->lock([$richter, self::package('acme/sdk', '1.1.0')], hash: 'b'),
+            tooling: ['sandermuller/richter', 'acme/sdk'],
+        ));
     }
 
     /** @return Iterator<string, array{0: string}> */

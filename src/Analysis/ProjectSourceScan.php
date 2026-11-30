@@ -78,7 +78,7 @@ final class ProjectSourceScan
         $needles = [$namespace, str_replace('\\', '\\\\', $namespace), "bin/{$tool}", "'{$tool}", "\"{$tool}"];
 
         foreach ($this->scriptsRunning($tool) as $script) {
-            $needles = [...$needles, "composer {$script}", "'{$script}'", "\"{$script}\""];
+            $needles = [...$needles, "composer {$script}", "composer run {$script}", "composer run-script {$script}", "'{$script}'", "\"{$script}\""];
         }
 
         return $this->namesAny($needles);

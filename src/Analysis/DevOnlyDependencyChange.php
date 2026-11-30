@@ -120,6 +120,11 @@ final class DevOnlyDependencyChange
                 if (self::isLoaded($name, $package, $undiscovered, $scan)) {
                     $loaded[] = $name;
                 }
+
+                // Richter's provider boots in every test process, and so does the code it requires.
+                if ($name === self::RICHTER) {
+                    $loaded = [...$loaded, ...array_map(strval(...), array_keys(is_array($package['require'] ?? null) ? $package['require'] : []))];
+                }
             }
         }
 
@@ -148,8 +153,8 @@ final class DevOnlyDependencyChange
         $laravel = is_array($extra['laravel'] ?? null) ? $extra['laravel'] : [];
         $discovered = ($laravel['providers'] ?? []) !== [] || ($laravel['aliases'] ?? []) !== [];
 
-        // Richter's provider registers its commands, its config and an MCP server, and the run
-        // that asks this question booted it, so the discovery alone loads nothing a test sees.
+        // Richter's provider only registers its commands, its config and an MCP server, so its
+        // discovery loads nothing of its own that a test sees. What it requires stays loaded.
         return ($discovered && $name !== self::RICHTER && $undiscovered !== true && ! in_array($name, $undiscovered, true))
             || ($name === self::RICHTER && $scan->namesAny(self::RICHTER_NEEDLES))
             || ($autoload['files'] ?? []) !== []
