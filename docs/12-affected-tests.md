@@ -298,7 +298,7 @@ Some files are loaded whatever the code names, so they always make the selection
 - Laravel discovers its service provider or alias, unless the package is richter. A package richter requires still counts as loaded;
 - Composer autoloads its files or a classmap;
 - it is a Pest or Composer plugin;
-- it is a PHPStan or Rector extension, and your code or tests name `PHPStan\` or `Rector\`, as a test of your own rules does, or run the tool: by its binary, as a quoted command such as `['phpstan', 'analyse']`, through `composer exec`, or through a Composer script or script alias that runs it, directly or through another script;
+- it is a PHPStan or Rector extension, and your code or tests name `phpstan` or `rector` as a word, as `PHPStan\`, `vendor/bin/phpstan` and `['phpstan', 'analyse']` do. A comment, such as a `@phpstan-type` docblock, does not count. It also counts as loaded when one of your Composer scripts runs the tool and your code or tests run Composer;
 - it is richter, and your code or tests name one of its commands or its config, such as `richter:affected-tests` or `config('richter.tests')`;
 - your application, config, routes, tests, views, PHPUnit config or autoload paths name its namespace, its package name or one of its binaries;
 - a loaded package requires it.

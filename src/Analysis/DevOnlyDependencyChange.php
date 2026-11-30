@@ -38,10 +38,10 @@ final class DevOnlyDependencyChange
     private const array RUNNERS = ['brianium/paratest'];
 
     /**
-     * Extension type => the tool's namespace and command. A test that runs the tool, or tests the
+     * Extension type => the tool's name. A test that runs the tool, or tests the
      * project's own rules, uses the project's config, which loads every installed extension.
      */
-    private const array EXTENSION_HOSTS = ['phpstan-extension' => ['PHPStan\\', 'phpstan'], 'rector-extension' => ['Rector\\', 'rector']];
+    private const array EXTENSION_HOSTS = ['phpstan-extension' => 'phpstan', 'rector-extension' => 'rector'];
 
     private const string RICHTER = 'sandermuller/richter';
 
@@ -157,8 +157,8 @@ final class DevOnlyDependencyChange
         $discovered = ($laravel['providers'] ?? []) !== [] || ($laravel['aliases'] ?? []) !== [];
 
         // Richter's provider registers its commands, its config and an MCP server. Any Artisan call
-        // in a test builds the commands, and none declares a constructor, so the discovery runs
-        // nothing a test sees. What richter requires stays loaded.
+        // in a test builds the commands, and the installed version declares no constructor in
+        // them, so the discovery runs nothing a test sees. What richter requires stays loaded.
         $skipped = $name === self::RICHTER ? [self::RICHTER_CONFIG] : [];
 
         return ($discovered && $name !== self::RICHTER && $undiscovered !== true && ! in_array($name, $undiscovered, true))
@@ -169,7 +169,7 @@ final class DevOnlyDependencyChange
             || ($package['type'] ?? null) === 'composer-plugin'
             || in_array($name, self::RUNNERS, true)
             || $scan->namesPackage($name, $package, $skipped)
-            || (is_string($package['type'] ?? null) && isset(self::EXTENSION_HOSTS[$package['type']]) && $scan->namesTool(...self::EXTENSION_HOSTS[$package['type']]));
+            || (is_string($package['type'] ?? null) && isset(self::EXTENSION_HOSTS[$package['type']]) && $scan->namesTool(self::EXTENSION_HOSTS[$package['type']]));
     }
 
     /**

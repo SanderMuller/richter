@@ -122,7 +122,7 @@ final class DevOnlyDependencyChangeTest extends TestCase
         yield 'a PHPStan rule test' => ['phpstan-extension', "<?php\nuse PHPStan\\Testing\\RuleTestCase;\n"];
         yield 'a test that runs PHPStan' => ['phpstan-extension', "<?php\nProcess::run('vendor/bin/phpstan analyse');\n"];
         yield 'a test that runs the PHPStan command' => ['phpstan-extension', "<?php\nProcess::run(['phpstan', 'analyse']);\n"];
-        yield 'a test that runs PHPStan through composer exec' => ['phpstan-extension', "<?php\nProcess::run('composer exec phpstan analyse');\n"];
+        yield 'a test that runs PHPStan through composer exec' => ['phpstan-extension', "<?php\nProcess::run('composer exec -- phpstan analyse');\n"];
         yield 'a Rector rule test' => ['rector-extension', "<?php\nuse Rector\\Testing\\PHPUnit\\AbstractRectorTestCase;\n"];
     }
 
@@ -144,6 +144,8 @@ final class DevOnlyDependencyChangeTest extends TestCase
         yield 'a command string' => ["Process::run('composer check')"];
         yield 'composer run' => ["Process::run('composer run check')"];
         yield 'composer run-script' => ["Process::run('composer run-script check')"];
+        yield 'an option before the script' => ["Process::run('composer -q check')"];
+        yield 'an option before the script name' => ["Process::run('composer run-script --timeout=0 check')"];
     }
 
     #[Test]
@@ -164,6 +166,8 @@ final class DevOnlyDependencyChangeTest extends TestCase
         yield 'an @composer call' => [['scripts' => ['ci' => '@composer lint', 'lint' => 'phpstan analyse']]];
         yield 'a composer run call' => [['scripts' => ['ci' => ['composer run lint'], 'lint' => 'phpstan analyse']]];
         yield 'an alias' => [['scripts' => ['lint' => 'phpstan analyse'], 'scripts-aliases' => ['lint' => ['ci']]]];
+        yield 'an alias inside a script' => [['scripts' => ['ci' => 'composer check', 'lint' => 'phpstan analyse'], 'scripts-aliases' => ['lint' => ['check']]]];
+        yield 'a shell separator' => [['scripts' => ['ci' => 'composer lint&&echo ok', 'lint' => 'phpstan analyse']]];
     }
 
     /** @param  array<string, mixed>  $manifest */
@@ -178,12 +182,25 @@ final class DevOnlyDependencyChangeTest extends TestCase
     }
 
     #[Test]
-    public function scripts_that_run_each_other_end_the_search(): void
+    public function a_test_that_runs_composer_when_no_script_runs_the_tool_is_inert(): void
     {
-        $manifest = (string) json_encode(['scripts' => ['first' => '@second', 'second' => '@first']]);
+        File::put("{$this->root}/tests/Feature/AutoloadTest.php", "<?php\nProcess::run('composer dump-autoload');\n");
+        $manifest = (string) json_encode(['scripts' => ['test' => 'phpunit']]);
         $extension = static fn (string $version): array => self::package('acme/rules', $version, ['type' => 'phpstan-extension']);
 
         $this->assertTrue($this->inert($this->lock([$extension('1.0.0')]), $this->lock([$extension('1.1.0')], hash: 'b'), $manifest, ['acme/rules']));
+    }
+
+    #[Test]
+    public function laravels_package_cache_does_not_name_a_listed_package(): void
+    {
+        File::ensureDirectoryExists("{$this->root}/bootstrap/cache");
+        File::put("{$this->root}/bootstrap/cache/packages.php", "<?php return ['acme/rector-preset' => []];\n");
+
+        $this->assertTrue($this->inert(
+            $this->lock([self::package('acme/rector-preset', '1.0.0')]),
+            $this->lock([self::package('acme/rector-preset', '1.1.0')], hash: 'b'),
+        ));
     }
 
     #[Test]
@@ -202,8 +219,10 @@ final class DevOnlyDependencyChangeTest extends TestCase
     #[Test]
     public function a_listed_extension_of_a_tool_no_test_runs_is_inert(): void
     {
-        // A docblock tag names the tool without running it.
-        File::put("{$this->root}/tests/Feature/RowTest.php", "<?php\n/** @phpstan-type Row array{id: int} */\nfinal class RowTest {}\n");
+        // A comment names the tool or Composer without running it, and a path to Composer's files
+        // does not run Composer.
+        File::put("{$this->root}/tests/Feature/RowTest.php", "<?php\n/** @phpstan-type Row array{id: int} */\nfinal class RowTest {}\n// Composer runs phpstan in CI.\n");
+        File::put("{$this->root}/tests/Feature/ManifestTest.php", "<?php\nexpect(base_path('composer.json'))->toBeFile();\nexpect(base_path('vendor/composer/installed.json'))->toBeFile();\n");
         $manifest = (string) json_encode(['scripts' => ['check' => '@lint', 'lint' => 'phpstan analyse']]);
         $extension = static fn (string $version): array => self::package('acme/rules', $version, ['type' => 'phpstan-extension']);
 

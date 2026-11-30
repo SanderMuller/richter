@@ -22,6 +22,9 @@ final class ProjectSourceScan
 
     private const array PROJECT_FILES = ['phpunit.xml', 'phpunit.xml.dist', 'artisan'];
 
+    /** `composer` as a command, not as `composer.json` or a `vendor/composer/` path. */
+    private const string COMPOSER_COMMAND = '/(?<![\\w.-])composer(?![\\w.\\/-])/i';
+
     /** The caches Laravel builds: they name every discovered package and mirror the files read here. */
     private const string LARAVEL_CACHE = 'bootstrap/cache/';
 
@@ -67,20 +70,22 @@ final class ProjectSourceScan
     }
 
     /**
-     * True when a project file names a tool: its namespace, written with single or doubled
-     * backslashes, its binary, the tool as the start of a quoted command or after `composer exec`,
-     * or a Composer script that runs it, by its name or an alias. Also true when a file cannot be
-     * read.
+     * True when a project file names a tool as a word, as its namespace or its binary does, or runs
+     * Composer while a root Composer script runs the tool. A comment, a docblock tag such as
+     * `@phpstan-type` included, does not count. Also true when a file cannot be read.
+     *
+     * Words, not spellings: an option, an alias, a nested script or a shell separator still leaves
+     * the tool's name or Composer's name in the file.
      */
-    public function namesTool(string $namespace, string $tool): bool
+    public function namesTool(string $tool): bool
     {
-        $needles = [$namespace, str_replace('\\', '\\\\', $namespace), "bin/{$tool}", "'{$tool}", "\"{$tool}", "exec {$tool}"];
+        $patterns = ['/(?<!\w)' . preg_quote($tool, '/') . '(?!\w)/i'];
 
-        foreach ($this->scriptsRunning($tool) as $script) {
-            $needles = [...$needles, "composer {$script}", "composer run {$script}", "composer run-script {$script}", "'{$script}'", "\"{$script}\""];
+        if ($this->aScriptRuns($tool)) {
+            $patterns[] = self::COMPOSER_COMMAND;
         }
 
-        return $this->namesAny($needles);
+        return $this->matchesAny($patterns);
     }
 
     /**
@@ -100,6 +105,27 @@ final class ProjectSourceScan
         $needles = array_filter($needles, static fn (string $needle): bool => $needle !== '');
 
         return array_any(array_diff_key($sources, array_flip($skipped)), static fn (string $source): bool => array_any($needles, static fn (string $needle): bool => str_contains($source, $needle)));
+    }
+
+    /**
+     * True when the code of a project file, its comments left out, matches one of the patterns, and
+     * also when a file cannot be read. A comment runs nothing: Laravel's own `artisan` names
+     * Composer in one.
+     *
+     * @param  list<string>  $patterns
+     */
+    private function matchesAny(array $patterns): bool
+    {
+        $sources = $this->sources();
+
+        return $sources === null || array_any($sources, static fn (string $source): bool => array_any($patterns, static fn (string $pattern): bool => preg_match($pattern, self::withoutComments($source)) === 1));
+    }
+
+    private static function withoutComments(string $source): string
+    {
+        $tokens = array_filter(token_get_all($source), static fn (array|string $token): bool => ! is_array($token) || ! in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true));
+
+        return implode('', array_map(static fn (array|string $token): string => is_array($token) ? $token[1] : $token, $tokens));
     }
 
     /**
@@ -177,45 +203,12 @@ final class ProjectSourceScan
         return $files;
     }
 
-    /**
-     * The names and aliases of the root manifest's Composer scripts that run a tool, directly or
-     * through another script.
-     *
-     * @return list<string>
-     */
-    private function scriptsRunning(string $tool): array
+    /** Whether a command of a root Composer script names the tool. */
+    private function aScriptRuns(string $tool): bool
     {
-        $scripts = is_array($this->manifest['scripts'] ?? null) ? $this->manifest['scripts'] : [];
-        $aliases = is_array($this->manifest['scripts-aliases'] ?? null) ? $this->manifest['scripts-aliases'] : [];
-        $running = [];
+        $commands = is_array($this->manifest['scripts'] ?? null) ? $this->manifest['scripts'] : [];
 
-        foreach (array_map(strval(...), array_keys($scripts)) as $script) {
-            if ($this->scriptRuns($scripts, $script, $tool, [])) {
-                $running = [...$running, $script, ...array_values(array_filter(is_array($aliases[$script] ?? null) ? $aliases[$script] : [], is_string(...)))];
-            }
-        }
-
-        return $running;
-    }
-
-    /**
-     * Whether a script's commands name the tool, or name another script that does: `@lint`,
-     * `@composer lint` and `composer run lint` all run `lint`. Any word that is a script name
-     * counts, which can only keep a veto.
-     *
-     * @param  array<mixed>  $scripts
-     * @param  list<string>  $seen
-     */
-    private function scriptRuns(array $scripts, string $script, string $tool, array $seen): bool
-    {
-        if (in_array($script, $seen, true)) {
-            return false;
-        }
-
-        $commands = is_array($scripts[$script] ?? null) ? $scripts[$script] : [$scripts[$script] ?? null];
-
-        return array_any($commands, fn (mixed $command): bool => is_string($command) && (str_contains($command, $tool)
-            || array_any(explode(' ', preg_replace('/\s+/', ' ', ltrim($command, '@')) ?? ''), fn (string $word): bool => $word !== $script && isset($scripts[$word]) && $this->scriptRuns($scripts, $word, $tool, [...$seen, $script]))));
+        return array_any(array_merge(...array_map(static fn (mixed $command): array => is_array($command) ? $command : [$command], array_values($commands))), static fn (mixed $command): bool => is_string($command) && stripos($command, $tool) !== false);
     }
 
     /**
