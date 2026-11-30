@@ -155,12 +155,18 @@ is the break, and richter cannot see the rows.
 Existing rows change through an `update`, an `upsert`, a `delete` or a `truncate`, on `DB::table(...)` or
 on a model under `app/Models`, through a pivot `sync()`, `detach()`, `toggle()` or
 `updateExistingPivot()`, and through raw SQL that starts with `UPDATE`, `DELETE`, `TRUNCATE`, `REPLACE`
-or an `INSERT` that updates on conflict. Inserting rows raises nothing, and neither does a write to a
+or an `INSERT` that updates on conflict.
+
+Inserting rows raises nothing, and neither does a write to a
 table the same migration creates, where the write follows the create in the same branch. A relation is named from its model
 (`App\Models\Post::comments()`), and what a relation answered is not followed into a variable or a second
-relation. An `up()` whose first statement returns in `production` raises nothing for its rows, as with
+relation.
+
+An `up()` whose first statement returns in `production` raises nothing for its rows, as with
 `if (app()->environment(['production', 'testing'])) { return; }`. The names must be written out. It still
-raises what it does to columns and tables, and the rows of other environments still change. SQL is read where the call writes it: a variable, `DB::raw()`, `sprintf()` and the body of a
+raises what it does to columns and tables, and the rows of other environments still change.
+
+SQL is read where the call writes it: a variable, `DB::raw()`, `sprintf()` and the body of a
 trigger or a procedure are not. The change is read in `up()` and in the methods of the migration class
 it calls. A parent class, a job, a command or a service, a `DB::connection(...)` chain and a variable richter
 cannot trace to a table or a model are not read.
@@ -275,7 +281,9 @@ one:
 A new file answers for a removed check only in the first case, and only with a form request's
 `authorize()` that always refuses on the check, in a class that declares no `passesAuthorization()` or
 `failedAuthorization()`. With any other new file the hazard stays, and names it. A check on a value
-that is not a proven user answers only within its own class. The paths are those of the graph, which is
+that is not a proven user answers only within its own class.
+
+The paths are those of the graph, which is
 built from the checkout. With a `--head` that is not checked out, a move is often not compared. The
 comparison is per action, because the graph links a route to its controller class. A route is named
 where its controller has one action. A moved middleware and a removed policy method are not compared,
@@ -298,7 +306,9 @@ tier-3 hazard even though the member survives.
 
 Deleting one whole ranks no lower. A form request's deleted `authorize()` is the `auth` lane's at tier 3,
 because Laravel authorizes a request without one, and a model's deleted `$hidden` is the `model` lane's at
-tier 3. Where the class newly uses a trait, a request newly declares `passesAuthorization()`, or a model newly hides its
+tier 3.
+
+Where the class newly uses a trait, a request newly declares `passesAuthorization()`, or a model newly hides its
 columns another way (`$visible`, an attribute, `getHidden()`, or `setHidden()` and its siblings in its own code), the deletion stays a
 tier-2 contract break. A parent class that declares the member is not read, and a request that extends a
 project base request, not `FormRequest` itself, stays a contract break too.
