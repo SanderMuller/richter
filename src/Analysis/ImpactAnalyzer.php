@@ -122,7 +122,7 @@ final readonly class ImpactAnalyzer
      *
      * @var list<string>
      */
-    private const array SELECTION_EXCLUDED_EDGE_TYPES = [...self::MODEL_ASSOCIATION_EDGE_TYPES, 'relation-to-model'];
+    public const array SELECTION_EXCLUDED_EDGE_TYPES = [...self::MODEL_ASSOCIATION_EDGE_TYPES, 'relation-to-model'];
 
     /**
      * The hops the selection walk does not count toward its depth: each one only says where code
@@ -132,7 +132,7 @@ final readonly class ImpactAnalyzer
      *
      * @var list<string>
      */
-    private const array SELECTION_FREE_EDGE_TYPES = ['declares', 'inherits', 'casts'];
+    public const array SELECTION_FREE_EDGE_TYPES = ['declares', 'inherits', 'casts'];
 
     public function __construct(private CodeGraph $graph) {}
 

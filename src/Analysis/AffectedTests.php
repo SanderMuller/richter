@@ -401,7 +401,7 @@ final class AffectedTests
     }
 
     /**
-     * @param  array{coverage: array<string, 'analyzed'|'unresolved'>, entryPoints: list<string>, selectionOnlyEntryPoints?: list<string>, selectionMiddlewareGroups?: list<string>, relationOnlyEntryPoints?: list<string>, selectionCallers?: list<array{depth: int, node: string, via: string}>, lowConfidence: bool, callers?: list<array{depth: int, node: string, via: string, file?: string, line?: int}>, dependencies?: list<array{depth: int, node: string, via: string, file?: string, line?: int}>, ...}  $result  an {@see ImpactAnalyzer::detectChanges()} result
+     * @param  array{coverage: array<string, 'analyzed'|'unresolved'>, seeds?: list<string>, entryPoints: list<string>, selectionOnlyEntryPoints?: list<string>, selectionMiddlewareGroups?: list<string>, relationOnlyEntryPoints?: list<string>, selectionCallers?: list<array{depth: int, node: string, via: string}>, lowConfidence: bool, callers?: list<array{depth: int, node: string, via: string, file?: string, line?: int}>, dependencies?: list<array{depth: int, node: string, via: string, file?: string, line?: int}>, ...}  $result  an {@see ImpactAnalyzer::detectChanges()} result
      * @param  list<ChangedFileSymbols>  $changed
      * @param  CodeGraph|null  $graph  handed to the test index, which needs it for two entry-point
      *   shapes it cannot answer from `tests/` alone: a `schedule::` node, whose id is an opaque hash
@@ -484,7 +484,7 @@ final class AffectedTests
         // Both shapes the `$graph` param documents read unreferenced without it — under-selection.
         if ($graph instanceof CodeGraph) {
             $tests->useGraph($graph);
-            $reasons = [...$reasons, ...UnreadMcpServers::reasons($graph, $result, $changed, self::classOfNode(...))];
+            $reasons = [...$reasons, ...UnreadMcpServers::reasons($graph, $result, $changed, self::classOfNode(...)), ...FrameworkBuiltClasses::reasons($result, $changed, $tests, $graph)];
         }
 
         $selected = [...$changedTests, ...array_keys($unread['selected'])];

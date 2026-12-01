@@ -108,6 +108,17 @@ A test that builds a model through its factory runs the factory's code, and that
 
 One consequence worth naming: for a controller change, the callers are `route::` nodes rather than app classes, so this axis contributes nothing and the entry-point axis carries the selection alone. That is correct, and it is why a controller diff selects so few tests by import.
 
+## Classes the framework builds
+
+Laravel and packages run some app code that no app code calls. A query on a parent model returns child models, and a package builds an action that a provider registers by class name, such as `Fortify::createUsersUsing(CreateNewUser::class)`. No edge leads to that code, so richter cannot find the tests that run it.
+
+So a changed class makes the selection not determinable when both are true:
+
+- the class, or an app class it extends, extends, implements or uses a type from outside the app;
+- no entry point or test that the change reaches through this file selects a test.
+
+The reason names each such file. A class with no type from outside the app, such as a plain service, is not checked: code that nothing reaches there is taken as unused, and the selection stays determinable.
+
 ## Unfollowable dispatches
 
 A dispatch whose target cannot be seen statically (a variable or a factory call) hides a
