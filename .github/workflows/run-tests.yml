@@ -121,3 +121,48 @@ jobs:
 
       - name: Execute tests
         run: vendor/bin/phpunit --exclude-group requires-mcp
+
+  # richter does not support Windows: every selection there must report not determinable. The rest of
+  # the suite fails on Windows by design, so this leg runs only the tests that pin that guard.
+  test-windows-guard:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    name: Windows - P8.5 - L13.* - selection guard
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          # league/flysystem-local requires ext-fileinfo, which the Windows build does not enable.
+          extensions: fileinfo
+          coverage: none
+
+      - name: Get Composer cache directory
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Composer downloads
+        uses: actions/cache@v6
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ runner.os }}-P8.5-L13.*-prefer-stable-${{ hashFiles('composer.json') }}
+          restore-keys: |
+            composer-${{ runner.os }}-P8.5-L13.*-prefer-stable-
+            composer-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: |
+          composer require "laravel/framework:13.*" "orchestra/testbench:11.*" --no-interaction --no-update
+          composer update --prefer-stable --prefer-dist --no-interaction
+
+      - name: Execute the Windows guard tests
+        # A skipped or missing test would pass silently, so both fail the job.
+        run: vendor/bin/phpunit --group windows --fail-on-skipped --fail-on-empty-test-suite

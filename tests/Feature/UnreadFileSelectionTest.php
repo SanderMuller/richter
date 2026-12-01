@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Iterator;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RequiresOperatingSystemFamily;
 use PHPUnit\Framework\Attributes\Test;
 use SanderMuller\Richter\Tests\Support\FakesGit;
@@ -203,6 +204,7 @@ final class UnreadFileSelectionTest extends TestCase
     }
 
     #[Test]
+    #[Group('windows')]
     #[RequiresOperatingSystemFamily('Windows')]
     public function on_windows_the_selection_is_never_determinable(): void
     {
