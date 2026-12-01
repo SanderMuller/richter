@@ -214,8 +214,8 @@ final class UnreadFileSelectionTest extends TestCase
         $result = $this->select();
 
         $this->assertSame(2, $result['exit']);
-        $this->assertSame([], $result['document']['tests']);
-        $this->assertStringContainsString('Windows', $result['document']['reasons'][0]);
+        $this->assertFalse($result['document']['determinable']);
+        $this->assertStringContainsString('richter does not support Windows', implode("\n", $result['document']['reasons']));
     }
 
     #[Test]

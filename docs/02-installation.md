@@ -4,7 +4,7 @@
 composer require --dev sandermuller/richter
 ```
 
-Requires PHP 8.4+ and Laravel 12 or 13, on macOS or Linux. richter does not support Windows: there, `richter:affected-tests` always reports that the selection is not determinable, so you run the full suite.
+Requires PHP 8.4+ and Laravel 12 or 13, on macOS or Linux. richter does not support Windows. There, every test selection (`richter:affected-tests`, `richter:task-slice` and their MCP tools) reports not determinable, so you run the full suite. The other reports can be incomplete on Windows.
 
 ## An already-pinned `laramint/laravel-brain`
 

@@ -81,7 +81,6 @@ final class AffectedTests
         $untracked = [];
 
         try {
-            SupportedPlatform::check();
             $base = RichterConfig::baseRef($requestedBase);
             // Inside the try: an unresolvable ref is an expected failure, and it has to come out as
             // an undetermined selection (exit 2, run the full suite) rather than escape to the
@@ -178,7 +177,7 @@ final class AffectedTests
             $provenance->excludedBy(self::partitionUnrunnable(array_keys($unread['withheld'] ?? []), $unrunnable)['excluded']);
             $provenance->considered(0, 0);
 
-            $reasons = UnreadFileImpact::reasons($unread);
+            $reasons = [...UnreadFileImpact::reasons($unread), ...SupportedPlatform::reasons()];
 
             return ['base' => $base, 'determinable' => $reasons === [], 'reasons' => $reasons, 'tests' => $kept]
                 + self::sizeSignal($kept, $suiteRunnable, $unrunnable, count($candidates) - count($kept))
@@ -448,7 +447,7 @@ final class AffectedTests
     public static function select(array $result, array $changed, TestReferenceIndex $tests, array $unresolvedDispatchSites, ?CodeGraph $graph = null, ?FrontendTestIndex $frontendTests = null, bool $hasUnparseableFiles = false, array $changedTests = [], array $changedFrontendTests = [], array $suiteRunnableFiles = [], array $unrunnablePaths = [], ?SelectionProvenance &$provenance = null, array $unread = ['selected' => [], 'vetoed' => [], 'readers' => []], ?array $diffChanges = null): array
     {
         $provenance ??= new SelectionProvenance();
-        $reasons = [...UnreadFileImpact::reasons($unread), ...UntracedFiles::reasons($diffChanges ?? $changed)];
+        $reasons = [...UnreadFileImpact::reasons($unread), ...UntracedFiles::reasons($diffChanges ?? $changed), ...SupportedPlatform::reasons()];
 
         if (in_array('unresolved', $result['coverage'], strict: true)) {
             $reasons[] = 'changed file(s) could not be placed in the graph (UNRESOLVED)';
