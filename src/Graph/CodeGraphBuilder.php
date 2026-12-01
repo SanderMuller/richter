@@ -22,6 +22,7 @@ use SanderMuller\Richter\Support\ParameterDispatches;
 use SanderMuller\Richter\Support\ProviderBindings;
 use SanderMuller\Richter\Support\RelationIndex;
 use SanderMuller\Richter\Support\RichterConfig;
+use SanderMuller\Richter\Support\RouteBindingSurface;
 use SanderMuller\Richter\Support\ScopedRebuildDecision;
 use SanderMuller\Richter\Tracers\BladeViewTracer;
 use SanderMuller\Richter\Tracers\ClassHierarchyTracer;
@@ -441,6 +442,8 @@ final class CodeGraphBuilder
         $relationIndex = new RelationIndex();
         // What runs when a model loads, for the same cross-file reason.
         $hydrationSurface = new HydrationSurface();
+        // The methods the router calls to bind a model to a route action, for the same reason.
+        $routeBindingSurface = new RouteBindingSurface();
         // Bodies that walk a relation (`$this->post->author`). Cross-file for the same reason: the
         // hops resolve against the index above, which only answers once the loop has finished.
         $traversalTracer = new RelationTraversalTracer();
@@ -501,6 +504,7 @@ final class CodeGraphBuilder
             $facadeTracer->collect($collector->classLikes);
             $relationIndex->collect($collector->classLikes);
             $hydrationSurface->collect($collector->classLikes);
+            $routeBindingSurface->collect($collector->classLikes, $collector->classMethods, $class['fqcn']);
             $traversalTracer->collect($collector->classLikes, $collector->uses);
 
             // Dispatchers → jobs incl. configured custom helpers + the unresolved-dispatch signal
@@ -595,6 +599,9 @@ final class CodeGraphBuilder
         // A model's cast classes, and each relation method to the code that runs when it loads the
         // model: test selection walks these instead of `relation-to-model`.
         array_push($edges, ...$hydrationSurface->edges($relationEdges));
+
+        // Each method that takes a model to the methods the router calls to bind it.
+        array_push($edges, ...$routeBindingSurface->edges());
 
         // The app code a model factory runs, which test code reaches through `X::factory()`.
         array_push($edges, ...new ModelFactoryTracer($projectRoot)->edges($hydrationSurface, array_keys($hierarchyTracer->inheritanceMap())));

@@ -169,8 +169,12 @@ final class GraphCache
      *
      * 33 → 34: a `command-handler` edge from each console command node to its class's `handle`. A
      * 33 entry lacks it, so a change to `handle()` reaches no command node.
+     *
+     * 34 → 35: a `binds-route-model` edge from each method with a parameter typed as an app model to
+     * that model's route-binding methods. A 34 entry lacks it, so a change to `getRouteKeyName()`
+     * reaches no route that binds the model.
      */
-    private const int FORMAT_VERSION = 34;
+    private const int FORMAT_VERSION = 35;
 
     private ?CodeGraph $memoized = null;
 

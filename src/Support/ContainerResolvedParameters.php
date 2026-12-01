@@ -82,7 +82,7 @@ final class ContainerResolvedParameters
      *
      * @return list<string>
      */
-    private static function typeNames(Identifier|Name|ComplexType|null $type): array
+    public static function typeNames(Identifier|Name|ComplexType|null $type): array
     {
         if ($type instanceof NullableType) {
             $type = $type->type;
