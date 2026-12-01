@@ -116,6 +116,7 @@ So a changed class makes the selection not determinable when both are true:
 
 - the class, or an app class it extends, extends, implements or uses a type from outside the app;
 - the change in this file reaches no entry point, tested or not, and no test imports a class it reaches.
+- no app code outside the class builds it, with `new` or with a static call to a method the class declares, such as a named constructor.
 
 The reason names each such file. Any reach lifts it, because code that is reached and untested runs in no test. So a child model with its own unit test is selected through that test only, and a test that loads it through its parent is still missed. A class with no type from outside the app, such as a plain service, is not checked: code that nothing reaches there is taken as unused, and the selection stays determinable.
 

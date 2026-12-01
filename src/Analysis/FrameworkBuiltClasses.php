@@ -5,6 +5,7 @@ namespace SanderMuller\Richter\Analysis;
 use PhpParser\Node\Name;
 use PhpParser\Node\Stmt\Class_;
 use PhpParser\Node\Stmt\ClassLike;
+use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\Node\Stmt\Enum_;
 use PhpParser\Node\Stmt\Interface_;
 use PhpParser\NodeFinder;
@@ -59,7 +60,7 @@ final class FrameworkBuiltClasses
 
             $seeds = self::seedsOf($file, $result['seeds'] ?? [], $graph);
 
-            if ($seeds !== [] && ! self::isReached($file->fqcn, $seeds, $entryPoints, $tests, $graph, $groups) && self::frameworkCanBuild($file->fqcn)) {
+            if ($seeds !== [] && ! self::isReached($file->fqcn, $seeds, $entryPoints, $tests, $graph, $groups) && self::frameworkCanBuild($file->fqcn) && ! self::appBuilds($file->fqcn, $graph)) {
                 $files[] = $file->file;
             }
         }
@@ -127,6 +128,32 @@ final class FrameworkBuiltClasses
     }
 
     /**
+     * Whether app code outside the class builds it: `new X` anywhere, or a static call to a method
+     * the class declares, such as a named constructor. Then the framework is not its only builder.
+     * A static call to an inherited framework method (`Post::query()`) does not count: nearly every
+     * model has one, and it shows nothing about the instances a parent query or a route builds.
+     */
+    private static function appBuilds(string $fqcn, CodeGraph $graph): bool
+    {
+        $declared = array_map(
+            static fn (ClassMethod $method): string => $method->name->toString(),
+            self::classAt($fqcn)?->getMethods() ?? [],
+        );
+
+        foreach (array_unique(['__construct', ...$declared]) as $member) {
+            $via = $member === '__construct' ? 'constructs' : 'static-call';
+
+            foreach ($graph->callersOf(["{$fqcn}::{$member}"], 1) as $hop) {
+                if ($hop['via'] === $via && explode('::', $hop['node'], 2)[0] !== $fqcn) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Whether the class has a parent, an interface or a trait outside the app, read from source up
      * through its app ancestors. That is the shape of a model, a package contract or a package
      * trait. A framework-built class with no such type, such as a plain listener, is not caught. Read
@@ -141,14 +168,21 @@ final class FrameworkBuiltClasses
             return false;
         }
 
-        $path = base_path('app/' . AppNamespace::relativePath($fqcn) . '.php');
-        $class = is_file($path) ? self::classIn((string) file_get_contents($path), $fqcn) : null;
+        $class = self::classAt($fqcn);
 
         if (! $class instanceof ClassLike) {
             return true;
         }
 
         return array_any(self::typesOf($class), fn (string $type) => ! AppNamespace::isInApp($type) || self::frameworkCanBuild($type, [...$seen, $fqcn => true]));
+    }
+
+    /** The class-like as the working tree declares it. */
+    private static function classAt(string $fqcn): ?ClassLike
+    {
+        $path = base_path('app/' . AppNamespace::relativePath($fqcn) . '.php');
+
+        return is_file($path) ? self::classIn((string) file_get_contents($path), $fqcn) : null;
     }
 
     private static function classIn(string $source, string $fqcn): ?ClassLike

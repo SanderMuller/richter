@@ -30,7 +30,7 @@ final class FrameworkBuiltClassSelectionTest extends TestCase
             File::delete(base_path($file));
         }
 
-        foreach (['app/Actions', 'app/Services', 'app/Http/Requests'] as $dir) {
+        foreach (['app/Actions', 'app/Services', 'app/Http/Requests', 'app/Collections', 'app/Support'] as $dir) {
             File::deleteDirectory(base_path($dir));
         }
 
@@ -230,5 +230,41 @@ final class FrameworkBuiltClassSelectionTest extends TestCase
         $this->change(['app/Http/Requests/StorePostRequest.php' => [$request('max:100'), $request('max:50')]]);
 
         $this->assertSame(['exit' => 0, 'tests' => [], 'reasons' => []], $this->select());
+    }
+
+    #[Test]
+    public function a_class_app_code_builds_with_a_named_constructor_stays_determinable(): void
+    {
+        // A collection the app builds itself: the framework is not its only builder.
+        $this->write('app/Services/Catalog.php', "<?php\nnamespace App\\Services;\n\nuse App\\Collections\\TagCollection;\n\nfinal class Catalog\n{\n    public function tags(): TagCollection\n    {\n        return TagCollection::defaults();\n    }\n}\n");
+        $collection = static fn (string $tag): string => "<?php\nnamespace App\\Collections;\n\nuse Illuminate\\Support\\Collection;\n\nfinal class TagCollection extends Collection\n{\n    public static function defaults(): self\n    {\n        return new self(['{$tag}']);\n    }\n}\n";
+        $this->change(['app/Collections/TagCollection.php' => [$collection('news'), $collection('sport')]]);
+        require_once base_path('app/Collections/TagCollection.php');
+
+        $this->assertSame(['exit' => 0, 'tests' => [], 'reasons' => []], $this->select());
+    }
+
+    #[Test]
+    public function a_class_app_code_builds_with_new_stays_determinable(): void
+    {
+        $this->write('app/Services/Greeter.php', "<?php\nnamespace App\\Services;\n\nuse App\\Support\\WelcomePage;\n\nfinal class Greeter\n{\n    public function page(): WelcomePage\n    {\n        return new WelcomePage('hello');\n    }\n}\n");
+        $page = static fn (string $suffix): string => "<?php\nnamespace App\\Support;\n\nuse Illuminate\\Contracts\\Support\\Responsable;\n\nfinal class WelcomePage implements Responsable\n{\n    public function __construct(private string \$text) {}\n\n    public function toResponse(\$request): string\n    {\n        return \$this->text . '{$suffix}';\n    }\n}\n";
+        $this->change(['app/Support/WelcomePage.php' => [$page('!'), $page('?')]]);
+        // The tracers draw `new` and static-call edges only to a class they can load, as in a running app.
+        require_once base_path('app/Support/WelcomePage.php');
+
+        $this->assertSame(['exit' => 0, 'tests' => [], 'reasons' => []], $this->select());
+    }
+
+    #[Test]
+    public function a_static_call_to_an_inherited_framework_method_does_not_lift_the_veto(): void
+    {
+        $this->write('app/Services/Catalog.php', "<?php\nnamespace App\\Services;\n\nuse App\\Collections\\TagCollection;\n\nfinal class Catalog\n{\n    public function tags(): TagCollection\n    {\n        return TagCollection::make(['news']);\n    }\n}\n");
+        $collection = static fn (string $tag): string => "<?php\nnamespace App\\Collections;\n\nuse Illuminate\\Support\\Collection;\n\nfinal class TagCollection extends Collection\n{\n    public function featured(): self\n    {\n        return self::defaults();\n    }\n\n    public static function defaults(): self\n    {\n        return new self(['{$tag}']);\n    }\n}\n";
+        $this->change(['app/Collections/TagCollection.php' => [$collection('news'), $collection('sport')]]);
+        // Loaded, so the static call is drawn as it is in a running app.
+        require_once base_path('app/Collections/TagCollection.php');
+
+        $this->assertSame(2, $this->select()['exit']);
     }
 }
