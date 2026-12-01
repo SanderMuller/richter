@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Iterator;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RequiresOperatingSystemFamily;
 use PHPUnit\Framework\Attributes\Test;
 use SanderMuller\Richter\Tests\Support\FakesGit;
 use SanderMuller\Richter\Tests\TestCase;
@@ -199,6 +200,22 @@ final class UnreadFileSelectionTest extends TestCase
 
         $this->assertSame(0, $result['exit']);
         $this->assertSame(['tests/Feature/BaseApiTest.php', 'tests/Feature/OrderApiTest.php'], $result['document']['tests']);
+    }
+
+    #[Test]
+    #[RequiresOperatingSystemFamily('Windows')]
+    public function on_windows_the_selection_is_never_determinable(): void
+    {
+        // The case that selected only the base test on Windows and missed the test that extends it.
+        $this->write('tests/Feature/BaseApiTest.php', "<?php\nnamespace Tests\\Feature;\nabstract class BaseApiTest {}\n");
+        $this->write('tests/Feature/OrderApiTest.php', "<?php\nnamespace Tests\\Feature;\nfinal class OrderApiTest extends BaseApiTest {}\n");
+        $this->fakeDiffOf(['tests/Feature/BaseApiTest.php']);
+
+        $result = $this->select();
+
+        $this->assertSame(2, $result['exit']);
+        $this->assertSame([], $result['document']['tests']);
+        $this->assertStringContainsString('Windows', $result['document']['reasons'][0]);
     }
 
     #[Test]

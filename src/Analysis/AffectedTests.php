@@ -13,6 +13,7 @@ use SanderMuller\Richter\Support\AppNamespace;
 use SanderMuller\Richter\Support\DispatchTarget;
 use SanderMuller\Richter\Support\Fqcn;
 use SanderMuller\Richter\Support\RichterConfig;
+use SanderMuller\Richter\Support\SupportedPlatform;
 use SanderMuller\Richter\Tracers\McpServerTracer;
 
 /**
@@ -80,6 +81,7 @@ final class AffectedTests
         $untracked = [];
 
         try {
+            SupportedPlatform::check();
             $base = RichterConfig::baseRef($requestedBase);
             // Inside the try: an unresolvable ref is an expected failure, and it has to come out as
             // an undetermined selection (exit 2, run the full suite) rather than escape to the
