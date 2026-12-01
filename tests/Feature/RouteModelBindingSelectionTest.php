@@ -138,4 +138,13 @@ final class RouteModelBindingSelectionTest extends TestCase
 
         $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/PostPageTest.php']], $this->select());
     }
+
+    #[Test]
+    public function a_changed_child_route_binding_query_selects_the_test_that_requests_the_route(): void
+    {
+        $method = static fn (string $column): string => "    protected function resolveChildRouteBindingQuery(\$childType, \$value, \$field)\n    {\n        return parent::resolveChildRouteBindingQuery(\$childType, \$value, '{$column}');\n    }\n";
+        $this->change(self::MODEL, $this->model($method('id')), $this->model($method('slug')));
+
+        $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/PostPageTest.php']], $this->select());
+    }
 }

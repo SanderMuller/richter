@@ -504,7 +504,7 @@ final class CodeGraphBuilder
             $facadeTracer->collect($collector->classLikes);
             $relationIndex->collect($collector->classLikes);
             $hydrationSurface->collect($collector->classLikes);
-            $routeBindingSurface->collect($collector->classLikes, $collector->classMethods, $class['fqcn']);
+            $routeBindingSurface->collect($collector->classLikes);
             $traversalTracer->collect($collector->classLikes, $collector->uses);
 
             // Dispatchers → jobs incl. configured custom helpers + the unresolved-dispatch signal

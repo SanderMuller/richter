@@ -28,7 +28,7 @@ final class RouteBindingSurface
     private const string MODEL = 'Illuminate\Database\Eloquent\Model';
 
     /** Methods the router calls on a model to bind a route parameter. */
-    private const string ROUTE_BINDING_METHOD = '/^(?:resolveRouteBinding|resolveSoftDeletableRouteBinding|resolveChildRouteBinding|resolveSoftDeletableChildRouteBinding|resolveRouteBindingQuery|getRouteKeyName|childRouteBindingRelationshipName)$/';
+    private const string ROUTE_BINDING_METHOD = '/^(?:resolveRouteBinding|resolveSoftDeletableRouteBinding|resolveChildRouteBinding|resolveSoftDeletableChildRouteBinding|resolveRouteBindingQuery|resolveChildRouteBindingQuery|getRouteKeyName|childRouteBindingRelationshipName)$/';
 
     /** @var array<string, array{parent: string|null, traits: list<string>, members: list<string>}> keyed by FQCN */
     private array $records = [];
@@ -36,30 +36,35 @@ final class RouteBindingSurface
     /** @var list<array{source: string, type: string}> a method and an app class one of its parameters is typed as */
     private array $parameters = [];
 
-    /**
-     * @param  list<ClassLike>  $classLikes  every ClassLike in one file, any depth
-     * @param  list<ClassMethod>  $classMethods  every method in the same file
-     */
-    public function collect(array $classLikes, array $classMethods, string $classFqcn): void
+    /** @param  list<ClassLike>  $classLikes  every ClassLike in one file, any depth */
+    public function collect(array $classLikes): void
     {
         foreach ($classLikes as $node) {
+            // An anonymous class has no name, so no node a method of it could be.
             $fqcn = $node->namespacedName?->toString();
 
-            if ($fqcn !== null) {
-                $this->records[$fqcn] = [
-                    'parent' => $node instanceof Class_ && $node->extends instanceof Name ? AppFiles::resolveName($node->extends) : null,
-                    'traits' => $this->traitsUsedBy($node),
-                    'members' => $this->bindingMembers($node),
-                ];
+            if ($fqcn === null) {
+                continue;
+            }
+
+            $this->records[$fqcn] = [
+                'parent' => $node instanceof Class_ && $node->extends instanceof Name ? AppFiles::resolveName($node->extends) : null,
+                'traits' => $this->traitsUsedBy($node),
+                'members' => $this->bindingMembers($node),
+            ];
+
+            foreach ($node->getMethods() as $method) {
+                $this->collectParameters($method, $fqcn);
             }
         }
+    }
 
-        foreach ($classMethods as $method) {
-            foreach ($method->params as $param) {
-                foreach (ContainerResolvedParameters::typeNames($param->type) as $type) {
-                    if (AppNamespace::isInApp($type)) {
-                        $this->parameters[] = ['source' => ltrim($classFqcn, '\\') . '::' . $method->name->toString(), 'type' => $type];
-                    }
+    private function collectParameters(ClassMethod $method, string $fqcn): void
+    {
+        foreach ($method->params as $param) {
+            foreach (ContainerResolvedParameters::typeNames($param->type) as $type) {
+                if (AppNamespace::isInApp($type)) {
+                    $this->parameters[] = ['source' => "{$fqcn}::{$method->name->toString()}", 'type' => $type];
                 }
             }
         }
