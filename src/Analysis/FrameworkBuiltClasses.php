@@ -14,18 +14,20 @@ use SanderMuller\Richter\Support\AppFiles;
 use SanderMuller\Richter\Support\AppNamespace;
 
 /**
- * A changed class that the framework or a package can build, while no code richter reads reaches
- * the change. Laravel builds a child model when a query on its parent returns that row, and a package
- * builds an action that a provider registers by class name (`Fortify::createUsersUsing(...)`). No
- * edge leads to that code, so the tests that run it are not found, and a selection without them
+ * A changed class that the framework or a package can build, while the change reaches no entry
+ * point and no test. Laravel builds a child model when a query on its parent returns that row, and
+ * a package builds an action that a provider registers by class name (`Fortify::createUsersUsing(...)`).
+ * No edge leads to that code, so the tests that run it are not found, and a selection without them
  * must not be determinable.
  *
  * Only a file with seeds on its own class or members is checked: a route file's seeds are routes,
- * and it declares no class anything builds.
+ * and it declares no class anything builds. The check is per changed file, over that file's seeds
+ * only, with the walk the selection uses, so a reached file in the same diff does not hide it.
  *
- * The check is per changed file, over that file's seeds only, with the walk the selection uses.
- * That walk from fewer seeds reaches no more than the selection does, so a file counts as reached
- * only when the selection also has its tests.
+ * Any reach lifts the veto: an entry point, tested or not, or a test that imports a class on the
+ * way. Code that is reached and untested runs in no test. The cost of that rule is a class that is
+ * reached one way and also built unseen, such as a child model with its own unit test: the unseen
+ * way stays unselected.
  *
  * A class with an app ancestor chain that ends in no framework or package type, such as a plain
  * service, is not checked: code nothing reaches there is taken as unused.
@@ -48,14 +50,16 @@ final class FrameworkBuiltClasses
         // is one of them when the selection walk reached it too, which it does from more seeds.
         $entryPoints = array_flip([...$result['entryPoints'], ...$result['selectionOnlyEntryPoints'] ?? []]);
 
+        $groups = new MiddlewareGroupFindings($graph);
+
         foreach ($changed as $file) {
-            if (($result['coverage'][$file->file] ?? null) !== 'analyzed' || $file->fqcn === '' || ! self::frameworkCanBuild($file->fqcn)) {
+            if (($result['coverage'][$file->file] ?? null) !== 'analyzed' || $file->fqcn === '') {
                 continue;
             }
 
             $seeds = self::seedsOf($file, $result['seeds'] ?? [], $graph);
 
-            if ($seeds !== [] && ! self::reachesATest($file->fqcn, $seeds, $entryPoints, $tests, $graph)) {
+            if ($seeds !== [] && ! self::isReached($file->fqcn, $seeds, $entryPoints, $tests, $graph, $groups) && self::frameworkCanBuild($file->fqcn)) {
                 $files[] = $file->file;
             }
         }
@@ -64,7 +68,7 @@ final class FrameworkBuiltClasses
             return [];
         }
 
-        return ['the framework or a package can build a changed class that no code richter reads reaches, so the tests that run it cannot be found: ' . implode(', ', $files)];
+        return ['the framework or a package can build a changed class that reaches no entry point and no test, so the tests that run it cannot be found: ' . implode(', ', $files)];
     }
 
     /**
@@ -84,21 +88,29 @@ final class FrameworkBuiltClasses
     }
 
     /**
+     * Whether the file's own change reaches an entry point, tested or not, or a test imports a class
+     * on the way. Reached code with no test runs in no test, so it needs no veto. Only code that
+     * nothing reaches can run where richter does not look.
+     *
      * @param  list<string>  $seeds
      * @param  array<string, int>  $entryPoints
      */
-    private static function reachesATest(string $fqcn, array $seeds, array $entryPoints, TestReferenceIndex $tests, CodeGraph $graph): bool
+    private static function isReached(string $fqcn, array $seeds, array $entryPoints, TestReferenceIndex $tests, CodeGraph $graph, MiddlewareGroupFindings $groups): bool
     {
         $callers = $graph->callersOf($seeds, self::MAX_DEPTH, ImpactAnalyzer::SELECTION_EXCLUDED_EDGE_TYPES, ImpactAnalyzer::SELECTION_FREE_EDGE_TYPES);
+        $nodes = [...$seeds, ...array_column($callers, 'node')];
         $classes = [$fqcn => true];
 
-        foreach ([...$seeds, ...array_column($callers, 'node')] as $node) {
+        // A middleware that a group runs reaches the group's routes, with no edge for membership.
+        if ($groups->routesRunning($nodes) !== [] || $groups->groupsRunning($nodes) !== []) {
+            return true;
+        }
+
+        foreach ($nodes as $node) {
             $class = explode('::', $node, 2)[0];
 
-            foreach (array_unique([$node, $class]) as $entryPoint) {
-                if (isset($entryPoints[$entryPoint]) && TestReferenceIndex::runnableOnly($tests->testsSelecting($entryPoint) ?? []) !== []) {
-                    return true;
-                }
+            if (isset($entryPoints[$node]) || isset($entryPoints[$class]) || self::isEntryPointNode($node)) {
+                return true;
             }
 
             if (AppNamespace::isAppClass($class)) {
@@ -106,12 +118,18 @@ final class FrameworkBuiltClasses
             }
         }
 
-        return array_any(array_keys($classes), fn (string $class): bool => TestReferenceIndex::runnableOnly($tests->testsImporting($class)) !== []);
+        return array_any(array_keys($classes), static fn (string $class): bool => TestReferenceIndex::runnableOnly($tests->testsImporting($class)) !== []);
+    }
+
+    private static function isEntryPointNode(string $node): bool
+    {
+        return array_any(ImpactAnalyzer::ENTRY_POINT_PREFIXES, static fn (string $prefix): bool => str_starts_with($node, $prefix));
     }
 
     /**
      * Whether the class has a parent, an interface or a trait outside the app, read from source up
-     * through its app ancestors: what the framework or a package builds is always such a type. Read
+     * through its app ancestors. That is the shape of a model, a package contract or a package
+     * trait. A framework-built class with no such type, such as a plain listener, is not caught. Read
      * from the working tree, since the app classes need not be loadable. A class whose file cannot
      * be read counts, since nothing then says it is not one.
      *

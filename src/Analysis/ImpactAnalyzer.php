@@ -120,6 +120,8 @@ final readonly class ImpactAnalyzer
      * tracer can type draws its own edge. A call it cannot type (in a collection callback, or in a
      * Blade view) is not selected through the relation any more.
      *
+     * @internal
+     *
      * @var list<string>
      */
     public const array SELECTION_EXCLUDED_EDGE_TYPES = [...self::MODEL_ASSOCIATION_EDGE_TYPES, 'relation-to-model'];
@@ -129,6 +131,8 @@ final readonly class ImpactAnalyzer
      * lives (a member to its class, a using class's member to the trait or parent that runs it, a
      * model's casts to a cast class). The `hydrates` and `casts` lanes add these hops to a path, and
      * counted they pushed the code that loads a relation past the depth limit.
+     *
+     * @internal
      *
      * @var list<string>
      */

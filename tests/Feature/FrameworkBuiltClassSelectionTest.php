@@ -30,7 +30,7 @@ final class FrameworkBuiltClassSelectionTest extends TestCase
             File::delete(base_path($file));
         }
 
-        foreach (['app/Actions', 'app/Services'] as $dir) {
+        foreach (['app/Actions', 'app/Services', 'app/Http/Requests'] as $dir) {
             File::deleteDirectory(base_path($dir));
         }
 
@@ -193,7 +193,10 @@ final class FrameworkBuiltClassSelectionTest extends TestCase
         $model = static fn (string $key): string => "<?php\nnamespace App\\Models;\n\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal class Post extends Model\n{\n    public function getRouteKeyName(): string\n    {\n        return '{$key}';\n    }\n}\n";
         $this->change(['app/Models/Post.php' => [$model('id'), $model('slug')]]);
 
-        $this->assertSame(2, $this->select()['exit']);
+        $result = $this->select();
+
+        $this->assertSame(2, $result['exit']);
+        $this->assertStringContainsString('app/Models/Post.php', implode("\n", $result['reasons']));
     }
 
     #[Test]
@@ -213,6 +216,18 @@ final class FrameworkBuiltClassSelectionTest extends TestCase
         $this->write('app/Services/Helper.php', "<?php\nnamespace App\\Services;\n\nfinal class Helper\n{\n    public function run(): string\n    {\n        return new Unused()->value();\n    }\n}\n");
         $service = static fn (string $value): string => "<?php\nnamespace App\\Services;\n\nfinal class Unused\n{\n    public function value(): string\n    {\n        return '{$value}';\n    }\n}\n";
         $this->change(['app/Services/Unused.php' => [$service('a'), $service('b')]]);
+
+        $this->assertSame(['exit' => 0, 'tests' => [], 'reasons' => []], $this->select());
+    }
+
+    #[Test]
+    public function a_framework_class_behind_an_untested_route_stays_determinable(): void
+    {
+        // Reached, so richter sees every way in, and no test runs it.
+        $this->write('app/Http/Controllers/PostController.php', "<?php\nnamespace App\\Http\\Controllers;\n\nuse App\\Http\\Requests\\StorePostRequest;\n\nfinal class PostController\n{\n    public function store(StorePostRequest \$request): string\n    {\n        return 'ok';\n    }\n}\n");
+        $this->routes([['/posts', "[\\App\\Http\\Controllers\\PostController::class, 'store']", 'posts.store']]);
+        $request = static fn (string $rule): string => "<?php\nnamespace App\\Http\\Requests;\n\nuse Illuminate\\Foundation\\Http\\FormRequest;\n\nfinal class StorePostRequest extends FormRequest\n{\n    public function rules(): array\n    {\n        return ['title' => '{$rule}'];\n    }\n}\n";
+        $this->change(['app/Http/Requests/StorePostRequest.php' => [$request('max:100'), $request('max:50')]]);
 
         $this->assertSame(['exit' => 0, 'tests' => [], 'reasons' => []], $this->select());
     }
