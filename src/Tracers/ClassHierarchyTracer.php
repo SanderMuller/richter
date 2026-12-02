@@ -20,8 +20,8 @@ use SanderMuller\Richter\Support\AppFiles;
  * to it reaches no entry point even though every polymorphic call site executes it.
  *
  * This tracer draws an `override` edge `Ancestor::method → Descendant::method` for every method a
- * class declares that an app-scanned ancestor (a transitive parent class, or a directly/transitively
- * implemented interface) also declares. The edge is oriented ancestor → descendant so that
+ * class declares or gets from a trait (the target is then the trait's method) that an app-scanned
+ * ancestor (a transitive parent class, or a directly/transitively implemented interface) also has. The edge is oriented ancestor → descendant so that
  * `callersOf(concrete::m)` walks UP to the abstract call site (and `dependenciesOf(abstract::m)`
  * reaches the override) — the same inversion the App-interface `implements` edges rely on. It is
  * strictly ADDITIVE: it only adds reachability, never removes it.
@@ -43,21 +43,32 @@ use SanderMuller\Richter\Support\AppFiles;
  * traversal stops at it and no edge to an unknown method is drawn. A trait method is copied into the
  * using class, so when the class has it from a trait and an ancestor declares it too, the edge runs
  * from the ancestor to the trait's method: one hop, as for a declared override, because the walk
- * refuses a second hierarchy hop. A trait itself is never an ancestor. A call on the using class
- * reaches the trait's method through an `inherits` edge ({@see inheritedEdgesFor()}).
+ * refuses a hierarchy hop after a path that is only structural ({@see CodeGraph::bfs()}). The
+ * `insteadof` and `as` adaptations of a trait use decide which trait's method a name gives. A trait
+ * itself is never an ancestor. A call on the using class reaches the trait's method through an
+ * `inherits` edge ({@see inheritedEdgesFor()}).
+ *
+ * @phpstan-import-type TraitUsage from TraitMethods
  *
  * @internal
  */
 final class ClassHierarchyTracer
 {
-    /** @var array<string, array{parent: string|null, interfaces: list<string>, traits: list<string>, methods: list<string>, declared: list<string>, concrete: bool}> keyed by FQCN */
+    /** @var array<string, array{parent: string|null, interfaces: list<string>, traits: TraitUsage, methods: list<string>, declared: list<string>, concrete: bool}> keyed by FQCN */
     private array $records = [];
 
-    /** @var array<string, array{uses: list<string>, methods: list<string>}> the overridable methods each trait gives, keyed by FQCN */
-    private array $traits = [];
+    private readonly TraitMethods $traits;
+
+    /** @var array<string, array<string, string>> {@see dispatchableMethods()} per class, once computed */
+    private array $dispatchable = [];
 
     /** @var array<string, true> types an anonymous class extends or implements directly */
     private array $anonymouslyExtended = [];
+
+    public function __construct()
+    {
+        $this->traits = new TraitMethods();
+    }
 
     /**
      * Record every class-like in one file. Fed per file by the consolidated AST loop in
@@ -69,8 +80,7 @@ final class ClassHierarchyTracer
     {
         foreach ($classLikes as $node) {
             // Anonymous classes carry no namespacedName and can be neither an override source nor a
-            // target (nothing statically refers to them by name). A trait is recorded apart: it is
-            // copied into its users, never dispatched to.
+            // target (nothing statically refers to them by name).
             if ($node instanceof Trait_) {
                 $this->collectTrait($node);
 
@@ -95,7 +105,7 @@ final class ClassHierarchyTracer
             $this->records[$fqcn] = [
                 'parent' => $this->parentOf($node),
                 'interfaces' => $this->interfacesOf($node),
-                'traits' => $this->traitsOf($node),
+                'traits' => TraitMethods::usageOf($node),
                 'methods' => $this->overridableMethods($node),
                 // Every method name the class writes out, including the private/static/__construct
                 // ones `methods` filters away: "does this class declare m itself?" is a different
@@ -115,9 +125,11 @@ final class ClassHierarchyTracer
             $methods = $this->dispatchableMethods($fqcn);
 
             foreach ($this->ancestorsOf($fqcn) as $ancestor) {
-                foreach ($methods as $method => $declarer) {
-                    if (in_array($method, $this->records[$ancestor]['methods'], true)) {
-                        $edges[] = ['source' => "{$ancestor}::{$method}", 'target' => "{$declarer}::{$method}", 'type' => 'override'];
+                $ancestorMethods = $this->dispatchableMethods($ancestor);
+
+                foreach ($methods as $method => $body) {
+                    if (isset($ancestorMethods[$method])) {
+                        $edges[] = ['source' => "{$ancestor}::{$method}", 'target' => $body, 'type' => 'override'];
                     }
                 }
             }
@@ -291,8 +303,8 @@ final class ClassHierarchyTracer
 
     /**
      * The traits each class-like uses and the methods each class-like declares, read from the
-     * `uses-trait` and `declares` edges: the records skip traits, because a trait is never a target
-     * of an override.
+     * `uses-trait` and `declares` edges: the inheritance map carries classes only, so the traits come
+     * from the edge set.
      *
      * @param  list<array{source: string, target: string, type: string}>  $edges
      * @return array{uses: array<string, list<string>>, declared: array<string, array<string, true>>}
@@ -348,63 +360,33 @@ final class ClassHierarchyTracer
         $fqcn = $trait->namespacedName?->toString();
 
         if ($fqcn !== null) {
-            $this->traits[$fqcn] = [
-                'uses' => $this->traitsOf($trait),
-                // An abstract trait method gives no body, so the method that runs is still the one inherited.
-                'methods' => array_values(array_diff($this->overridableMethods($trait), $this->abstractMethods($trait))),
-            ];
+            // An abstract trait method gives no body, so the method that runs is still the one inherited.
+            $this->traits->add($fqcn, TraitMethods::usageOf($trait), array_values(array_filter(
+                $this->overridableMethods($trait),
+                static fn (string $method): bool => $trait->getMethod($method)?->isAbstract() !== true,
+            )));
         }
     }
 
     /**
-     * The overridable methods a class declares or gets from its traits, directly or through a trait
-     * a trait uses, each with the class-like whose body runs. The class's own declaration wins, then
-     * the nearest trait.
+     * The overridable methods a class declares or gets from its traits, each with the member node
+     * whose body runs. The class's own declaration wins over its traits.
      *
      * @return array<string, string>
      */
     private function dispatchableMethods(string $fqcn): array
     {
-        $methods = array_fill_keys($this->records[$fqcn]['methods'], $fqcn);
-        $pending = $this->records[$fqcn]['traits'];
-        $seen = [];
+        if (! isset($this->dispatchable[$fqcn])) {
+            $own = [];
 
-        while ($pending !== []) {
-            $trait = array_shift($pending);
-
-            if (isset($seen[$trait]) || ! isset($this->traits[$trait])) {
-                continue;
+            foreach ($this->records[$fqcn]['methods'] as $method) {
+                $own[$method] = "{$fqcn}::{$method}";
             }
 
-            $seen[$trait] = true;
-            $methods += array_fill_keys($this->traits[$trait]['methods'], $trait);
-            $pending = [...$pending, ...$this->traits[$trait]['uses']];
+            $this->dispatchable[$fqcn] = $own + $this->traits->givenBy($this->records[$fqcn]['traits']);
         }
 
-        return $methods;
-    }
-
-    /** @return list<string> */
-    private function traitsOf(ClassLike $node): array
-    {
-        $traits = [];
-
-        foreach ($node->getTraitUses() as $use) {
-            foreach ($use->traits as $name) {
-                $traits[] = AppFiles::resolveName($name);
-            }
-        }
-
-        return $traits;
-    }
-
-    /** @return list<string> */
-    private function abstractMethods(ClassLike $node): array
-    {
-        return array_values(array_map(
-            static fn (ClassMethod $method): string => $method->name->toString(),
-            array_filter($node->getMethods(), static fn (ClassMethod $method): bool => $method->isAbstract()),
-        ));
+        return $this->dispatchable[$fqcn];
     }
 
     /** @return list<string> */

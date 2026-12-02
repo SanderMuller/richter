@@ -300,6 +300,63 @@ final class ClassHierarchyTracerTest extends TestCase
     }
 
     #[Test]
+    public function insteadof_picks_the_trait_whose_method_runs(): void
+    {
+        $edges = $this->edges(<<<'PHP'
+            <?php declare(strict_types=1);
+            namespace App\Reports;
+            class ReportExporter { public function format(): string { return ''; } }
+            trait Formats { public function format(): string { return 'csv'; } }
+            trait Plain { public function format(): string { return 'txt'; } }
+            final class CsvExporter extends ReportExporter { use Formats, Plain { Plain::format insteadof Formats; } }
+            PHP);
+
+        $this->assertSame([['source' => 'App\Reports\ReportExporter::format', 'target' => 'App\Reports\Plain::format', 'type' => 'override']], $edges);
+    }
+
+    #[Test]
+    public function an_alias_gives_the_trait_method_under_the_new_name(): void
+    {
+        $edges = $this->edges(<<<'PHP'
+            <?php declare(strict_types=1);
+            namespace App\Reports;
+            class ReportExporter { public function title(): string { return ''; } }
+            trait Formats { public function format(): string { return 'csv'; } }
+            final class CsvExporter extends ReportExporter { use Formats { format as title; } }
+            PHP);
+
+        $this->assertSame([['source' => 'App\Reports\ReportExporter::title', 'target' => 'App\Reports\Formats::format', 'type' => 'override']], $edges);
+    }
+
+    #[Test]
+    public function an_ancestor_that_has_the_method_from_its_own_trait_links_to_the_override(): void
+    {
+        $edges = $this->edges(<<<'PHP'
+            <?php declare(strict_types=1);
+            namespace App\Reports;
+            trait Shared { public function format(): string { return ''; } }
+            class ReportExporter { use Shared; }
+            final class CsvExporter extends ReportExporter { public function format(): string { return 'csv'; } }
+            PHP);
+
+        $this->assertSame([['source' => 'App\Reports\ReportExporter::format', 'target' => 'App\Reports\CsvExporter::format', 'type' => 'override']], $edges);
+    }
+
+    #[Test]
+    public function a_trait_named_in_another_case_is_found(): void
+    {
+        $edges = $this->edges(<<<'PHP'
+            <?php declare(strict_types=1);
+            namespace App\Reports;
+            class ReportExporter { public function format(): string { return ''; } }
+            trait Formats { public function format(): string { return 'csv'; } }
+            final class CsvExporter extends ReportExporter { use formats; }
+            PHP);
+
+        $this->assertSame([['source' => 'App\Reports\ReportExporter::format', 'target' => 'App\Reports\Formats::format', 'type' => 'override']], $edges);
+    }
+
+    #[Test]
     public function an_abstract_trait_method_links_nothing(): void
     {
         // An abstract trait method has no body, so the parent's method still runs.

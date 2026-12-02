@@ -173,8 +173,12 @@ final class GraphCache
      * 34 → 35: a `binds-route-model` edge from each method with a parameter typed as an app model to
      * that model's route-binding methods. A 34 entry lacks it, so a change to `getRouteKeyName()`
      * reaches no route that binds the model.
+     *
+     * 35 → 36: an `override` edge from an ancestor method to the trait method that replaces it in a
+     * class using the trait, and to a method that replaces one the ancestor has from its own trait. A
+     * 35 entry lacks them, so a caller typed as the ancestor reaches no trait method.
      */
-    private const int FORMAT_VERSION = 35;
+    private const int FORMAT_VERSION = 36;
 
     private ?CodeGraph $memoized = null;
 
