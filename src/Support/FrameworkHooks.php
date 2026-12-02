@@ -21,7 +21,7 @@ use Throwable;
 final class FrameworkHooks
 {
     /**
-     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>}>  $inheritance
+     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>, abstract?: array<string, list<string>>}>  $inheritance
      * @return list<array{source: string, target: string, type: string}>
      */
     public static function edges(array $inheritance): array

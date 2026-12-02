@@ -33,7 +33,7 @@ final class InstanceCallResolution
 {
     /**
      * @param  list<array{source: string, target: string, type: string}>  $edges
-     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>}>  $inheritance  parent chain per FQCN
+     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>, abstract?: array<string, list<string>>}>  $inheritance  parent chain per FQCN
      * @param  array<string, list<array{source: string, target: string, type: string}>>  $declares  declared-member edges per FQCN
      * @return list<array{source: string, target: string, type: string}>
      */
@@ -52,7 +52,7 @@ final class InstanceCallResolution
     /**
      * @param  array<string, array<string, true>>  $declared
      * @param  array<string, list<string>>  $traits
-     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>}>  $inheritance
+     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>, abstract?: array<string, list<string>>}>  $inheritance
      */
     private static function isDeclaredInApp(string $target, array $declared, array $traits, array $inheritance): bool
     {

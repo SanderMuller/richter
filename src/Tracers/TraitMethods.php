@@ -239,7 +239,7 @@ final class TraitMethods
      * which follows `insteadof` and `as` and leaves out abstract declarations, else from the trait
      * declarations in the edge set.
      *
-     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>}>  $inheritance
+     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>, abstract?: array<string, list<string>>}>  $inheritance
      * @param  array{uses: array<string, list<string>>, declared: array<string, array<string, true>>}  $traits
      */
     public static function bodyFor(array $inheritance, array $traits, string $fqcn, string $method): ?string

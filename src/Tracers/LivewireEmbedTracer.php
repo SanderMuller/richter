@@ -88,7 +88,7 @@ final class LivewireEmbedTracer
     }
 
     /**
-     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>}>  $inheritance  the app classes
+     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>, abstract?: array<string, list<string>>}>  $inheritance  the app classes
      * @return list<array{source: string, target: string, type: string}>
      */
     public function edges(string $projectRoot, array $inheritance): array
@@ -157,7 +157,7 @@ final class LivewireEmbedTracer
      * The Livewire components a view with a runtime pick can render: those named by the methods the
      * view calls.
      *
-     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>}>  $inheritance
+     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>, abstract?: array<string, list<string>>}>  $inheritance
      * @return list<string>
      */
     private function runtimePicks(string $content, array $inheritance, string $namespace): array
@@ -183,7 +183,7 @@ final class LivewireEmbedTracer
      * An app class under Livewire's component namespace, or one whose parent chain reaches
      * Livewire's base component.
      *
-     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>}>  $inheritance
+     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>, abstract?: array<string, list<string>>}>  $inheritance
      */
     private function isComponent(string $class, array $inheritance, string $namespace): bool
     {

@@ -64,7 +64,7 @@ final class TracerBranchRunner
      * or malformed output) — the caller then rebuilds the branch in-process. The temp file is always
      * cleaned up.
      *
-     * @return array{edges: list<array{source: string, target: string, type: string}>, unparseableFiles: int, unresolvedDispatchSites: list<array{file: string, line: int, dispatcher: string}>, inheritance: array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>}>, declares: array<string, list<array{source: string, target: string, type: string}>>, routeUrlHelpers: array<string, list<string>>}|null
+     * @return array{edges: list<array{source: string, target: string, type: string}>, unparseableFiles: int, unresolvedDispatchSites: list<array{file: string, line: int, dispatcher: string}>, inheritance: array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>, abstract?: array<string, list<string>>}>, declares: array<string, list<array{source: string, target: string, type: string}>>, routeUrlHelpers: array<string, list<string>>}|null
      */
     public static function finish(PendingTracerBranch $pending): ?array
     {
@@ -90,7 +90,7 @@ final class TracerBranchRunner
      * rather than risking a wrong graph from a truncated or corrupt file — a slow-but-correct build
      * beats a fast-but-wrong one.
      *
-     * @return array{edges: list<array{source: string, target: string, type: string}>, unparseableFiles: int, unresolvedDispatchSites: list<array{file: string, line: int, dispatcher: string}>, inheritance: array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>}>, declares: array<string, list<array{source: string, target: string, type: string}>>, routeUrlHelpers: array<string, list<string>>}|null
+     * @return array{edges: list<array{source: string, target: string, type: string}>, unparseableFiles: int, unresolvedDispatchSites: list<array{file: string, line: int, dispatcher: string}>, inheritance: array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>, abstract?: array<string, list<string>>}>, declares: array<string, list<array{source: string, target: string, type: string}>>, routeUrlHelpers: array<string, list<string>>}|null
      */
     private static function validate(mixed $decoded): ?array
     {
@@ -129,30 +129,13 @@ final class TracerBranchRunner
         // Same fail-closed reading as the edges above: a mis-shaped record means the worker's output
         // cannot be trusted, and a wrong inheritance map would draw edges to methods that do not run.
         foreach ($decoded['inheritance'] as $class => $record) {
-            if (! is_string($class) || ! is_array($record)) {
+            $valid = is_string($class) ? self::inheritanceRecord($record) : null;
+
+            if ($valid === null) {
                 return null;
             }
 
-            $parent = $record['parent'] ?? null;
-            $declared = $record['declared'] ?? null;
-            $given = $record['given'] ?? [];
-
-            if (($parent !== null && ! is_string($parent))
-                || ! is_array($declared)
-                || ! array_is_list($declared)
-                || ! array_all($declared, static fn (mixed $method): bool => is_string($method))
-                || ! is_array($given)
-                || ! array_all($given, static fn (mixed $body, int|string $method): bool => is_string($method) && is_string($body))) {
-                return null;
-            }
-
-            /** @var list<string> $declared */
-            $inheritance[$class] = ['parent' => $parent, 'declared' => $declared];
-
-            if (array_key_exists('given', $record)) {
-                /** @var array<string, string> $given */
-                $inheritance[$class]['given'] = $given;
-            }
+            $inheritance[$class] = $valid;
         }
 
         $declares = [];
@@ -215,5 +198,48 @@ final class TracerBranchRunner
                 && $site['dispatcher'] !== ''
                 && is_int($site['line'] ?? null)
                 && $site['line'] >= 1);
+    }
+
+    /**
+     * One class's inheritance record, or null when it is mis-shaped.
+     *
+     * @return array{parent: string|null, declared: list<string>, given?: array<string, string>, abstract?: array<string, list<string>>}|null
+     */
+    private static function inheritanceRecord(mixed $record): ?array
+    {
+        if (! is_array($record)) {
+            return null;
+        }
+
+        $parent = $record['parent'] ?? null;
+        $declared = $record['declared'] ?? null;
+        $given = $record['given'] ?? [];
+        $abstract = $record['abstract'] ?? [];
+
+        if (($parent !== null && ! is_string($parent))
+            || ! is_array($declared)
+            || ! array_is_list($declared)
+            || ! array_all($declared, static fn (mixed $method): bool => is_string($method))
+            || ! is_array($given)
+            || ! array_all($given, static fn (mixed $body, int|string $method): bool => is_string($method) && is_string($body))
+            || ! is_array($abstract)
+            || ! array_all($abstract, static fn (mixed $nodes, int|string $method): bool => is_string($method) && is_array($nodes) && array_is_list($nodes) && array_all($nodes, static fn (mixed $node): bool => is_string($node)))) {
+            return null;
+        }
+
+        /** @var list<string> $declared */
+        $valid = ['parent' => $parent, 'declared' => $declared];
+
+        if (array_key_exists('given', $record)) {
+            /** @var array<string, string> $given */
+            $valid['given'] = $given;
+        }
+
+        if (array_key_exists('abstract', $record)) {
+            /** @var array<string, list<string>> $abstract */
+            $valid['abstract'] = $abstract;
+        }
+
+        return $valid;
     }
 }

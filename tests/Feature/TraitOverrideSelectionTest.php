@@ -91,6 +91,29 @@ final class TraitOverrideSelectionTest extends TestCase
         ]);
     }
 
+    private function shared(string $members): string
+    {
+        return "<?php\nnamespace App\\Widgets\\Concerns;\n\ntrait Shared\n{\n{$members}\n}\n";
+    }
+
+    /** The file loses line `$number`. */
+    private function deleteLine(string $file, string $base, int $number): void
+    {
+        $lines = explode("\n", $base);
+        $removed = $lines[$number - 1];
+        unset($lines[$number - 1]);
+        $this->write($file, implode("\n", $lines));
+        $diff = "diff --git a/{$file} b/{$file}\n--- a/{$file}\n+++ b/{$file}\n@@ -{$number},1 +" . ($number - 1) . ",0 @@\n-{$removed}\n";
+
+        $this->fakeGit([
+            '*merge-base*' => Process::result("abc123\n"),
+            '*show-prefix*' => Process::result(),
+            '*show*' => Process::result($base),
+            '*status*' => Process::result(''),
+            '*diff*' => Process::result($diff),
+        ]);
+    }
+
     /** @return array{exit: int, tests: list<string>} */
     private function select(): array
     {
@@ -211,6 +234,77 @@ final class TraitOverrideSelectionTest extends TestCase
         $this->write('app/Http/Controllers/WidgetController.php', "<?php\nnamespace App\\Http\\Controllers;\n\nuse App\\Widgets\\Middle;\nuse App\\Widgets\\Widget;\n\nfinal class WidgetController\n{\n    public function show(): string\n    {\n        return \$this->render(new Widget());\n    }\n\n    private function render(Middle \$widget): string\n    {\n        return \$widget->label();\n    }\n}\n");
         $widget = static fn (string $body): string => "<?php\nnamespace App\\Widgets;\n\nfinal class Widget extends Middle\n{\n{$body}\n}\n";
         $this->changeFile('app/Widgets/Widget.php', $widget("    public function label(): string { return 'one'; }"), $widget("    public function label(): string { return 'two'; }"));
+
+        $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/WidgetPageTest.php']], $this->select());
+    }
+
+    #[Test]
+    public function a_method_a_middle_class_deletes_selects_the_test_of_a_sibling_that_ran_it(): void
+    {
+        $this->write('app/Widgets/Concerns/Shared.php', $this->shared('    abstract public function label(): string;'));
+        $this->write('app/Widgets/Top.php', "<?php\nnamespace App\\Widgets;\n\nabstract class Top\n{\n    public function label(): string { return 'top'; }\n}\n");
+        $this->write('app/Widgets/Base.php', "<?php\nnamespace App\\Widgets;\n\nabstract class Base extends Top\n{\n    use Concerns\\Shared;\n}\n");
+        $this->write('app/Widgets/Widget.php', "<?php\nnamespace App\\Widgets;\n\nfinal class Widget extends Middle\n{\n    public function label(): string { return 'widget'; }\n}\n");
+        $this->write('app/Widgets/Sibling.php', "<?php\nnamespace App\\Widgets;\n\nfinal class Sibling extends Middle\n{\n}\n");
+        $this->write('app/Http/Controllers/WidgetController.php', "<?php\nnamespace App\\Http\\Controllers;\n\nuse App\\Widgets\\Sibling;\n\nfinal class WidgetController\n{\n    public function show(): string\n    {\n        \$sibling = new Sibling();\n\n        return \$sibling->other() . \$sibling->label();\n    }\n\n}\n");
+        $this->deleteLine('app/Widgets/Middle.php', "<?php\nnamespace App\\Widgets;\n\nabstract class Middle extends Base\n{\n    public function other(): string { return 'other'; }\n    public function label(): string { return 'middle'; }\n}\n", 7);
+
+        $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/WidgetPageTest.php']], $this->select());
+    }
+
+    #[Test]
+    public function a_method_the_trait_user_deletes_selects_the_test_of_a_child_that_ran_it(): void
+    {
+        $this->write('app/Widgets/Concerns/Shared.php', $this->shared('    abstract public function label(): string;'));
+        $this->write('app/Widgets/Top.php', "<?php\nnamespace App\\Widgets;\n\nabstract class Top\n{\n    public function label(): string { return 'top'; }\n}\n");
+        $this->write('app/Widgets/Widget.php', "<?php\nnamespace App\\Widgets;\n\nfinal class Widget extends Base\n{\n    public function label(): string { return 'widget'; }\n}\n");
+        $this->write('app/Widgets/Sibling.php', "<?php\nnamespace App\\Widgets;\n\nfinal class Sibling extends Base\n{\n}\n");
+        $this->write('app/Http/Controllers/WidgetController.php', "<?php\nnamespace App\\Http\\Controllers;\n\nuse App\\Widgets\\Sibling;\n\nfinal class WidgetController\n{\n    public function show(): string\n    {\n        \$sibling = new Sibling();\n\n        return \$sibling->other() . \$sibling->label();\n    }\n\n}\n");
+        $this->deleteLine('app/Widgets/Base.php', "<?php\nnamespace App\\Widgets;\n\nabstract class Base extends Top\n{\n    use Concerns\\Shared;\n    public function other(): string { return 'other'; }\n    public function label(): string { return 'base'; }\n}\n", 8);
+
+        $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/WidgetPageTest.php']], $this->select());
+    }
+
+    #[Test]
+    public function a_method_the_trait_user_deletes_with_no_override_below_selects_the_test(): void
+    {
+        $this->write('app/Widgets/Concerns/Shared.php', $this->shared('    abstract public function label(): string;'));
+        $this->write('app/Widgets/Top.php', "<?php\nnamespace App\\Widgets;\n\nabstract class Top\n{\n    public function label(): string { return 'top'; }\n}\n");
+        $this->write('app/Widgets/Sibling.php', "<?php\nnamespace App\\Widgets;\n\nfinal class Sibling extends Base\n{\n}\n");
+        $this->write('app/Http/Controllers/WidgetController.php', "<?php\nnamespace App\\Http\\Controllers;\n\nuse App\\Widgets\\Sibling;\n\nfinal class WidgetController\n{\n    public function show(): string\n    {\n        \$sibling = new Sibling();\n\n        return \$sibling->other() . \$sibling->label();\n    }\n\n}\n");
+        $this->deleteLine('app/Widgets/Base.php', "<?php\nnamespace App\\Widgets;\n\nabstract class Base extends Top\n{\n    use Concerns\\Shared;\n    public function other(): string { return 'other'; }\n    public function label(): string { return 'base'; }\n}\n", 8);
+
+        $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/WidgetPageTest.php']], $this->select());
+    }
+
+    #[Test]
+    public function a_changed_abstract_trait_signature_selects_the_test_of_a_call_on_the_using_class(): void
+    {
+        $this->write('app/Widgets/Base.php', "<?php\nnamespace App\\Widgets;\n\nclass Base\n{\n    public function label(): string { return 'base'; }\n}\n");
+        $this->write('app/Widgets/Widget.php', "<?php\nnamespace App\\Widgets;\n\nfinal class Widget extends Base\n{\n    use Concerns\\Shared;\n}\n");
+        $this->write('app/Http/Controllers/WidgetController.php', "<?php\nnamespace App\\Http\\Controllers;\n\nuse App\\Widgets\\Widget;\n\nfinal class WidgetController\n{\n    public function show(): string\n    {\n        return (new Widget())->label();\n    }\n\n}\n");
+        $this->changeFile('app/Widgets/Concerns/Shared.php', $this->shared('    abstract public function label(): string;'), $this->shared('    abstract public function label(int $x = 0): string;'));
+
+        $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/WidgetPageTest.php']], $this->select());
+    }
+
+    #[Test]
+    public function a_changed_abstract_trait_signature_selects_the_test_of_a_call_on_the_parent_type(): void
+    {
+        $this->write('app/Widgets/Base.php', "<?php\nnamespace App\\Widgets;\n\nabstract class Base\n{\n    use Concerns\\Shared;\n}\n");
+        $this->write('app/Widgets/Widget.php', "<?php\nnamespace App\\Widgets;\n\nfinal class Widget extends Base\n{\n    public function label(): string { return 'widget'; }\n}\n");
+        $this->write('app/Http/Controllers/WidgetController.php', "<?php\nnamespace App\\Http\\Controllers;\n\nuse App\\Widgets\\Base;\nuse App\\Widgets\\Widget;\n\nfinal class WidgetController\n{\n    public function show(): string\n    {\n        return \$this->render(new Widget());\n    }\n\n    private function render(Base \$widget): string\n    {\n        return \$widget->label();\n    }\n\n}\n");
+        $this->changeFile('app/Widgets/Concerns/Shared.php', $this->shared('    abstract public function label(): string;'), $this->shared('    abstract public function label(int $x = 0): string;'));
+
+        $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/WidgetPageTest.php']], $this->select());
+    }
+
+    #[Test]
+    public function a_changed_abstract_trait_signature_selects_the_test_when_the_parent_is_a_vendor_class(): void
+    {
+        $this->write('app/Widgets/Widget.php', "<?php\nnamespace App\\Widgets;\n\nfinal class Widget extends \\Vendor\\Pkg\\Component\n{\n    use Concerns\\Shared;\n}\n");
+        $this->write('app/Http/Controllers/WidgetController.php', "<?php\nnamespace App\\Http\\Controllers;\n\nuse App\\Widgets\\Widget;\n\nfinal class WidgetController\n{\n    public function show(): string\n    {\n        return (new Widget())->label();\n    }\n\n}\n");
+        $this->changeFile('app/Widgets/Concerns/Shared.php', $this->shared('    abstract public function label(): string;'), $this->shared('    abstract public function label(int $x = 0): string;'));
 
         $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/WidgetPageTest.php']], $this->select());
     }

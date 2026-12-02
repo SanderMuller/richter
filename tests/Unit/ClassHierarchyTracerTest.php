@@ -423,6 +423,28 @@ final class ClassHierarchyTracerTest extends TestCase
     }
 
     #[Test]
+    public function no_override_edge_names_a_member_its_class_does_not_declare(): void
+    {
+        $edges = $this->edges(<<<'PHP'
+            <?php declare(strict_types=1);
+            namespace App\Reports;
+            trait Renders { abstract public function format(): string; }
+            abstract class Exporter { public function format(): string { return ''; } }
+            abstract class BaseExporter extends Exporter { use Renders; }
+            abstract class FileExporter extends BaseExporter { public function other(): string { return ''; } }
+            final class CsvExporter extends FileExporter { public function format(): string { return 'csv'; } }
+            final class TsvExporter extends FileExporter {}
+            PHP);
+
+        $nodes = array_merge(...array_map(static fn (array $edge): array => [$edge['source'], $edge['target']], $edges));
+
+        $this->assertNotContains('App\\Reports\\BaseExporter::format', $nodes);
+        $this->assertNotContains('App\\Reports\\FileExporter::format', $nodes);
+        $this->assertNotContains('App\\Reports\\TsvExporter::format', $nodes);
+        $this->assertContains('App\\Reports\\Renders::format', $nodes);
+    }
+
+    #[Test]
     public function a_parent_and_child_that_use_the_same_trait_draw_no_self_edge(): void
     {
         $edges = $this->edges(<<<'PHP'
@@ -462,10 +484,7 @@ final class ClassHierarchyTracerTest extends TestCase
             final class CsvExporter extends ReportExporter { use Formats; }
             PHP);
 
-        $this->assertSame([
-            ['source' => 'App\\Reports\\Formats::format', 'target' => 'App\\Reports\\ReportExporter::format', 'type' => 'override'],
-            ['source' => 'App\\Reports\\CsvExporter::format', 'target' => 'App\\Reports\\ReportExporter::format', 'type' => 'override'],
-        ], $edges);
+        $this->assertSame([['source' => 'App\\Reports\\Formats::format', 'target' => 'App\\Reports\\ReportExporter::format', 'type' => 'override']], $edges);
     }
 
     #[Test]

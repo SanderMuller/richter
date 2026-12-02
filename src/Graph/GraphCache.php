@@ -181,8 +181,9 @@ final class GraphCache
      *
      * 36 → 37: `override` edges matched by method name in any case, from a trait's abstract declaration
      * to each body that implements it in the using class or its ancestors or descendants, `inherits`
-     * edges that follow `insteadof` and `as`, and `instance-call` edges to a trait alias. A 36 entry
-     * lacks them, so a call a trait makes to its abstract method reaches no body.
+     * edges that follow `insteadof` and `as`, `instance-call` edges to a trait alias, and edges from a
+     * called class member that a trait gives only as abstract, to its declarations and to the bodies
+     * below. A 36 entry lacks them, so a call a trait makes to its abstract method reaches no body.
      */
     private const int FORMAT_VERSION = 37;
 

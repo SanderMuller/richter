@@ -121,7 +121,7 @@ final class HydrationSurface
      * (`X::factory`) links to the create and save handlers of those observers, because the
      * factory saves the model.
      *
-     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>}>  $inheritance
+     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>, abstract?: array<string, list<string>>}>  $inheritance
      * @param  list<array{source: string, target: string, type: string}>  $edges  the merged graph edges
      * @return list<array{source: string, target: string, type: string}>
      */
@@ -160,7 +160,7 @@ final class HydrationSurface
      * The observer methods a factory fires: the create and save events, named on the class that
      * declares each one. A factory never fires `deleting` or `forceDeleting`.
      *
-     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>}>  $inheritance
+     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>, abstract?: array<string, list<string>>}>  $inheritance
      * @return list<string>
      */
     private static function createHandlersOf(string $observer, array $inheritance): array
@@ -186,7 +186,7 @@ final class HydrationSurface
 
     /**
      * @param  array<string, list<string>>  $observers
-     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>}>  $inheritance
+     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>, abstract?: array<string, list<string>>}>  $inheritance
      * @return list<string>
      */
     private static function observersOf(string $model, array $observers, array $inheritance): array

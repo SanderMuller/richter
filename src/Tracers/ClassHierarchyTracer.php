@@ -236,20 +236,23 @@ final class ClassHierarchyTracer
      * `given` maps each method the class has from its traits, by lower-cased name, to the trait body
      * the name resolves to, after the `insteadof` and `as` adaptations. It is left out when richter did not scan
      * every trait the class uses, so the caller falls back to the trait declarations it can see.
+     * `abstract` maps each method the class's traits declare abstract to those declarations, for
+     * {@see AbstractTraitEdges}.
      *
-     * @return array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>}>
+     * @return array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>, abstract?: array<string, list<string>>}>
      */
     public function inheritanceMap(): array
     {
         return array_map(
             fn (array $record): array => ['parent' => $record['parent'], 'declared' => $record['declared']]
-                + ($this->traits->knowsAll($record['traits']) ? ['given' => $this->traits->bodiesGivenBy($record['traits'])] : []),
+                + ($this->traits->knowsAll($record['traits']) ? ['given' => $this->traits->bodiesGivenBy($record['traits'])] : [])
+                + (($abstract = $this->traits->abstractsBy($record['traits'])) !== [] ? ['abstract' => $abstract] : []),
             $this->records,
         );
     }
 
     /**
-     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>}>  $inheritance
+     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>, abstract?: array<string, list<string>>}>  $inheritance
      * @param  list<array{source: string, target: string, type: string}>  $edges
      * @return list<array{source: string, target: string, type: string}>
      */
@@ -282,7 +285,7 @@ final class ClassHierarchyTracer
             }
         }
 
-        return array_values($inherited);
+        return [...array_values($inherited), ...AbstractTraitEdges::for($inheritance, $edges)];
     }
 
     /**
@@ -293,7 +296,7 @@ final class ClassHierarchyTracer
      * app-scoped rule. A map without `given` falls back to the trait declarations in the edge set,
      * which know no `insteadof` or `as`.
      *
-     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>}>  $inheritance
+     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>, abstract?: array<string, list<string>>}>  $inheritance
      * @param  array{uses: array<string, list<string>>, declared: array<string, array<string, true>>}  $traits
      */
     private static function nearestBodyIn(array $inheritance, array $traits, string $fqcn, string $method): ?string
@@ -347,33 +350,15 @@ final class ClassHierarchyTracer
             foreach ($this->traits->abstractsBy($this->records[$user]['traits']) as $key => $declarations) {
                 $bodies = $this->bodiesImplementing($fqcn, $key, $methods, $user === $fqcn ? $ancestors : null);
 
-                // A call typed as the using class, or as a class between it and this one, lands on
-                // that class's member node, and the walk takes no second hierarchy hop after the
-                // `inherits` one, so each of those nodes needs the edge too.
-                $name = (string) strstr($declarations[0], '::');
-                $sources = [...$declarations, ...array_map(static fn (string $class): string => $class . $name, $this->classesFrom($fqcn, $user, $ancestors))];
-
-                foreach ($sources as $source) {
-                    array_push($edges, ...array_map(static fn (string $body): array => ['source' => $source, 'target' => $body, 'type' => 'override'], $bodies));
+                // A call typed as a class on the way lands on that class's member node instead:
+                // AbstractTraitEdges draws those, once the merged edge set shows the node is called.
+                foreach ($declarations as $declaration) {
+                    array_push($edges, ...array_map(static fn (string $body): array => ['source' => $declaration, 'target' => $body, 'type' => 'override'], $bodies));
                 }
             }
         }
 
         return $edges;
-    }
-
-    /**
-     * The class and each of its ancestors that is the user or descends from it.
-     *
-     * @param  list<string>  $ancestors
-     * @return list<string>
-     */
-    private function classesFrom(string $fqcn, string $user, array $ancestors): array
-    {
-        return array_values(array_filter(
-            [$fqcn, ...$ancestors],
-            fn (string $class): bool => $class === $user || in_array($user, $this->ancestorsOf($class), true),
-        ));
     }
 
     /**
