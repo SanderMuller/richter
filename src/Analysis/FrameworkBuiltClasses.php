@@ -174,7 +174,7 @@ final class FrameworkBuiltClasses
             return true;
         }
 
-        return array_any(self::typesOf($class), fn (string $type) => ! AppNamespace::isInApp($type) || self::frameworkCanBuild($type, [...$seen, $fqcn => true]));
+        return array_any(self::typesOf($class), static fn (string $type) => ! AppNamespace::isInApp($type) || self::frameworkCanBuild($type, [...$seen, $fqcn => true]));
     }
 
     /** The class-like as the working tree declares it. */
