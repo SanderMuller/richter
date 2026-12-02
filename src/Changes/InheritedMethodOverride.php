@@ -64,7 +64,7 @@ final class InheritedMethodOverride
      * method replaces it. The users come from the app directory in the working tree. A trait whose
      * name cannot be read counts, and so does a trait that another trait uses, since its users are
      * one step further away. A trait with no user in the app directory counts too, since its users
-     * can live elsewhere.
+     * can live elsewhere, and so does a file that names the trait but does not parse.
      */
     private static function aUserInherits(Trait_ $trait, string $method): bool
     {
@@ -80,11 +80,17 @@ final class InheritedMethodOverride
         foreach (AppFiles::phpClasses(base_path('app'), base_path()) as ['path' => $path]) {
             $source = (string) file_get_contents($path);
 
-            if (! str_contains($source, $shortName)) {
+            if (stripos($source, $shortName) === false) {
                 continue;
             }
 
-            foreach (new NodeFinder()->findInstanceOf(AppFiles::parseResolved($source) ?? [], ClassLike::class) as $user) {
+            $ast = AppFiles::parseResolved($source);
+
+            if ($ast === null) {
+                return true;
+            }
+
+            foreach (new NodeFinder()->findInstanceOf($ast, ClassLike::class) as $user) {
                 if (! self::usesTrait($user, $fqcn)) {
                     continue;
                 }
@@ -104,7 +110,7 @@ final class InheritedMethodOverride
     {
         foreach ($class->getTraitUses() as $use) {
             foreach ($use->traits as $name) {
-                if (AppFiles::resolveName($name) === $trait) {
+                if (strcasecmp(AppFiles::resolveName($name), $trait) === 0) {
                     return true;
                 }
             }

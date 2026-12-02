@@ -138,6 +138,39 @@ final class InheritedMethodOverrideTest extends TestCase
     }
 
     #[Test]
+    public function a_method_added_to_a_trait_another_trait_uses_is_a_modification(): void
+    {
+        // The outer trait's users are one step further away, so the addition cannot be ruled out.
+        $this->writeApp('Models/Concerns/HasRoutes.php', "<?php\n\nnamespace App\\Models\\Concerns;\n\ntrait HasRoutes\n{\n    use HasSlug;\n}\n");
+
+        $result = $this->classify($this->trait(''), $this->trait(self::ROUTE_KEY), 'app/Models/Concerns/HasSlug.php');
+
+        $this->assertSame([['getRouteKeyName', MemberChange::CHANGE_MODIFIED]], $this->changes($result));
+    }
+
+    #[Test]
+    public function a_user_file_that_does_not_parse_counts_as_inheriting(): void
+    {
+        $this->writeApp('Models/Post.php', "<?php\n\nnamespace App\\Models;\n\nclass Post extends \\Illuminate\\Database\\Eloquent\\Model\n{\n    use Concerns\\HasSlug;\n\n    public function broken(\n}\n");
+        $this->writeApp('Models/Note.php', "<?php\n\nnamespace App\\Models;\n\nclass Note\n{\n    use Concerns\\HasSlug;\n}\n");
+
+        $result = $this->classify($this->trait(''), $this->trait(self::ROUTE_KEY), 'app/Models/Concerns/HasSlug.php');
+
+        $this->assertSame([['getRouteKeyName', MemberChange::CHANGE_MODIFIED]], $this->changes($result));
+    }
+
+    #[Test]
+    public function a_user_that_spells_the_trait_in_another_case_is_found(): void
+    {
+        $this->writeApp('Models/Post.php', "<?php\n\nnamespace App\\Models;\n\nclass Post extends \\Illuminate\\Database\\Eloquent\\Model\n{\n    use \\App\\Models\\Concerns\\hasslug;\n}\n");
+        $this->writeApp('Models/Note.php', "<?php\n\nnamespace App\\Models;\n\nclass Note\n{\n    use Concerns\\HasSlug;\n}\n");
+
+        $result = $this->classify($this->trait(''), $this->trait(self::ROUTE_KEY), 'app/Models/Concerns/HasSlug.php');
+
+        $this->assertSame([['getRouteKeyName', MemberChange::CHANGE_MODIFIED]], $this->changes($result));
+    }
+
+    #[Test]
     public function a_private_method_of_a_loaded_own_trait_is_replaced(): void
     {
         $method = "    private function slugSource(): string\n    {\n        return 'name';\n    }\n";
