@@ -319,7 +319,27 @@ final class UnreadFileImpactTest extends TestCase
         $this->assertSame(["changed file(s) under tests/ lost an include, so a test that used what it loaded is found only in the base revision: tests/Feature/MaintenanceTest.php (drops `require_once __DIR__ . '/../Support/Maintenance.php'`), tests/Support/Maintenance.php (a revision does not parse)"], UnreadFileImpact::reasons($impact));
     }
 
-    /** A file vetoed for another cause keeps the reason it had, also when it lost an include it was not vetoed for. */
+    /**
+     * A file that lost an include but withdraws nothing gives no reason: a deleted test with an
+     * include is in the list, and the selection does not run it.
+     */
+    #[Test]
+    public function a_file_that_lost_an_include_and_is_not_vetoed_gives_no_reason(): void
+    {
+        $impact = UnreadFileImpact::assess(
+            [],
+            static fn (): TestReferenceIndex => new TestReferenceIndex(),
+            static fn (): CodeGraph => new CodeGraph([], hasUnparseableFiles: false),
+            static fn (string $file): ?string => null,
+            sys_get_temp_dir() . '/richter-no-such-project',
+            includeRemoved: ['tests/Feature/GoneTest.php' => ["require __DIR__ . '/a.php'"]],
+        );
+
+        $this->assertArrayNotHasKey('droppedIncludes', $impact);
+        $this->assertSame([], UnreadFileImpact::reasons($impact));
+    }
+
+    /** The files that lost an include get a reason of their own, and the other vetoed files keep theirs. */
     #[Test]
     public function the_files_that_lost_an_include_get_a_reason_of_their_own(): void
     {
