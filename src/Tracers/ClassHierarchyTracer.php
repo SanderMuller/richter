@@ -22,8 +22,8 @@ use SanderMuller\Richter\Support\AppFiles;
  * This tracer draws an `override` edge `Ancestor::method → Descendant::method` for every method a
  * class declares or gets from a trait (the target is then the trait's method) that an app-scanned
  * ancestor (a transitive parent class, or a directly/transitively implemented interface) also has.
- * When the ancestor has the method from a trait, an edge also runs from that trait's method. The
- * edge is oriented ancestor → descendant so that
+ * When the ancestor has the method from a trait, an edge also runs from that trait's method. A
+ * trait's abstract declaration gets an edge to each body that implements it. The edge is oriented ancestor → descendant so that
  * `callersOf(concrete::m)` walks UP to the abstract call site (and `dependenciesOf(abstract::m)`
  * reaches the override) — the same inversion the App-interface `implements` edges rely on. It is
  * strictly ADDITIVE: it only adds reachability, never removes it.
@@ -46,8 +46,8 @@ use SanderMuller\Richter\Support\AppFiles;
  * using class, so when the class has it from a trait and an ancestor has it too, the edge runs
  * from the ancestor to the trait's method: one hop, as for a declared override, because the walk
  * refuses a hierarchy hop after a path that is only structural ({@see CodeGraph::bfs()}). The
- * `insteadof` and `as` adaptations of a trait use decide which trait's method a name gives for an
- * `override` edge; the `inherits` edge does not read them. A trait
+ * `insteadof` and `as` adaptations of a trait use decide which trait's method a name gives, for
+ * both edge kinds. A trait
  * itself is never an ancestor. A call on the using class reaches the trait's method through an
  * `inherits` edge ({@see inheritedEdgesFor()}).
  *
@@ -152,8 +152,14 @@ final class ClassHierarchyTracer
             array_push($edges, ...$this->abstractTraitEdges($fqcn, $methods, $ancestors));
         }
 
-        // A class and its parent can use the same trait, which would join a member to itself.
-        return array_values(array_filter($edges, static fn (array $edge): bool => $edge['source'] !== $edge['target']));
+        // A class and its parent can use the same trait, which would join a member to itself, and
+        // an abstract trait declaration can draw an edge an override already drew.
+        $keyed = array_column(array_map(static fn (array $edge): array => [...$edge, 'key' => "{$edge['source']}>{$edge['target']}"], $edges), null, 'key');
+
+        return array_values(array_map(
+            static fn (array $edge): array => ['source' => $edge['source'], 'target' => $edge['target'], 'type' => $edge['type']],
+            array_filter($keyed, static fn (array $edge): bool => $edge['source'] !== $edge['target']),
+        ));
     }
 
     /**
@@ -222,13 +228,13 @@ final class ClassHierarchyTracer
     }
 
     /**
-     * The parent chain and declared-method names per class — everything {@see inheritedEdgesFor()}
+     * The parent chain, declared-method names and trait bodies per class — everything {@see inheritedEdgesFor()}
      * needs, in a JSON-serialisable shape. The tracer runs inside the tracer branch, which may be a
      * child process, while the edge set it must be applied to only exists in the parent after both
      * branches merge; carrying the map out is what lets the two meet.
      *
-     * `given` maps each method the class has from its traits, by lower-cased name, to the body that
-     * runs, after the `insteadof` and `as` adaptations. It is left out when richter did not scan
+     * `given` maps each method the class has from its traits, by lower-cased name, to the trait body
+     * the name resolves to, after the `insteadof` and `as` adaptations. It is left out when richter did not scan
      * every trait the class uses, so the caller falls back to the trait declarations it can see.
      *
      * @return array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>}>
@@ -327,7 +333,7 @@ final class ClassHierarchyTracer
 
     /**
      * A trait can call a method it only declares abstract; the call lands on that declaration, and
-     * the class that uses the trait, or a descendant of it, gives the body that runs.
+     * the class that uses the trait, a descendant of it, or an ancestor of it gives the body that runs.
      *
      * @param  array<string, array{name: string, body: string}>  $methods  the class's dispatchable methods
      * @param  list<string>  $ancestors
@@ -339,13 +345,51 @@ final class ClassHierarchyTracer
 
         foreach ([$fqcn, ...$ancestors] as $user) {
             foreach ($this->traits->abstractsBy($this->records[$user]['traits']) as $key => $declarations) {
-                foreach (isset($methods[$key]) ? $declarations : [] as $declaration) {
-                    $edges[] = ['source' => $declaration, 'target' => $methods[$key]['body'], 'type' => 'override'];
+                $bodies = $this->bodiesImplementing($fqcn, $key, $methods, $user === $fqcn ? $ancestors : null);
+
+                // A call typed as the using class lands on its own member node, and the walk takes no
+                // second hierarchy hop after the `inherits` one, so that node needs the edge too.
+                $sources = [...$declarations, ...array_map(static fn (string $declaration): string => $user . strstr($declaration, '::'), $declarations)];
+
+                foreach ($sources as $source) {
+                    array_push($edges, ...array_map(static fn (string $body): array => ['source' => $source, 'target' => $body, 'type' => 'override'], $bodies));
                 }
             }
         }
 
         return $edges;
+    }
+
+    /**
+     * The bodies that implement an abstract trait method in the class: a method it declares or gets
+     * from a trait. When the class itself uses the trait, its own private method counts too, and
+     * else each ancestor's method: the ancestors come breadth first with interfaces among them, so
+     * every candidate gets the edge rather than a guess at the nearest.
+     *
+     * @param  array<string, array{name: string, body: string}>  $methods
+     * @param  list<string>|null  $ancestors  null when an ancestor uses the trait, not the class
+     * @return list<string>
+     */
+    private function bodiesImplementing(string $fqcn, string $key, array $methods, ?array $ancestors): array
+    {
+        if (isset($methods[$key])) {
+            return [$methods[$key]['body']];
+        }
+
+        if ($ancestors === null) {
+            return [];
+        }
+
+        $own = array_find($this->records[$fqcn]['declared'], static fn (string $name): bool => strtolower($name) === $key);
+
+        if ($own !== null) {
+            return ["{$fqcn}::{$own}"];
+        }
+
+        return array_values(array_filter(
+            array_map(fn (string $ancestor): ?string => $this->dispatchableMethods($ancestor)[$key]['body'] ?? null, $ancestors),
+            static fn (?string $body): bool => $body !== null,
+        ));
     }
 
     /**

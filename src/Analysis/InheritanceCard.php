@@ -44,7 +44,7 @@ final class InheritanceCard
      * The `override` lane, folded the way {@see HtmlFormatter}'s association card folds its fan-out
      * group, with one nested list per member name.
      *
-     * @param  array<string, list<string>>  $groups  member name => the classes declaring it
+     * @param  array<string, list<string>>  $groups  member name => the types declaring it
      */
     private static function groups(int $total, array $groups): string
     {

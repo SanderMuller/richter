@@ -351,7 +351,6 @@ final class FormatterContractTest extends TestCase
         $this->assertStringNotContainsString('more', substr($markdown, (int) strpos($markdown, 'Related by inheritance'), 200));
         // Singular throughout, and the fold still carries a body — an all-folded section is the normal
         // case on a real application, not the edge case, so this is the branch that has to read right.
-        // A lone class sits on the member's line: no "1 type" count and no sub-list of one.
         $this->assertStringContainsString('- `handle` — `App\Jobs\Archive`', $markdown);
         $this->assertStringNotContainsString('1 type', $markdown);
         $this->assertStringNotContainsString('overrides across', $markdown);

@@ -18,8 +18,8 @@ use SanderMuller\Richter\Tracers\InstanceCallEdgeTracer;
  * Whether an app class declares the method is a whole-tree question, and the merge step is where the
  * whole tree exists: the parent chains from Class-Hierarchy Analysis, and the declared members the
  * tracer branch already parsed per class-like. A method declared by the class itself, by an app
- * ancestor, or by a trait the class uses (or a trait THAT trait uses) is kept; anything else is
- * dropped rather than guessed at.
+ * ancestor, or by a trait the class uses (or a trait THAT trait uses), or given under a trait alias,
+ * is kept; anything else is dropped rather than guessed at.
  *
  * One valid shape is dropped with the rest: a trait that calls a method its CONSUMING class supplies
  * (`$this->destination()` in a trait, `destination()` on each class that uses it). The edge would

@@ -28,8 +28,8 @@ final class TraitMethods
 
     /**
      * Records the trait's instance methods with a body, except the constructor, each with whether it
-     * is dispatched (not private). An abstract method gives no body, so the method that runs is still
-     * the inherited one; a static one is hidden, not overridden.
+     * is dispatched (not private), and apart from them its abstract methods. An abstract method gives
+     * no body, so the method that runs is still another one; a static one is hidden, not overridden.
      */
     public function collect(Trait_ $trait): void
     {
@@ -58,8 +58,8 @@ final class TraitMethods
     }
 
     /**
-     * Every method a trait use gives, private ones too, keyed by lower-cased name: the body that runs
-     * when the using class calls it on itself.
+     * Every instance method with a body that a trait use gives, private ones too, keyed by lower-cased
+     * name: the trait body the name resolves to.
      *
      * @param  TraitUsage  $usage
      * @return array<string, string>
@@ -95,9 +95,7 @@ final class TraitMethods
     }
 
     /**
-     * The abstract declarations in the traits a trait use pulls in, keyed by lower-cased name. A call a
-     * trait makes to its own abstract method lands on that declaration, and the class that uses the
-     * trait gives the body.
+     * The abstract declarations in the traits a trait use pulls in, keyed by lower-cased name.
      *
      * @param  TraitUsage  $usage
      * @param  array<string, true>  $seen
@@ -238,18 +236,19 @@ final class TraitMethods
     }
 
     /**
-     * The trait member node whose body runs when the class calls the method: from the map's `given`
-     * when the tracer branch recorded it, else from the trait declarations in the edge set.
+     * The trait member node a call on the class resolves to: from the map's `given`, which follows
+     * `insteadof` and `as`, else from the trait declarations in the edge set. `given` holds instance
+     * methods only, so a static, constructor or abstract member comes from the edge set.
      *
      * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>}>  $inheritance
      * @param  array{uses: array<string, list<string>>, declared: array<string, array<string, true>>}  $traits
      */
     public static function bodyFor(array $inheritance, array $traits, string $fqcn, string $method): ?string
     {
-        $given = $inheritance[$fqcn]['given'] ?? null;
+        $given = $inheritance[$fqcn]['given'][strtolower($method)] ?? null;
 
         if ($given !== null) {
-            return $given[strtolower($method)] ?? null;
+            return $given;
         }
 
         $trait = self::declaring($traits, $fqcn, $method);

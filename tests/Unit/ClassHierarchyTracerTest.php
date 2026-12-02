@@ -380,7 +380,6 @@ final class ClassHierarchyTracerTest extends TestCase
     #[Test]
     public function a_trait_method_spelled_in_another_case_still_links(): void
     {
-        // PHP method names ignore case: the trait's Format() replaces the parent's format().
         $edges = $this->edges(<<<'PHP'
             <?php declare(strict_types=1);
             namespace App\Reports;
@@ -408,7 +407,6 @@ final class ClassHierarchyTracerTest extends TestCase
     #[Test]
     public function an_abstract_trait_declaration_links_to_each_body_that_implements_it(): void
     {
-        // A call the trait makes to its own abstract method lands on the declaration.
         $edges = $this->edges(<<<'PHP'
             <?php declare(strict_types=1);
             namespace App\Reports;
@@ -454,9 +452,8 @@ final class ClassHierarchyTracerTest extends TestCase
     }
 
     #[Test]
-    public function an_abstract_trait_method_links_nothing(): void
+    public function an_abstract_trait_method_links_to_the_parent_body_that_runs(): void
     {
-        // An abstract trait method has no body, so the parent's method still runs.
         $edges = $this->edges(<<<'PHP'
             <?php declare(strict_types=1);
             namespace App\Reports;
@@ -465,7 +462,10 @@ final class ClassHierarchyTracerTest extends TestCase
             final class CsvExporter extends ReportExporter { use Formats; }
             PHP);
 
-        $this->assertSame([], $edges);
+        $this->assertSame([
+            ['source' => 'App\\Reports\\Formats::format', 'target' => 'App\\Reports\\ReportExporter::format', 'type' => 'override'],
+            ['source' => 'App\\Reports\\CsvExporter::format', 'target' => 'App\\Reports\\ReportExporter::format', 'type' => 'override'],
+        ], $edges);
     }
 
     #[Test]
@@ -568,6 +568,25 @@ final class ClassHierarchyTracerTest extends TestCase
             ['source' => 'App\\Enums\\Status', 'target' => 'App\\Enums\\Concerns\\SortsCases', 'type' => 'uses-trait'],
             ['source' => 'App\\Enums\\Concerns\\SortsCases', 'target' => 'App\\Enums\\Concerns\\SortsCases::sorted', 'type' => 'declares'],
         ], $enum);
+
+        $this->assertSame([[
+            'source' => 'App\\Enums\\Status::sorted',
+            'target' => 'App\\Enums\\Concerns\\SortsCases::sorted',
+            'type' => 'inherits',
+        ]], $edges);
+    }
+
+    #[Test]
+    public function a_static_trait_method_still_links_when_every_trait_is_scanned(): void
+    {
+        $enum = "<?php\nnamespace App\\Enums;\nenum Status: string\n{\n    use \\App\\Enums\\Concerns\\SortsCases;\n    case Open = 'open';\n}\n";
+        $trait = "<?php\nnamespace App\\Enums\\Concerns;\ntrait SortsCases\n{\n    public static function sorted(): array\n    {\n        return [];\n    }\n}\n";
+
+        $edges = $this->inherited([
+            $this->callEdge('App\\Enums\\Status::sorted'),
+            ['source' => 'App\\Enums\\Status', 'target' => 'App\\Enums\\Concerns\\SortsCases', 'type' => 'uses-trait'],
+            ['source' => 'App\\Enums\\Concerns\\SortsCases', 'target' => 'App\\Enums\\Concerns\\SortsCases::sorted', 'type' => 'declares'],
+        ], $enum, $trait);
 
         $this->assertSame([[
             'source' => 'App\\Enums\\Status::sorted',
