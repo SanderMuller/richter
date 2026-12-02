@@ -5,6 +5,21 @@ All notable changes to `sandermuller/richter` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.89.8 - 2026-12-02
+
+### Changed
+
+- A changed file under `tests/` that loses an include still makes `richter:affected-tests` not determinable. A test that used what the include loaded is found only in the base revision. The reason no longer calls such a file one that no analysis reads. It now has its own reason, which names each include the file lost:
+
+  ```
+  changed file(s) under tests/ lost an include, so a test that used what it loaded is found only in the base revision: tests/Feature/InvoiceTest.php (drops `require_once __DIR__ . '/OrderTest.php'`)
+  ```
+
+  The files that make a selection not determinable are the same as before, and they are still listed under `unreadFiles`.
+- For a diff that changes only test and factory files, `unreadFiles` and the files in its reason are now sorted. Before, they came in diff order.
+
+**Full Changelog**: https://github.com/SanderMuller/richter/compare/v0.89.7...v0.89.8
+
 ## v0.89.7 - 2026-12-02
 
 ### Fixed
