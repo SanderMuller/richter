@@ -138,12 +138,7 @@ final readonly class ImpactAnalyzer
      */
     public const array SELECTION_FREE_EDGE_TYPES = ['declares', 'inherits', 'casts'];
 
-    private UntypedCallSites $untypedCallSites;
-
-    public function __construct(private CodeGraph $graph)
-    {
-        $this->untypedCallSites = new UntypedCallSites(base_path());
-    }
+    public function __construct(private CodeGraph $graph) {}
 
     /**
      * The entry-point annotations reuse {@see detectChanges()}'s own composition — same definition,
@@ -610,24 +605,25 @@ final readonly class ImpactAnalyzer
      * That lane also runs when a changed member has no node, or a node no call reaches: a caller
      * walk from it crosses only structural edges. A call the graph cannot type, `$widget->label()`
      * on an untyped `$widget`, draws no edge, so such a node gives a precise seed with no caller.
-     * The methods whose source names it stand in for it ({@see UntypedCallSites}). Only when those
-     * cannot vouch for every caller do the nodes the file defines, as they do when no member has a
-     * node at all. On a model that is every route a sibling member reaches, so the selection can grow
-     * a lot. A member with one typed caller counts as reached, so an untyped call next to it is still
-     * not seen.
+     * The nodes the file defines stand in for it, as they do when no member has a node at all. On a
+     * model that is every route a sibling member reaches, so the selection can grow a lot. A member
+     * with one typed caller counts as reached, so an untyped call next to it is still not seen.
      *
      * @param  array<string, list<string>>  $frontendSeeds
      * @return array{precise: list<string>, coarse: list<string>, coarseDependencies: list<string>, declared: list<string>}
      */
     private function seedsForChangedFile(ChangedFileSymbols $file, array &$frontendSeeds): array
     {
-        $memberSeeds = [];
+        $precise = [];
+        $unplaced = false;
 
         foreach ($file->resolvableMembers() as $member) {
-            $memberSeeds[$member->name] = $this->memberSeeds($file->fqcn, $member->name);
+            $seeds = $this->memberSeeds($file->fqcn, $member->name);
+            $unplaced = $unplaced || ! $this->graph->reachesACall($seeds, self::SELECTION_EXCLUDED_EDGE_TYPES, self::SELECTION_FREE_EDGE_TYPES);
+            $precise = [...$precise, ...$seeds];
         }
 
-        $precise = [...array_merge(...array_values($memberSeeds)), ...$this->directWalkSeeds($file, $frontendSeeds)];
+        $precise = [...$precise, ...$this->directWalkSeeds($file, $frontendSeeds)];
 
         if ($file->isNewFile) {
             $precise = [...$precise, ...$this->seedsFor($file->fqcn)];
@@ -635,10 +631,8 @@ final readonly class ImpactAnalyzer
 
         $coarse = $file->needsCoarseSeed() ? $this->seedsFor($file->fqcn) : [];
 
-        $byName = $this->untypedCallSites->seedsFor($this->graph, $file->fqcn, $memberSeeds, count($this->graph->nodesDefinedIn($file->file)));
-
-        if ($byName !== null && ($byName !== [] || $precise !== [] || $coarse !== [])) {
-            return ['precise' => array_values(array_unique([...$precise, ...$byName])), 'coarse' => $coarse, 'coarseDependencies' => Fqcn::memberNodesOf($coarse, $file->fqcn), 'declared' => []];
+        if (($precise !== [] || $coarse !== []) && ! $unplaced) {
+            return ['precise' => $precise, 'coarse' => $coarse, 'coarseDependencies' => Fqcn::memberNodesOf($coarse, $file->fqcn), 'declared' => []];
         }
 
         ['seeds' => $seeds, 'declared' => $declared] = $this->definedNodes($file, $frontendSeeds);
