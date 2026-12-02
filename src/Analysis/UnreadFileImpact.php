@@ -30,11 +30,12 @@ use SanderMuller\Richter\Tracers\FactoryModels;
  * instead: a reader the graph cannot place, or a support file whose users are not known or that
  * no test is seen to use. `withheldReaders` holds, for `--explain` too, the application files such a
  * file names that the analysis would have read as changed: what they reach is withheld as well.
+ * `droppedIncludes` holds, for the reason, each vetoed file that lost an include, with what it lost.
  *
  * @phpstan-type UnreadReason array{file: string, via: 'support'|'factory'|'config'|'seeder'|'path'|'class'}
  * @phpstan-type UnreadBlocker array{file: string, cause: 'reader'|'support'|'key'}
  * @phpstan-type UnreadWithheld array{file: string, via: 'factory'|'config'|'seeder'|'path', blockers: list<UnreadBlocker>, reader?: string}
- * @phpstan-type UnreadImpact array{selected: array<string, list<UnreadReason>>, vetoed: list<string>, readers: array<string, list<UnreadReason>>, withheld?: array<string, list<UnreadWithheld>>, withheldReaders?: array<string, list<UnreadWithheld>>}
+ * @phpstan-type UnreadImpact array{selected: array<string, list<UnreadReason>>, vetoed: list<string>, readers: array<string, list<UnreadReason>>, withheld?: array<string, list<UnreadWithheld>>, withheldReaders?: array<string, list<UnreadWithheld>>, droppedIncludes?: array<string, list<string>>}
  *
  * @internal
  */
@@ -104,8 +105,8 @@ final class UnreadFileImpact
      * @param  string  $projectRoot  where {@see NamedFileImpact} reads who names a file
      * @param  list<string>  $changedTests  the runnable tests the diff changed, which other tests may extend
      * @param  list<string>  $includeChanged  the changed files whose includes changed
-     * @param  list<string>  $includeRemoved  the changed files whose diff removes an include: their
-     *   users are not known
+     * @param  array<string, list<string>>  $includeRemoved  the changed files whose diff removes an
+     *   include, with the include expressions removed: their users are not known
      * @param  list<string>  $includeAdded  the new files whose includes changed
      * @param  array<string, list<string>|null>  $configKeys  a changed config file => its changed keys
      *   ({@see NamedFileImpact::of()})
@@ -153,7 +154,7 @@ final class UnreadFileImpact
         $named = array_values(array_unique([...$named, ...array_keys($seederOf)]));
 
         if ($named === []) {
-            return $impact;
+            return self::sorted($impact, $includeRemoved);
         }
 
         $answers = $impactOf->of(
@@ -169,11 +170,29 @@ final class UnreadFileImpact
             self::recordNamed($impact, $viaFactory ? $seederOf[$file] : $file, $viaFactory ? 'factory' : self::kindOf($file), $answer, $graph);
         }
 
+        return self::sorted($impact, $includeRemoved);
+    }
+
+    /**
+     * The vetoes sorted, and the lost includes of each vetoed file that lost one.
+     *
+     * @param  UnreadImpact  $impact
+     * @param  array<string, list<string>>  $includeRemoved
+     * @return UnreadImpact
+     */
+    private static function sorted(array $impact, array $includeRemoved): array
+    {
         $impact['vetoed'] = array_values(array_unique($impact['vetoed']));
 
         // Diff order for the files handled above, then the named ones: sorted, so a reason reads
         // the same whichever way the files arrived.
         sort($impact['vetoed']);
+        $dropped = array_intersect_key($includeRemoved, array_flip($impact['vetoed']));
+
+        if ($dropped !== []) {
+            ksort($dropped);
+            $impact['droppedIncludes'] = $dropped;
+        }
 
         return $impact;
     }
@@ -293,21 +312,44 @@ final class UnreadFileImpact
     }
 
     /**
-     * The reason the vetoed files give, naming them, or none.
+     * The reasons the vetoed files give, naming them: one for the files that lost an include, with
+     * what each one lost, and one for the rest. None when nothing is vetoed.
      *
      * @param  UnreadImpact  $unread
      * @return list<string>
      */
     public static function reasons(array $unread): array
     {
-        if ($unread['vetoed'] === []) {
+        $dropped = $unread['droppedIncludes'] ?? [];
+        $unreadFiles = array_values(array_diff($unread['vetoed'], array_keys($dropped)));
+        $named = array_map(
+            static fn (string $file, array $lost): string => $file . ' (' . ($lost === [] ? 'a revision does not parse' : 'drops `' . implode('`, `', $lost) . '`') . ')',
+            array_keys($dropped),
+            array_values($dropped),
+        );
+
+        return [
+            ...self::reason('changed file(s) under tests/ lost an include, so a test that used what it loaded is found only in the base revision: ', $named),
+            ...self::reason('changed file(s) no analysis reads can change test results: ', $unreadFiles),
+        ];
+    }
+
+    /**
+     * One reason that names the files, or none when there are none.
+     *
+     * @param  list<string>  $files
+     * @return list<string>
+     */
+    private static function reason(string $prefix, array $files): array
+    {
+        if ($files === []) {
             return [];
         }
 
-        $shown = array_slice($unread['vetoed'], 0, self::NAMED_FILES);
-        $rest = count($unread['vetoed']) - count($shown);
+        $shown = array_slice($files, 0, self::NAMED_FILES);
+        $rest = count($files) - count($shown);
 
-        return ['changed file(s) no analysis reads can change test results: ' . implode(', ', $shown) . ($rest > 0 ? ", … and {$rest} more" : '')];
+        return [$prefix . implode(', ', $shown) . ($rest > 0 ? ", … and {$rest} more" : '')];
     }
 
     /**
@@ -379,7 +421,7 @@ final class UnreadFileImpact
      * project lists by its path and that no file starts is the exception: it runs in no test.
      *
      * @param  list<string>  $includeChanged
-     * @param  list<string>  $includeRemoved
+     * @param  array<string, list<string>>  $includeRemoved
      * @param  list<string>  $includeAdded
      * @return list<string>|null
      */
@@ -395,13 +437,13 @@ final class UnreadFileImpact
      * too when its diff removes an include: what that include loaded is in the base revision only.
      *
      * @param  list<string>  $includeChanged
-     * @param  list<string>  $includeRemoved
+     * @param  array<string, list<string>>  $includeRemoved
      * @param  list<string>  $includeAdded
      * @return list<string>|null
      */
     private static function usersAfterIncludeChange(string $file, TestReferenceIndex $tests, array $includeChanged, array $includeRemoved, array $includeAdded): ?array
     {
-        return in_array($file, $includeRemoved, true) ? null : $tests->runnableUsersOf([$file], in_array($file, $includeChanged, true), $includeAdded);
+        return array_key_exists($file, $includeRemoved) ? null : $tests->runnableUsersOf([$file], in_array($file, $includeChanged, true), $includeAdded);
     }
 
     /**

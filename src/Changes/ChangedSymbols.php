@@ -51,7 +51,7 @@ final class ChangedSymbols
      *   uncommitted and staged edits are included and line up with {@see headSource()}'s working-tree
      *   read (no hunk/source desync); any other ref replays its committed tree via `$base...$head`,
      *   reading both sides from git so a historical diff (e.g. a benchmark fix commit) is unaffected.
-     * @return array{changed: list<ChangedFileSymbols>, outOfScope: list<string>, includeChanged: list<string>, includeRemoved: list<string>, includeAdded: list<string>, configKeys: array<string, list<string>|null>, inertDependencyFiles: list<string>}
+     * @return array{changed: list<ChangedFileSymbols>, outOfScope: list<string>, includeChanged: list<string>, includeRemoved: array<string, list<string>>, includeAdded: list<string>, configKeys: array<string, list<string>|null>, inertDependencyFiles: list<string>}
      *   `configKeys`: each changed config file no lane reads => its changed keys, or null when
      *   they are not known ({@see ConfigKeyChanges})
      *

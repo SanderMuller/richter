@@ -30,14 +30,15 @@ final class IncludedFiles
 
     /**
      * The changed PHP files under `tests/` whose includes differ between the base and the head
-     * revision, and those of them that lost an include. What a lost include loaded is in the base
-     * revision only, so a test that used it is not found from the file as it is now. A revision
-     * that does not parse counts as a lost include.
+     * revision, and those of them that lost an include, each with the include expressions it lost.
+     * What a lost include loaded is in the base revision only, so a test that used it is not found
+     * from the file as it is now. A revision that does not parse counts as a lost include, with no
+     * expression to name.
      *
      * @param  array<string, string>  $files  file => its path in the base revision
      * @param  Closure(string): ?string  $baseSource  null when the file is new
      * @param  Closure(string): ?string  $headSource  null when the file is gone
-     * @return array{changed: list<string>, removed: list<string>}
+     * @return array{changed: list<string>, removed: array<string, list<string>>}
      */
     public static function changesIn(array $files, Closure $baseSource, Closure $headSource): array
     {
@@ -59,11 +60,36 @@ final class IncludedFiles
             $changed[] = $file;
 
             if ($base === null || $head === null || array_diff($base, $head) !== [] || count($base) > count($head)) {
-                $removed[] = $file;
+                $removed[$file] = $base === null || $head === null ? [] : self::lost($base, $head);
             }
         }
 
         return ['changed' => $changed, 'removed' => $removed];
+    }
+
+    /**
+     * The base expressions the head does not keep, one for each copy: a file that loaded the same
+     * file twice and now loads it once lost one of them.
+     *
+     * @param  list<string>  $base
+     * @param  list<string>  $head
+     * @return list<string>
+     */
+    private static function lost(array $base, array $head): array
+    {
+        $lost = [];
+
+        foreach ($base as $include) {
+            $kept = array_search($include, $head, true);
+
+            if ($kept === false) {
+                $lost[] = $include;
+            } else {
+                unset($head[$kept]);
+            }
+        }
+
+        return $lost;
     }
 
     /**

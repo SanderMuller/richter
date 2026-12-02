@@ -139,8 +139,8 @@ does not have to read them out of the sentence, and does not lose the ones past 
 blocked *this* selection and is empty when nothing did; for every unfollowable dispatch in the project
 regardless of the diff, read the `richter://graph/stats` MCP resource.
 
-The reason about changed files that no analysis reads caps the same way. `--json` lists every such file under
-`unreadFiles`.
+The reasons about changed files that no analysis reads, and about test files that lost an include, cap the
+same way. `--json` lists every such file under `unreadFiles`.
 
 There is deliberately **no way to acknowledge a site and have it stop blocking**. Suppressing it would
 assert that the hidden edge is harmless, and a wrong assertion under-selects tests, the one direction
@@ -302,6 +302,8 @@ A mapping holds only when richter can list everything it covers. These make the 
 - a changed file under `tests/` that drops or rewrites an include, and one that adds an include while it includes a file by a path that is not a literal;
 - a fixture under `tests/` that no test names, and one that a file richter cannot analyse names in code, such as a config file. A mention in a `//` or `/* */` comment of such a file does not count;
 - a base test case that seeds by default.
+
+A file that drops or rewrites an include gets a reason of its own, which names each include the file lost. Pest loads every test file into one process, so a test can call a helper that another file loaded and never include it. That test is found only in the base revision. A diff that moves helpers into a new support file therefore makes the selection not determinable. The next diff that keeps the includes as they are does not.
 
 Some files are loaded whatever the code names, so they always make the selection not determinable: `composer.json`, `composer.lock`, the PHPUnit config, an `.env` file, language files, `bootstrap/`, the Vite manifest under `public/build`, and PHP under a path Composer loads outside `app/`, a path-repository package included.
 

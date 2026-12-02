@@ -134,6 +134,42 @@ final class UnreadFileSelectionTest extends TestCase
         $this->assertSame(['config/services.php'], $result['document']['unreadFiles']);
     }
 
+    /**
+     * Helpers move out of a test file that another test loaded into a new support file. Both tests
+     * lose an include, so the selection is withdrawn, and the reason says what each one lost.
+     */
+    #[Test]
+    public function a_test_that_lost_an_include_names_the_include_in_the_reason(): void
+    {
+        $helper = "function orderTotal(): int { return 3; }\n";
+        $sources = [
+            // file => [base, head]; a null base is a new file
+            'tests/Feature/OrderTest.php' => ["<?php\nrequire_once __DIR__ . '/../Support/MoneySupport.php';\n{$helper}it('totals', fn () => expect(orderTotal())->toBe(3));\n", "<?php\nrequire_once __DIR__ . '/../Support/OrderSupport.php';\nit('totals', fn () => expect(orderTotal())->toBe(3));\n"],
+            'tests/Feature/InvoiceTest.php' => ["<?php\nrequire_once __DIR__ . '/OrderTest.php';\nit('bills', fn () => expect(orderTotal())->toBe(3));\n", "<?php\nrequire_once __DIR__ . '/../Support/OrderSupport.php';\nit('bills', fn () => expect(orderTotal())->toBe(3));\n"],
+            'tests/Support/OrderSupport.php' => [null, "<?php\nrequire_once __DIR__ . '/MoneySupport.php';\n{$helper}"],
+        ];
+        $this->write('tests/Support/MoneySupport.php', "<?php\nfunction money(int \$cents): string { return (string) \$cents; }\n");
+        $diff = '';
+        $fakes = ['*merge-base*' => Process::result("abc123\n"), '*rev-parse*' => Process::result("head-ref\n")];
+
+        foreach ($sources as $file => [$base, $head]) {
+            $this->write($file, $head);
+            $diff .= $base === null
+                ? "diff --git a/{$file} b/{$file}\nnew file mode 100644\n--- /dev/null\n+++ b/{$file}\n@@ -0,0 +1,1 @@\n+new\n"
+                : "diff --git a/{$file} b/{$file}\n--- a/{$file}\n+++ b/{$file}\n@@ -1,1 +1,1 @@\n-old\n+new\n";
+            $fakes["*show*abc123:{$file}*"] = $base === null ? Process::result(errorOutput: 'fatal: path does not exist', exitCode: 128) : Process::result($base);
+            $fakes["*show*head-ref:{$file}*"] = Process::result($head);
+        }
+
+        $this->fakeGit([...$fakes, '*show*' => Process::result(errorOutput: 'bad object', exitCode: 128), '*diff*' => Process::result($diff)]);
+
+        $result = $this->select(['--head' => 'head-ref']);
+
+        $this->assertSame(2, $result['exit']);
+        $this->assertSame(["changed file(s) under tests/ lost an include, so a test that used what it loaded is found only in the base revision: tests/Feature/InvoiceTest.php (drops `require_once __DIR__ . '/OrderTest.php'`), tests/Feature/OrderTest.php (drops `require_once __DIR__ . '/../Support/MoneySupport.php'`)"], $result['document']['reasons']);
+        $this->assertSame(['tests/Feature/InvoiceTest.php', 'tests/Feature/OrderTest.php'], $result['document']['unreadFiles']);
+    }
+
     #[Test]
     public function the_plain_output_stays_empty_when_an_unread_file_withdraws_the_selection(): void
     {

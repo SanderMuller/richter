@@ -14,6 +14,7 @@ use SanderMuller\Richter\Graph\CodeGraph;
 use SanderMuller\Richter\Support\RichterConfig;
 use SanderMuller\Richter\Tests\TestCase;
 
+/** @phpstan-import-type UnreadImpact from UnreadFileImpact */
 final class UnreadFileImpactTest extends TestCase
 {
     private const string POST_FACTORY = "<?php\nnamespace Database\\Factories;\nuse Illuminate\\Database\\Eloquent\\Factories\\Factory;\nfinal class PostFactory extends Factory\n{\n    public function definition(): array { return []; }\n}\n";
@@ -23,7 +24,7 @@ final class UnreadFileImpactTest extends TestCase
      * @param  list<array{source: string, target: string, type: string}>  $edges
      * @param  array<string, string>  $sources  changed file => its source on disk
      * @param  list<string>  $files
-     * @return array{selected: array<string, list<array{file: string, via: string}>>, vetoed: list<string>, readers: array<string, list<array{file: string, via: string}>>, withheld?: array<string, list<array{file: string, via: string, blockers: list<array{file: string, cause: string}>, reader?: string}>>, withheldReaders?: array<string, list<array{file: string, via: string, blockers: list<array{file: string, cause: string}>, reader?: string}>>}
+     * @return UnreadImpact
      */
     private function assess(array $files, array $tests = [], array $edges = [], array $sources = []): array
     {
@@ -311,10 +312,24 @@ final class UnreadFileImpactTest extends TestCase
             sys_get_temp_dir() . '/richter-no-such-project',
             changedTests: ['tests/Feature/MaintenanceTest.php'],
             includeChanged: ['tests/Feature/MaintenanceTest.php', 'tests/Support/Maintenance.php'],
-            includeRemoved: ['tests/Feature/MaintenanceTest.php', 'tests/Support/Maintenance.php'],
+            includeRemoved: ['tests/Feature/MaintenanceTest.php' => ["require_once __DIR__ . '/../Support/Maintenance.php'"], 'tests/Support/Maintenance.php' => []],
         );
 
         $this->assertSame(['tests/Feature/MaintenanceTest.php', 'tests/Support/Maintenance.php'], $impact['vetoed']);
+        $this->assertSame(["changed file(s) under tests/ lost an include, so a test that used what it loaded is found only in the base revision: tests/Feature/MaintenanceTest.php (drops `require_once __DIR__ . '/../Support/Maintenance.php'`), tests/Support/Maintenance.php (a revision does not parse)"], UnreadFileImpact::reasons($impact));
+    }
+
+    /** A file vetoed for another cause keeps the reason it had, also when it lost an include it was not vetoed for. */
+    #[Test]
+    public function the_files_that_lost_an_include_get_a_reason_of_their_own(): void
+    {
+        $impact = ['selected' => [], 'vetoed' => ['config/services.php', 'tests/Feature/OrderTest.php'], 'readers' => [], 'droppedIncludes' => ['tests/Feature/OrderTest.php' => ["require __DIR__ . '/a.php'", "require __DIR__ . '/b.php'"]]];
+
+        $this->assertSame([
+            "changed file(s) under tests/ lost an include, so a test that used what it loaded is found only in the base revision: tests/Feature/OrderTest.php (drops `require __DIR__ . '/a.php'`, `require __DIR__ . '/b.php'`)",
+            'changed file(s) no analysis reads can change test results: config/services.php',
+        ], UnreadFileImpact::reasons($impact));
+        $this->assertSame([], UnreadFileImpact::reasons(UnreadFileImpact::none()));
     }
 
     #[Test]
