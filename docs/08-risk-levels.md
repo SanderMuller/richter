@@ -47,7 +47,9 @@ premise, so richter treats them as a modification instead.
 The first is a method the class inherited until now from its parent or a trait. Adding
 `getRouteKeyName()` to a model changes how every route binds it, and adding `booted()` can change
 every query. The callers of the inherited method, and the framework, now run the new body, so the
-change seeds that method. A method added to a trait counts when a class that uses the trait inherits a
+change seeds that method.
+
+A method added to a trait counts when a class that uses the trait inherits a
 method of that name, or when richter finds no user of the trait in `app/`. When richter cannot read
 a parent or a trait, it assumes that it gives the method.
 

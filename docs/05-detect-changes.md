@@ -68,7 +68,9 @@ Richter follows class members, not files. If your edit never touched a member (a
 
 A swapped or removed `use` import is different when a member still uses the short name. The member now means another class, so richter counts it as changed. An edit to a file of top-level functions has no member to start from, so the file reads as unresolved.
 
-A new method on an existing class comes out empty for a different reason. Nothing calls it yet, so it can break nothing, and it seeds nothing. The exception is a method that replaces one the class already had from its parent or a trait, such as `getRouteKeyName()` on a model. A method added to a trait counts the same way when a class that uses the trait inherits a method of that name, or when richter finds no user of the trait in `app/`. The callers of the old method now run the new one, so richter treats it as a change to that method.
+A new method on an existing class comes out empty for a different reason. Nothing calls it yet, so it can break nothing, and it seeds nothing.
+
+The exception is a method that replaces one the class already had from its parent or a trait, such as `getRouteKeyName()` on a model. A method added to a trait counts the same way when a class that uses the trait inherits a method of that name, or when richter finds no user of the trait in `app/`. The callers of the old method now run the new one, so richter treats it as a change to that method.
 
 A brand-new file is a different case again. The class itself is new, so richter starts at the class node, reports what it reaches, and reports any entry surface it introduces: a new command, job or listener. Those lines are marked `[new file]`. A new class that reaches nothing yet reads `low`. One that reaches surfaces already running is graded like any other change.
 
