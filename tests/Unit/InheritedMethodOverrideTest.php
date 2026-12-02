@@ -106,6 +106,71 @@ final class InheritedMethodOverrideTest extends TestCase
     }
 
     #[Test]
+    public function a_method_added_to_a_trait_is_a_modification(): void
+    {
+        // The trait's method replaces whatever a using class inherits, and its users are not known here.
+        $trait = static fn (string $method): string => "<?php\n\nnamespace App\\Models\\Concerns;\n\ntrait HasSlug\n{\n{$method}}\n";
+
+        $result = $this->classify($trait(''), $trait(self::ROUTE_KEY), 'app/Models/Concerns/HasSlug.php');
+
+        $this->assertSame([['getRouteKeyName', MemberChange::CHANGE_MODIFIED]], $this->changes($result));
+    }
+
+    #[Test]
+    public function a_second_class_in_the_file_answers_for_its_own_methods(): void
+    {
+        $file = static fn (string $method): string => "<?php\n\nnamespace App\\Models;\n\nclass Article\n{\n}\n\nclass Draft extends \\Illuminate\\Database\\Eloquent\\Model\n{\n{$method}}\n";
+
+        $result = $this->classify($file(''), $file(self::ROUTE_KEY));
+
+        $this->assertSame([['getRouteKeyName', MemberChange::CHANGE_MODIFIED]], $this->changes($result));
+    }
+
+    #[Test]
+    public function an_anonymous_class_answers_for_its_own_methods(): void
+    {
+        // `save()` lands in the anonymous class, which has no parent, not in the model around it.
+        $file = static fn (string $method): string => "<?php\n\nnamespace App\\Models;\n\nclass Article extends \\Illuminate\\Database\\Eloquent\\Model\n{\n    public function cast(): object\n    {\n        return new class {\n{$method}        };\n    }\n}\n";
+        $save = "            public function save(): bool\n            {\n                return true;\n            }\n";
+
+        $result = $this->classify($file(''), $file($save));
+
+        $this->assertContains(['save', MemberChange::CHANGE_ADDED], $this->changes($result));
+    }
+
+    #[Test]
+    public function a_private_method_of_an_own_trait_is_replaced(): void
+    {
+        // A trait's members are copied into the class, so the trait's own callers run the new body.
+        $this->writeApp('Support/HasSlug.php', "<?php\n\nnamespace App\\Support;\n\ntrait HasSlug\n{\n    private function slugSource(): string\n    {\n        return 'title';\n    }\n}\n");
+        $method = "    private function slugSource(): string\n    {\n        return 'name';\n    }\n";
+
+        $result = $this->addTo('', "    use \\App\\Support\\HasSlug;\n\n", $method);
+
+        $this->assertSame([['slugSource', MemberChange::CHANGE_MODIFIED]], $this->changes($result));
+    }
+
+    #[Test]
+    public function a_method_added_under_a_trait_alias_is_a_modification(): void
+    {
+        $alias = "    public function whenever(): static\n    {\n        return \$this;\n    }\n";
+
+        $result = $this->addTo('', "    use \\Illuminate\\Support\\Traits\\Conditionable { when as whenever; }\n\n", $alias);
+
+        $this->assertSame([['whenever', MemberChange::CHANGE_MODIFIED]], $this->changes($result));
+    }
+
+    #[Test]
+    public function a_parent_that_extends_itself_ends_the_walk(): void
+    {
+        $this->writeApp('Support/Base.php', "<?php\n\nnamespace App\\Support;\n\nclass Base extends Base\n{\n}\n");
+
+        $result = $this->addTo(' extends \\App\\Support\\Base', '', self::ROUTE_KEY);
+
+        $this->assertTrue($result->hasOnlyAdditiveOrCosmeticChanges());
+    }
+
+    #[Test]
     public function a_method_in_a_new_file_is_never_an_override(): void
     {
         $head = $this->source(' extends \\Illuminate\\Database\\Eloquent\\Model', '', self::ROUTE_KEY);
@@ -117,11 +182,23 @@ final class InheritedMethodOverrideTest extends TestCase
 
     private function addTo(string $extends, string $prefix, string $method): ChangedFileSymbols
     {
-        $base = $this->source($extends, $prefix, '');
-        $head = $this->source($extends, $prefix, $method);
-        $methodStart = substr_count($base, "\n");
+        return $this->classify($this->source($extends, $prefix, ''), $this->source($extends, $prefix, $method));
+    }
 
-        return ChangedSymbols::classifyFile('app/Models/Article.php', $head, $base, ['added' => array_slice($this->lines($head, 1), $methodStart - 1, substr_count($method, "\n")), 'removed' => []]);
+    /** Classifies the change from `$base` to `$head`, whose differing lines form one added block. */
+    private function classify(string $base, string $head, string $file = 'app/Models/Article.php'): ChangedFileSymbols
+    {
+        $baseLines = explode("\n", $base);
+        $headLines = explode("\n", $head);
+        $prefix = 0;
+
+        while ($baseLines[$prefix] === $headLines[$prefix]) {
+            ++$prefix;
+        }
+
+        $added = array_slice($this->lines($head, 1), $prefix, count($headLines) - count($baseLines));
+
+        return ChangedSymbols::classifyFile($file, $head, $base, ['added' => $added, 'removed' => []]);
     }
 
     private function source(string $extends, string $prefix, string $method): string

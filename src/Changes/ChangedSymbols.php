@@ -490,7 +490,7 @@ final class ChangedSymbols
     private static function changeTypeFor(bool $existedBefore, string $headSrc, ?string $baseSrc, array $member, string $file): string
     {
         if (! $existedBefore) {
-            return AddedMember::changeType($member['name'], $member['kind'], $headSrc, $baseSrc, Fqcn::fromPath($file));
+            return AddedMember::changeType($member['name'], $member['kind'], $member['start'], $headSrc, $baseSrc, Fqcn::fromPath($file));
         }
 
         $additionOnlyConfigEdit = $baseSrc !== null

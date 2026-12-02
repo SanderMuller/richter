@@ -45,12 +45,13 @@ An added member is additive because nothing called it at base. Two kinds of addi
 premise, so richter treats them as a modification instead.
 
 The first is a method the class inherited until now from its parent or a trait. Adding
-`getRouteKeyName()` to a model changes how every route binds it, and adding `booted()` changes every
-query. The callers of the inherited method, and the framework, now run the new body, so the change
-seeds that method. When richter cannot read a parent, it assumes that the parent gives the method.
+`getRouteKeyName()` to a model changes how every route binds it, and adding `booted()` can change
+every query. The callers of the inherited method, and the framework, now run the new body, so the
+change seeds that method. A method added to a trait counts too, because it replaces what each class
+that uses the trait inherits. When richter cannot read a parent or a trait, it assumes that it gives
+the method.
 
-The second is a model's **first** declaration of a
-property Eloquent itself reads.
+The second is a model's **first** declaration of a property Eloquent itself reads.
 `protected $table = 'legacy_articles';` redirects every query untouched code already makes; `$perPage`
 repaginates existing callers; `$timestamps = false` stops writes they depend on. The same holds for
 `$fillable`, `$casts`, `$guarded`, `$hidden`, `$appends`, `$with` and the rest of the properties the

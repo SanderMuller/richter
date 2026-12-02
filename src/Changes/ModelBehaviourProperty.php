@@ -3,6 +3,8 @@
 namespace SanderMuller\Richter\Changes;
 
 use PhpParser\Node\Name;
+use PhpParser\Node\Stmt\Class_;
+use PhpParser\NodeFinder;
 use SanderMuller\Richter\Analysis\Hazards\ModelTables;
 use SanderMuller\Richter\Support\AppFiles;
 use Throwable;
@@ -100,7 +102,7 @@ final class ModelBehaviourProperty
             return self::loadedAncestry($fqcn) ?? false;
         }
 
-        $class = ChangedClass::in($ast, $fqcn);
+        $class = self::changedClass(new NodeFinder()->findInstanceOf($ast, Class_::class), $fqcn);
 
         if (! $class?->extends instanceof Name) {
             return false;
@@ -109,6 +111,27 @@ final class ModelBehaviourProperty
         $parent = AppFiles::resolveName($class->extends);
 
         return $parent === self::ELOQUENT_MODEL || self::loadedAncestry($parent) !== false;
+    }
+
+    /**
+     * The file's own class, by name. A model file can hold more than one `Class_` node — an anonymous
+     * cast or rule class inside a method is one — and reading "not exactly one class" as "not a model"
+     * would miss the very callers this exists to find. Where no declared name matches the path (a
+     * PSR-4 mismatch), a lone named class still answers; anything more ambiguous than that does not.
+     *
+     * @param  array<Class_>  $classes
+     */
+    private static function changedClass(array $classes, string $fqcn): ?Class_
+    {
+        $named = array_values(array_filter($classes, static fn (Class_ $class): bool => $class->namespacedName instanceof Name));
+
+        $matching = array_values(array_filter($named, static fn (Class_ $class): bool => $class->namespacedName?->toString() === $fqcn));
+
+        if (count($matching) === 1) {
+            return $matching[0];
+        }
+
+        return count($named) === 1 ? $named[0] : null;
     }
 
     /** Null when the class does not load, so the caller falls back to the source. */

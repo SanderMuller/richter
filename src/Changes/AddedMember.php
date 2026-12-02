@@ -11,9 +11,9 @@ final class AddedMember
      * ({@see InheritedMethodOverride}), or a model's first declaration of a property Eloquent reads
      * ({@see ModelBehaviourProperty}). Both are MODIFIED.
      */
-    public static function changeType(string $name, string $kind, string $headSrc, ?string $baseSrc, string $fqcn): string
+    public static function changeType(string $name, string $kind, int $line, string $headSrc, ?string $baseSrc, string $fqcn): string
     {
-        if (InheritedMethodOverride::isOverride($name, $kind, $headSrc, $baseSrc, $fqcn)) {
+        if (InheritedMethodOverride::isOverride($name, $kind, $line, $headSrc, $baseSrc)) {
             return MemberChange::CHANGE_MODIFIED;
         }
 

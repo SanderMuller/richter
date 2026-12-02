@@ -139,6 +139,16 @@ final class RouteModelBindingSelectionTest extends TestCase
     }
 
     #[Test]
+    public function a_route_key_name_added_to_a_trait_selects_the_test_that_requests_the_route(): void
+    {
+        $this->write(self::MODEL, $this->model('', "    use Concerns\\HasSlug;\n"));
+        $trait = static fn (string $member): string => "<?php\nnamespace App\\Models\\Concerns;\n\ntrait HasSlug\n{\n{$member}\n}\n";
+        $this->change('app/Models/Concerns/HasSlug.php', $trait('    // keyed by id'), $trait("    public function getRouteKeyName(): string { return 'slug'; }"));
+
+        $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/PostPageTest.php']], $this->select());
+    }
+
+    #[Test]
     public function a_route_key_name_a_trait_declares_selects_the_test_that_requests_the_route(): void
     {
         $this->write(self::MODEL, $this->model('', "    use Concerns\\HasSlug;\n"));
