@@ -154,6 +154,20 @@ final class FrameworkBuiltClassSelectionTest extends TestCase
     }
 
     #[Test]
+    public function an_added_hook_on_a_child_model_withdraws_the_selection(): void
+    {
+        // Car inherited booted() until now, so adding one is a change the framework runs, not an addition.
+        $this->garage();
+        $car = static fn (string $member): string => "<?php\nnamespace App\\Models;\n\nfinal class Car extends Vehicle\n{\n{$member}\n}\n";
+        $this->change(['app/Models/Car.php' => [$car('    // every vehicle'), $car("    protected static function booted(): void { static::addGlobalScope('road', fn (\$query) => \$query->where('roadworthy', true)); }")]]);
+
+        $result = $this->select();
+
+        $this->assertSame(2, $result['exit']);
+        $this->assertStringContainsString('app/Models/Car.php', implode("\n", $result['reasons']));
+    }
+
+    #[Test]
     public function an_action_a_provider_registers_by_class_name_withdraws_the_selection(): void
     {
         $this->registeredAction();

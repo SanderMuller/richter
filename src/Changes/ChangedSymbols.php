@@ -482,16 +482,15 @@ final class ChangedSymbols
      * A brand-new member is additive; so is an addition-only edit to a model's `$fillable`/`$casts`/
      * `casts()` — harmless to existing code, never a coarse modification.
      *
-     * The one exception is a model's first declaration of a property Eloquent reads, which changes
-     * what untouched callers get ({@see ModelBehaviourProperty}). A new file is exempt: it has no
-     * existing callers to change for, so `$baseSrc` gates the check.
+     * The exceptions change what untouched callers get ({@see AddedMember}). A new file is exempt:
+     * it has no existing callers to change for, so `$baseSrc` gates them.
      *
      * @param  array{name: string, kind: string, resolvable: bool, start: int, end: int}  $member
      */
     private static function changeTypeFor(bool $existedBefore, string $headSrc, ?string $baseSrc, array $member, string $file): string
     {
         if (! $existedBefore) {
-            return ModelBehaviourProperty::additionChangeType($member['name'], $member['kind'], $headSrc, $baseSrc, Fqcn::fromPath($file));
+            return AddedMember::changeType($member['name'], $member['kind'], $headSrc, $baseSrc, Fqcn::fromPath($file));
         }
 
         $additionOnlyConfigEdit = $baseSrc !== null

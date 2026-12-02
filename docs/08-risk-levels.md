@@ -39,10 +39,18 @@ Only the second is a warning. Collapsing them would report `medium` for a whites
 A real change to a class the graph never charted is step 2, not step 0. Richter found the change and
 could not place it, and the report says so. Read step 2 as "unchecked", not as "clear".
 
-### One addition is not additive
+### Two additions are not additive
 
-An added member is additive because nothing called it at base. A model's **first** declaration of a
-property Eloquent itself reads breaks that premise, so richter treats it as a modification instead.
+An added member is additive because nothing called it at base. Two kinds of addition break that
+premise, so richter treats them as a modification instead.
+
+The first is a method the class inherited until now from its parent or a trait. Adding
+`getRouteKeyName()` to a model changes how every route binds it, and adding `booted()` changes every
+query. The callers of the inherited method, and the framework, now run the new body, so the change
+seeds that method. When richter cannot read a parent, it assumes that the parent gives the method.
+
+The second is a model's **first** declaration of a
+property Eloquent itself reads.
 `protected $table = 'legacy_articles';` redirects every query untouched code already makes; `$perPage`
 repaginates existing callers; `$timestamps = false` stops writes they depend on. The same holds for
 `$fillable`, `$casts`, `$guarded`, `$hidden`, `$appends`, `$with` and the rest of the properties the

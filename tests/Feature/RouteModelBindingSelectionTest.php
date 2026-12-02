@@ -130,6 +130,15 @@ final class RouteModelBindingSelectionTest extends TestCase
     }
 
     #[Test]
+    public function an_added_route_key_name_selects_the_test_that_requests_the_route(): void
+    {
+        // The model inherited getRouteKeyName() until now, so the new one changes every binding of it.
+        $this->change(self::MODEL, $this->model("    // keyed by id\n"), $this->model("    public function getRouteKeyName(): string { return 'slug'; }\n"));
+
+        $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/PostPageTest.php']], $this->select());
+    }
+
+    #[Test]
     public function a_route_key_name_a_trait_declares_selects_the_test_that_requests_the_route(): void
     {
         $this->write(self::MODEL, $this->model('', "    use Concerns\\HasSlug;\n"));

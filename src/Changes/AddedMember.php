@@ -1,0 +1,22 @@
+<?php declare(strict_types=1);
+
+namespace SanderMuller\Richter\Changes;
+
+/** @internal */
+final class AddedMember
+{
+    /**
+     * How a member that did not exist at base classifies. It is ADDED, unless it changes what
+     * untouched callers get: a method that overrides one the class inherits
+     * ({@see InheritedMethodOverride}), or a model's first declaration of a property Eloquent reads
+     * ({@see ModelBehaviourProperty}). Both are MODIFIED.
+     */
+    public static function changeType(string $name, string $kind, string $headSrc, ?string $baseSrc, string $fqcn): string
+    {
+        if (InheritedMethodOverride::isOverride($name, $kind, $headSrc, $baseSrc, $fqcn)) {
+            return MemberChange::CHANGE_MODIFIED;
+        }
+
+        return ModelBehaviourProperty::additionChangeType($name, $kind, $headSrc, $baseSrc, $fqcn);
+    }
+}
