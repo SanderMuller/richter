@@ -51,7 +51,7 @@ Related models (association reach — context, not risk): 1
 Related by inheritance, not by a call (trait or override — context, not risk): 3
   - App\Models\Post (uses-trait)
   2 overrides across 1 member name — each has its own version of the member:
-  - applyFilters — 2 classes: App\Builders\InvoiceBuilder, App\Builders\QuoteBuilder
+  - applyFilters — 2 types: App\Builders\InvoiceBuilder, App\Builders\QuoteBuilder
 
 Findings (in the changed source itself):
   ! app/Models/Post.php: eager-load string 'ownerprofile': segment 'ownerprofile' is not a method on any model — check the relation name (a broken constant concatenation reads exactly like this)

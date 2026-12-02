@@ -378,6 +378,82 @@ final class ClassHierarchyTracerTest extends TestCase
     }
 
     #[Test]
+    public function a_trait_method_spelled_in_another_case_still_links(): void
+    {
+        // PHP method names ignore case: the trait's Format() replaces the parent's format().
+        $edges = $this->edges(<<<'PHP'
+            <?php declare(strict_types=1);
+            namespace App\Reports;
+            class ReportExporter { public function format(): string { return ''; } }
+            trait Formats { public function Format(): string { return 'csv'; } }
+            final class CsvExporter extends ReportExporter { use Formats; }
+            PHP);
+
+        $this->assertSame([['source' => 'App\Reports\ReportExporter::format', 'target' => 'App\Reports\Formats::Format', 'type' => 'override']], $edges);
+    }
+
+    #[Test]
+    public function a_declared_override_spelled_in_another_case_still_links(): void
+    {
+        $edges = $this->edges(<<<'PHP'
+            <?php declare(strict_types=1);
+            namespace App\Reports;
+            class ReportExporter { public function format(): string { return ''; } }
+            final class CsvExporter extends ReportExporter { public function Format(): string { return 'csv'; } }
+            PHP);
+
+        $this->assertSame([['source' => 'App\Reports\ReportExporter::format', 'target' => 'App\Reports\CsvExporter::Format', 'type' => 'override']], $edges);
+    }
+
+    #[Test]
+    public function an_abstract_trait_declaration_links_to_each_body_that_implements_it(): void
+    {
+        // A call the trait makes to its own abstract method lands on the declaration.
+        $edges = $this->edges(<<<'PHP'
+            <?php declare(strict_types=1);
+            namespace App\Reports;
+            trait Renders { abstract public function format(): string; public function render(): string { return $this->format(); } }
+            class ReportExporter { use Renders; public function format(): string { return ''; } }
+            final class CsvExporter extends ReportExporter { public function format(): string { return 'csv'; } }
+            PHP);
+
+        $this->assertEqualsCanonicalizing([
+            ['source' => 'App\Reports\Renders::format', 'target' => 'App\Reports\ReportExporter::format', 'type' => 'override'],
+            ['source' => 'App\Reports\ReportExporter::format', 'target' => 'App\Reports\CsvExporter::format', 'type' => 'override'],
+            ['source' => 'App\Reports\Renders::format', 'target' => 'App\Reports\CsvExporter::format', 'type' => 'override'],
+        ], $edges);
+    }
+
+    #[Test]
+    public function a_parent_and_child_that_use_the_same_trait_draw_no_self_edge(): void
+    {
+        $edges = $this->edges(<<<'PHP'
+            <?php declare(strict_types=1);
+            namespace App\Reports;
+            trait Formats { public function format(): string { return ''; } }
+            class ReportExporter { use Formats; }
+            final class CsvExporter extends ReportExporter { use Formats; }
+            PHP);
+
+        $this->assertSame([['source' => 'App\Reports\ReportExporter::format', 'target' => 'App\Reports\Formats::format', 'type' => 'override']], $edges);
+    }
+
+    #[Test]
+    public function the_inherited_lane_follows_insteadof_and_aliases(): void
+    {
+        $exporter = "<?php\nnamespace App\\Reports;\nclass CsvExporter\n{\n    use Formats, Plain { Plain::format insteadof Formats; text as title; }\n}\n";
+        $formats = "<?php\nnamespace App\\Reports;\ntrait Formats\n{\n    public function format(): string\n    {\n        return 'csv';\n    }\n}\n";
+        $plain = "<?php\nnamespace App\\Reports;\ntrait Plain\n{\n    public function format(): string\n    {\n        return 'txt';\n    }\n\n    public function text(): string\n    {\n        return '';\n    }\n}\n";
+
+        $edges = $this->inherited([$this->callEdge('App\\Reports\\CsvExporter::format'), $this->callEdge('App\\Reports\\CsvExporter::title')], $exporter, $formats, $plain);
+
+        $this->assertEqualsCanonicalizing([
+            ['source' => 'App\Reports\CsvExporter::format', 'target' => 'App\Reports\Plain::format', 'type' => 'inherits'],
+            ['source' => 'App\Reports\CsvExporter::title', 'target' => 'App\Reports\Plain::text', 'type' => 'inherits'],
+        ], $edges);
+    }
+
+    #[Test]
     public function an_abstract_trait_method_links_nothing(): void
     {
         // An abstract trait method has no body, so the parent's method still runs.
@@ -503,15 +579,17 @@ final class ClassHierarchyTracerTest extends TestCase
     #[Test]
     public function a_trait_a_trait_uses_and_a_parent_s_trait_are_both_found(): void
     {
-        $parent = "<?php\nnamespace App\\Models;\nclass Entry\n{\n}\n";
+        $parent = "<?php\nnamespace App\\Models;\nclass Entry\n{\n    use HasLabel;\n}\n";
         $child = "<?php\nnamespace App\\Models;\nclass Comment extends Entry\n{\n}\n";
+        $hasLabel = "<?php\nnamespace App\\Models;\ntrait HasLabel\n{\n    use FormatsLabel;\n}\n";
+        $formatsLabel = "<?php\nnamespace App\\Models;\ntrait FormatsLabel\n{\n    public function label(): string\n    {\n        return '';\n    }\n}\n";
 
         $edges = $this->inherited([
             $this->callEdge('App\\Models\\Comment::label'),
             ['source' => 'App\\Models\\Entry', 'target' => 'App\\Models\\HasLabel', 'type' => 'uses-trait'],
             ['source' => 'App\\Models\\HasLabel', 'target' => 'App\\Models\\FormatsLabel', 'type' => 'uses-trait'],
             ['source' => 'App\\Models\\FormatsLabel', 'target' => 'App\\Models\\FormatsLabel::label', 'type' => 'declares'],
-        ], $parent, $child);
+        ], $parent, $child, $hasLabel, $formatsLabel);
 
         $this->assertSame('App\\Models\\FormatsLabel::label', $edges[0]['target'] ?? null);
     }

@@ -54,7 +54,7 @@ final class InheritanceCard
 
         $body = implode('', array_map(
             static fn (string $member, array $classes): string => '<li><code>' . Html::e($member) . '</code> <span class="muted">'
-                . Html::e(sprintf('%d %s', count($classes), count($classes) === 1 ? 'class' : 'classes'))
+                . Html::e(sprintf('%d %s', count($classes), count($classes) === 1 ? 'type' : 'types'))
                 . '</span><ul role="list">'
                 . implode('', array_map(static fn (string $class): string => '<li><code>' . Html::e($class) . '</code></li>', $classes))
                 . '</ul></li>',

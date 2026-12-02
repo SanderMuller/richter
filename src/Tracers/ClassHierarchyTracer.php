@@ -62,7 +62,7 @@ final class ClassHierarchyTracer
 
     private readonly TraitMethods $traits;
 
-    /** @var array<string, array<string, string>> {@see dispatchableMethods()} per class, once computed */
+    /** @var array<string, array<string, array{name: string, body: string}>> {@see dispatchableMethods()} per class, once computed */
     private array $dispatchable = [];
 
     /** @var array<string, true> types an anonymous class extends or implements directly */
@@ -127,27 +127,33 @@ final class ClassHierarchyTracer
 
         foreach (array_keys($this->records) as $fqcn) {
             $methods = $this->dispatchableMethods($fqcn);
+            $ancestors = $this->ancestorsOf($fqcn);
 
-            foreach ($this->ancestorsOf($fqcn) as $ancestor) {
+            foreach ($ancestors as $ancestor) {
                 $ancestorMethods = $this->dispatchableMethods($ancestor);
 
-                foreach ($methods as $method => $body) {
-                    if (! isset($ancestorMethods[$method])) {
+                // PHP method names ignore case, so the maps are keyed by the lower-cased name.
+                foreach ($methods as $key => $method) {
+                    if (! isset($ancestorMethods[$key])) {
                         continue;
                     }
 
-                    $edges[] = ['source' => "{$ancestor}::{$method}", 'target' => $body, 'type' => 'override'];
+                    $ancestorNode = "{$ancestor}::{$ancestorMethods[$key]['name']}";
+                    $edges[] = ['source' => $ancestorNode, 'target' => $method['body'], 'type' => 'override'];
 
                     // A call written in the ancestor's trait resolves to the trait's member, not to the
                     // ancestor's, so that member needs the edge too.
-                    if ($ancestorMethods[$method] !== "{$ancestor}::{$method}") {
-                        $edges[] = ['source' => $ancestorMethods[$method], 'target' => $body, 'type' => 'override'];
+                    if ($ancestorMethods[$key]['body'] !== $ancestorNode) {
+                        $edges[] = ['source' => $ancestorMethods[$key]['body'], 'target' => $method['body'], 'type' => 'override'];
                     }
                 }
             }
+
+            array_push($edges, ...$this->abstractTraitEdges($fqcn, $methods, $ancestors));
         }
 
-        return $edges;
+        // A class and its parent can use the same trait, which would join a member to itself.
+        return array_values(array_filter($edges, static fn (array $edge): bool => $edge['source'] !== $edge['target']));
     }
 
     /**
@@ -221,25 +227,30 @@ final class ClassHierarchyTracer
      * child process, while the edge set it must be applied to only exists in the parent after both
      * branches merge; carrying the map out is what lets the two meet.
      *
-     * @return array<string, array{parent: string|null, declared: list<string>}>
+     * `given` maps each method the class has from its traits, by lower-cased name, to the body that
+     * runs, after the `insteadof` and `as` adaptations. It is left out when richter did not scan
+     * every trait the class uses, so the caller falls back to the trait declarations it can see.
+     *
+     * @return array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>}>
      */
     public function inheritanceMap(): array
     {
         return array_map(
-            static fn (array $record): array => ['parent' => $record['parent'], 'declared' => $record['declared']],
+            fn (array $record): array => ['parent' => $record['parent'], 'declared' => $record['declared']]
+                + ($this->traits->knowsAll($record['traits']) ? ['given' => $this->traits->bodiesGivenBy($record['traits'])] : []),
             $this->records,
         );
     }
 
     /**
-     * @param  array<string, array{parent: string|null, declared: list<string>}>  $inheritance
+     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>}>  $inheritance
      * @param  list<array{source: string, target: string, type: string}>  $edges
      * @return list<array{source: string, target: string, type: string}>
      */
     public static function inheritedEdgesFor(array $inheritance, array $edges): array
     {
         $inherited = [];
-        $traits = self::traitDeclarations($edges);
+        $traits = TraitMethods::declarationsIn($edges);
 
         foreach ($edges as $edge) {
             foreach ([$edge['source'], $edge['target']] as $node) {
@@ -257,10 +268,10 @@ final class ClassHierarchyTracer
                     continue;
                 }
 
-                $ancestor = self::nearestDeclarerIn($inheritance, $traits, $class, $method);
+                $body = self::nearestBodyIn($inheritance, $traits, $class, $method);
 
-                if ($ancestor !== null) {
-                    $inherited["{$class}::{$method}"] = ['source' => "{$class}::{$method}", 'target' => "{$ancestor}::{$method}", 'type' => 'inherits'];
+                if ($body !== null) {
+                    $inherited["{$class}::{$method}"] = ['source' => "{$class}::{$method}", 'target' => $body, 'type' => 'inherits'];
                 }
             }
         }
@@ -269,18 +280,19 @@ final class ClassHierarchyTracer
     }
 
     /**
-     * The trait or ancestor class whose body runs for the method — the one that actually runs. A
-     * class's own traits come first, then its parent and the parent's traits, the same order PHP
-     * resolves them in. An interface declares no body, so an edge to it would carry reachability to
-     * code that does not exist. Stops at the first ancestor richter did not scan, matching
-     * {@see ancestorsOf()}'s app-scoped rule.
+     * The member node whose body runs for the method, in a trait or an ancestor class. A class's own
+     * traits come first, then its parent and the parent's traits, the same order PHP resolves them
+     * in. An interface declares no body, so an edge to it would carry reachability to code that does
+     * not exist. Stops at the first ancestor richter did not scan, matching {@see ancestorsOf()}'s
+     * app-scoped rule. A map without `given` falls back to the trait declarations in the edge set,
+     * which know no `insteadof` or `as`.
      *
-     * @param  array<string, array{parent: string|null, declared: list<string>}>  $inheritance
+     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>}>  $inheritance
      * @param  array{uses: array<string, list<string>>, declared: array<string, array<string, true>>}  $traits
      */
-    private static function nearestDeclarerIn(array $inheritance, array $traits, string $fqcn, string $method): ?string
+    private static function nearestBodyIn(array $inheritance, array $traits, string $fqcn, string $method): ?string
     {
-        $trait = self::traitDeclaring($traits, $fqcn, $method);
+        $trait = TraitMethods::bodyFor($inheritance, $traits, $fqcn, $method);
 
         if ($trait !== null) {
             return $trait;
@@ -298,10 +310,10 @@ final class ClassHierarchyTracer
             }
 
             if (in_array($method, $record['declared'], true)) {
-                return $parent;
+                return "{$parent}::{$method}";
             }
 
-            $trait = self::traitDeclaring($traits, $parent, $method);
+            $trait = TraitMethods::bodyFor($inheritance, $traits, $parent, $method);
 
             if ($trait !== null) {
                 return $trait;
@@ -314,64 +326,34 @@ final class ClassHierarchyTracer
     }
 
     /**
-     * The traits each class-like uses and the methods each class-like declares, read from the
-     * `uses-trait` and `declares` edges: the inheritance map carries classes only, so the traits come
-     * from the edge set.
+     * A trait can call a method it only declares abstract; the call lands on that declaration, and
+     * the class that uses the trait, or a descendant of it, gives the body that runs.
      *
-     * @param  list<array{source: string, target: string, type: string}>  $edges
-     * @return array{uses: array<string, list<string>>, declared: array<string, array<string, true>>}
+     * @param  array<string, array{name: string, body: string}>  $methods  the class's dispatchable methods
+     * @param  list<string>  $ancestors
+     * @return list<array{source: string, target: string, type: string}>
      */
-    private static function traitDeclarations(array $edges): array
+    private function abstractTraitEdges(string $fqcn, array $methods, array $ancestors): array
     {
-        $uses = [];
-        $declared = [];
+        $edges = [];
 
-        foreach ($edges as $edge) {
-            if ($edge['type'] === 'uses-trait') {
-                $uses[$edge['source']][] = $edge['target'];
-            } elseif ($edge['type'] === 'declares' && str_starts_with($edge['target'], $edge['source'] . '::')) {
-                $declared[$edge['source']][substr($edge['target'], strlen($edge['source']) + 2)] = true;
+        foreach ([$fqcn, ...$ancestors] as $user) {
+            foreach ($this->traits->abstractsBy($this->records[$user]['traits']) as $key => $declarations) {
+                foreach (isset($methods[$key]) ? $declarations : [] as $declaration) {
+                    $edges[] = ['source' => $declaration, 'target' => $methods[$key]['body'], 'type' => 'override'];
+                }
             }
         }
 
-        return ['uses' => $uses, 'declared' => $declared];
+        return $edges;
     }
 
     /**
-     * The trait, among those the class uses directly or through another trait, that declares the
-     * method. Breadth first, so a trait the class names wins over one a trait pulls in.
+     * The overridable methods a class declares or gets from its traits, keyed by lower-cased name,
+     * each with its name and the member node whose body runs. The class's own declaration wins over
+     * its traits.
      *
-     * @param  array{uses: array<string, list<string>>, declared: array<string, array<string, true>>}  $traits
-     */
-    private static function traitDeclaring(array $traits, string $fqcn, string $method): ?string
-    {
-        $pending = $traits['uses'][$fqcn] ?? [];
-        $seen = [];
-
-        while ($pending !== []) {
-            $trait = array_shift($pending);
-
-            if (isset($seen[$trait])) {
-                continue;
-            }
-
-            $seen[$trait] = true;
-
-            if (isset($traits['declared'][$trait][$method])) {
-                return $trait;
-            }
-
-            array_push($pending, ...$traits['uses'][$trait] ?? []);
-        }
-
-        return null;
-    }
-
-    /**
-     * The overridable methods a class declares or gets from its traits, each with the member node
-     * whose body runs. The class's own declaration wins over its traits.
-     *
-     * @return array<string, string>
+     * @return array<string, array{name: string, body: string}>
      */
     private function dispatchableMethods(string $fqcn): array
     {
@@ -379,7 +361,7 @@ final class ClassHierarchyTracer
             $own = [];
 
             foreach ($this->records[$fqcn]['methods'] as $method) {
-                $own[$method] = "{$fqcn}::{$method}";
+                $own[strtolower($method)] = ['name' => $method, 'body' => "{$fqcn}::{$method}"];
             }
 
             $this->dispatchable[$fqcn] = $own + $this->traits->givenBy($this->records[$fqcn]['traits']);

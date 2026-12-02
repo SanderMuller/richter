@@ -333,7 +333,7 @@ final class FormatterContractTest extends TestCase
         // Assert the fixture actually renders a nested list, or this passes while covering nothing — the
         // single-class shape has no sub-list at all, which is why this fixture uses a group of two.
         $this->assertGreaterThan(0, $nested, 'the fixture should render at least one nested list item');
-        $this->assertStringContainsString("- `handle` — 2 classes\n  - `App\Jobs\ArchivePost`\n  - `App\Jobs\GenerateReport`", $markdown);
+        $this->assertStringContainsString("- `handle` — 2 types\n  - `App\Jobs\ArchivePost`\n  - `App\Jobs\GenerateReport`", $markdown);
     }
 
     #[Test]
@@ -351,9 +351,9 @@ final class FormatterContractTest extends TestCase
         $this->assertStringNotContainsString('more', substr($markdown, (int) strpos($markdown, 'Related by inheritance'), 200));
         // Singular throughout, and the fold still carries a body — an all-folded section is the normal
         // case on a real application, not the edge case, so this is the branch that has to read right.
-        // A lone class sits on the member's line: no "1 class" count and no sub-list of one.
+        // A lone class sits on the member's line: no "1 type" count and no sub-list of one.
         $this->assertStringContainsString('- `handle` — `App\Jobs\Archive`', $markdown);
-        $this->assertStringNotContainsString('1 class', $markdown);
+        $this->assertStringNotContainsString('1 type', $markdown);
         $this->assertStringNotContainsString('overrides across', $markdown);
 
         // Every format, not only the two that fold: markdown with no override lane must not open a

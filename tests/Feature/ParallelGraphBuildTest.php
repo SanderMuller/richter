@@ -111,6 +111,23 @@ final class ParallelGraphBuildTest extends TestCase
     }
 
     #[Test]
+    public function finish_rejects_a_payload_with_a_mis_shaped_trait_method_map(): void
+    {
+        $out = (string) tempnam(sys_get_temp_dir(), 'richter-test-');
+        file_put_contents($out, (string) json_encode([
+            'edges' => [],
+            'unparseableFiles' => 0,
+            'unresolvedDispatchSites' => [],
+            'inheritance' => ['App\\Services\\Child' => ['parent' => null, 'declared' => [], 'given' => ['label' => 42]]],
+            'declares' => [],
+            'routeUrlHelpers' => [],
+        ]));
+        $process = Process::path(base_path())->start([PHP_BINARY, '-r', 'exit(0);']);
+
+        $this->assertNull(TracerBranchRunner::finish(new PendingTracerBranch($process, $out)));
+    }
+
+    #[Test]
     public function finish_rejects_a_payload_with_a_mis_shaped_declares_map(): void
     {
         // These become `declares` edges verbatim, so a mis-shaped entry would hang a member node off
@@ -159,7 +176,10 @@ final class ParallelGraphBuildTest extends TestCase
             // The worker also carries out the inheritance map, which the parent applies to the merged
             // edge set — a payload without it is not this worker's output. Same for the declares map:
             // the parent looks members up there rather than re-parsing every app class file.
-            'inheritance' => ['App\\Services\\Child' => ['parent' => 'App\\Services\\Base', 'declared' => ['handle']]],
+            'inheritance' => [
+                'App\\Services\\Child' => ['parent' => 'App\\Services\\Base', 'declared' => ['handle']],
+                'App\\Services\\Base' => ['parent' => null, 'declared' => [], 'given' => ['label' => 'App\\Concerns\\HasLabel::name']],
+            ],
             'declares' => ['App\\Services\\Child' => [['source' => 'App\\Services\\Child', 'target' => 'App\\Services\\Child::handle', 'type' => 'declares']]],
             'routeUrlHelpers' => ['editUrl' => ['posts.edit']],
         ];

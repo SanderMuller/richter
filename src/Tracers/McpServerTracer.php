@@ -111,7 +111,7 @@ final class McpServerTracer
     }
 
     /**
-     * @param  array<string, array{parent: string|null, declared: list<string>}>  $inheritance  every scanned class
+     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>}>  $inheritance  every scanned class
      * @return list<array{source: string, target: string, type: string}>
      */
     public function edges(string $projectRoot, array $inheritance): array
@@ -149,7 +149,7 @@ final class McpServerTracer
      * any other class this never scanned, and at a class that can register primitives in code: a
      * `boot()` override, a method that touches one of the lists, a trait.
      *
-     * @param  array<string, array{parent: string|null, declared: list<string>}>  $inheritance
+     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>}>  $inheritance
      * @return list<string>|null
      */
     private function primitivesOf(string $server, array $inheritance): ?array

@@ -64,7 +64,7 @@ final class TracerBranchRunner
      * or malformed output) — the caller then rebuilds the branch in-process. The temp file is always
      * cleaned up.
      *
-     * @return array{edges: list<array{source: string, target: string, type: string}>, unparseableFiles: int, unresolvedDispatchSites: list<array{file: string, line: int, dispatcher: string}>, inheritance: array<string, array{parent: string|null, declared: list<string>}>, declares: array<string, list<array{source: string, target: string, type: string}>>, routeUrlHelpers: array<string, list<string>>}|null
+     * @return array{edges: list<array{source: string, target: string, type: string}>, unparseableFiles: int, unresolvedDispatchSites: list<array{file: string, line: int, dispatcher: string}>, inheritance: array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>}>, declares: array<string, list<array{source: string, target: string, type: string}>>, routeUrlHelpers: array<string, list<string>>}|null
      */
     public static function finish(PendingTracerBranch $pending): ?array
     {
@@ -90,7 +90,7 @@ final class TracerBranchRunner
      * rather than risking a wrong graph from a truncated or corrupt file — a slow-but-correct build
      * beats a fast-but-wrong one.
      *
-     * @return array{edges: list<array{source: string, target: string, type: string}>, unparseableFiles: int, unresolvedDispatchSites: list<array{file: string, line: int, dispatcher: string}>, inheritance: array<string, array{parent: string|null, declared: list<string>}>, declares: array<string, list<array{source: string, target: string, type: string}>>, routeUrlHelpers: array<string, list<string>>}|null
+     * @return array{edges: list<array{source: string, target: string, type: string}>, unparseableFiles: int, unresolvedDispatchSites: list<array{file: string, line: int, dispatcher: string}>, inheritance: array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>}>, declares: array<string, list<array{source: string, target: string, type: string}>>, routeUrlHelpers: array<string, list<string>>}|null
      */
     private static function validate(mixed $decoded): ?array
     {
@@ -135,16 +135,24 @@ final class TracerBranchRunner
 
             $parent = $record['parent'] ?? null;
             $declared = $record['declared'] ?? null;
+            $given = $record['given'] ?? [];
 
             if (($parent !== null && ! is_string($parent))
                 || ! is_array($declared)
                 || ! array_is_list($declared)
-                || ! array_all($declared, static fn (mixed $method): bool => is_string($method))) {
+                || ! array_all($declared, static fn (mixed $method): bool => is_string($method))
+                || ! is_array($given)
+                || ! array_all($given, static fn (mixed $body, int|string $method): bool => is_string($method) && is_string($body))) {
                 return null;
             }
 
             /** @var list<string> $declared */
             $inheritance[$class] = ['parent' => $parent, 'declared' => $declared];
+
+            if (array_key_exists('given', $record)) {
+                /** @var array<string, string> $given */
+                $inheritance[$class]['given'] = $given;
+            }
         }
 
         $declares = [];

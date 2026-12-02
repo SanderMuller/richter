@@ -339,7 +339,7 @@ final class ImpactFormatter
                 '%s — %d %s: %s',
                 $member,
                 count($classes),
-                count($classes) === 1 ? 'class' : 'classes',
+                count($classes) === 1 ? 'type' : 'types',
                 implode(', ', $classes),
             );
         }
