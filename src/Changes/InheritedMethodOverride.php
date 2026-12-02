@@ -51,7 +51,7 @@ final class InheritedMethodOverride
             return false;
         }
 
-        $owner = self::ownerAt(AppFiles::parseResolved($headSrc) ?? [], $line);
+        $owner = self::ownerAt(AppFiles::parseResolved($headSrc) ?? [], $name, $line);
 
         if ($owner instanceof Trait_) {
             return self::aUserInherits($owner, $name);
@@ -121,17 +121,24 @@ final class InheritedMethodOverride
     }
 
     /**
-     * The innermost class-like whose span holds the line, so a second class in the file, or an
-     * anonymous class inside a method, answers for its own members.
+     * The innermost class-like that declares the method at the line, so a second class in the file,
+     * or an anonymous class inside a method, answers for its own members. The line can be the one of
+     * the method's docblock, and an anonymous class can start on the line of the method that builds it.
      *
      * @param  array<Node>  $ast
      */
-    private static function ownerAt(array $ast, int $line): ?ClassLike
+    private static function ownerAt(array $ast, string $name, int $line): ?ClassLike
     {
         $owner = null;
 
         foreach (new NodeFinder()->findInstanceOf($ast, ClassLike::class) as $node) {
-            if ($node->getStartLine() <= $line && $line <= $node->getEndLine() && ($owner === null || $node->getStartLine() >= $owner->getStartLine())) {
+            $method = $node->getMethod($name);
+
+            if (! $method instanceof ClassMethod || $line > $method->getEndLine() || $line < ($method->getDocComment()?->getStartLine() ?? $method->getStartLine())) {
+                continue;
+            }
+
+            if ($owner === null || $node->getStartLine() >= $owner->getStartLine()) {
                 $owner = $node;
             }
         }

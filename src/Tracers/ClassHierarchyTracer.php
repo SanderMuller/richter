@@ -40,16 +40,21 @@ use SanderMuller\Richter\Support\AppFiles;
  * (OQ2); `private` methods (never polymorphic) and `static` methods (hidden, not overridden) are
  * excluded, as is `__construct` (called on the concrete type directly, not virtually dispatched);
  * ancestors are APP-SCOPED (OQ3) — a vendor base richter never scanned is simply absent here, so the
- * traversal stops at it and no edge to an unknown method is drawn. Traits draw no override edge: a
- * trait method is copied into the using class, not dispatched. They do draw an `inherits` edge, from
- * the using class's member to the trait's ({@see inheritedEdgesFor()}).
+ * traversal stops at it and no edge to an unknown method is drawn. A trait method is copied into the
+ * using class, so when the class has it from a trait and an ancestor declares it too, the edge runs
+ * from the ancestor to the trait's method: one hop, as for a declared override, because the walk
+ * refuses a second hierarchy hop. A trait itself is never an ancestor. A call on the using class
+ * reaches the trait's method through an `inherits` edge ({@see inheritedEdgesFor()}).
  *
  * @internal
  */
 final class ClassHierarchyTracer
 {
-    /** @var array<string, array{parent: string|null, interfaces: list<string>, methods: list<string>, declared: list<string>, concrete: bool}> keyed by FQCN */
+    /** @var array<string, array{parent: string|null, interfaces: list<string>, traits: list<string>, methods: list<string>, declared: list<string>, concrete: bool}> keyed by FQCN */
     private array $records = [];
+
+    /** @var array<string, array{uses: list<string>, methods: list<string>}> the overridable methods each trait gives, keyed by FQCN */
+    private array $traits = [];
 
     /** @var array<string, true> types an anonymous class extends or implements directly */
     private array $anonymouslyExtended = [];
@@ -64,8 +69,11 @@ final class ClassHierarchyTracer
     {
         foreach ($classLikes as $node) {
             // Anonymous classes carry no namespacedName and can be neither an override source nor a
-            // target (nothing statically refers to them by name). Traits are copied, not dispatched.
+            // target (nothing statically refers to them by name). A trait is recorded apart: it is
+            // copied into its users, never dispatched to.
             if ($node instanceof Trait_) {
+                $this->collectTrait($node);
+
                 continue;
             }
 
@@ -87,6 +95,7 @@ final class ClassHierarchyTracer
             $this->records[$fqcn] = [
                 'parent' => $this->parentOf($node),
                 'interfaces' => $this->interfacesOf($node),
+                'traits' => $this->traitsOf($node),
                 'methods' => $this->overridableMethods($node),
                 // Every method name the class writes out, including the private/static/__construct
                 // ones `methods` filters away: "does this class declare m itself?" is a different
@@ -102,11 +111,13 @@ final class ClassHierarchyTracer
     {
         $edges = [];
 
-        foreach ($this->records as $fqcn => $record) {
+        foreach (array_keys($this->records) as $fqcn) {
+            $methods = $this->dispatchableMethods($fqcn);
+
             foreach ($this->ancestorsOf($fqcn) as $ancestor) {
-                foreach ($record['methods'] as $method) {
+                foreach ($methods as $method => $declarer) {
                     if (in_array($method, $this->records[$ancestor]['methods'], true)) {
-                        $edges[] = ['source' => "{$ancestor}::{$method}", 'target' => "{$fqcn}::{$method}", 'type' => 'override'];
+                        $edges[] = ['source' => "{$ancestor}::{$method}", 'target' => "{$declarer}::{$method}", 'type' => 'override'];
                     }
                 }
             }
@@ -330,6 +341,70 @@ final class ClassHierarchyTracer
         }
 
         return null;
+    }
+
+    private function collectTrait(Trait_ $trait): void
+    {
+        $fqcn = $trait->namespacedName?->toString();
+
+        if ($fqcn !== null) {
+            $this->traits[$fqcn] = [
+                'uses' => $this->traitsOf($trait),
+                // An abstract trait method gives no body, so the method that runs is still the one inherited.
+                'methods' => array_values(array_diff($this->overridableMethods($trait), $this->abstractMethods($trait))),
+            ];
+        }
+    }
+
+    /**
+     * The overridable methods a class declares or gets from its traits, directly or through a trait
+     * a trait uses, each with the class-like whose body runs. The class's own declaration wins, then
+     * the nearest trait.
+     *
+     * @return array<string, string>
+     */
+    private function dispatchableMethods(string $fqcn): array
+    {
+        $methods = array_fill_keys($this->records[$fqcn]['methods'], $fqcn);
+        $pending = $this->records[$fqcn]['traits'];
+        $seen = [];
+
+        while ($pending !== []) {
+            $trait = array_shift($pending);
+
+            if (isset($seen[$trait]) || ! isset($this->traits[$trait])) {
+                continue;
+            }
+
+            $seen[$trait] = true;
+            $methods += array_fill_keys($this->traits[$trait]['methods'], $trait);
+            $pending = [...$pending, ...$this->traits[$trait]['uses']];
+        }
+
+        return $methods;
+    }
+
+    /** @return list<string> */
+    private function traitsOf(ClassLike $node): array
+    {
+        $traits = [];
+
+        foreach ($node->getTraitUses() as $use) {
+            foreach ($use->traits as $name) {
+                $traits[] = AppFiles::resolveName($name);
+            }
+        }
+
+        return $traits;
+    }
+
+    /** @return list<string> */
+    private function abstractMethods(ClassLike $node): array
+    {
+        return array_values(array_map(
+            static fn (ClassMethod $method): string => $method->name->toString(),
+            array_filter($node->getMethods(), static fn (ClassMethod $method): bool => $method->isAbstract()),
+        ));
     }
 
     /** @return list<string> */

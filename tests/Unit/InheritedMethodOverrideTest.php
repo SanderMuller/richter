@@ -220,6 +220,15 @@ final class InheritedMethodOverrideTest extends TestCase
     }
 
     #[Test]
+    public function a_one_line_method_that_builds_an_anonymous_class_answers_for_the_class_around_it(): void
+    {
+        // The anonymous class starts on the method's line, but the method belongs to the model.
+        $result = $this->addTo(' extends \\Illuminate\\Database\\Eloquent\\Model', '', "    public function getRouteKeyName(): string { return (new class {})::class; }\n");
+
+        $this->assertSame([['getRouteKeyName', MemberChange::CHANGE_MODIFIED]], $this->changes($result));
+    }
+
+    #[Test]
     public function a_private_method_of_an_own_trait_is_replaced(): void
     {
         // A trait's members are copied into the class, so the trait's own callers run the new body.

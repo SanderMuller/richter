@@ -256,6 +256,65 @@ final class ClassHierarchyTracerTest extends TestCase
     }
 
     #[Test]
+    public function a_trait_method_that_replaces_a_parent_method_links_the_parent_to_the_trait(): void
+    {
+        // A call typed as the parent runs the trait's body for the using class.
+        $edges = $this->edges(<<<'PHP'
+            <?php declare(strict_types=1);
+            namespace App\Reports;
+            class ReportExporter { public function format(): string { return ''; } }
+            trait Formats { public function format(): string { return 'csv'; } }
+            final class CsvExporter extends ReportExporter { use Formats; }
+            PHP);
+
+        $this->assertSame([['source' => 'App\Reports\ReportExporter::format', 'target' => 'App\Reports\Formats::format', 'type' => 'override']], $edges);
+    }
+
+    #[Test]
+    public function a_trait_method_that_implements_an_interface_method_links_the_interface_to_the_trait(): void
+    {
+        $edges = $this->edges(<<<'PHP'
+            <?php declare(strict_types=1);
+            namespace App\Reports;
+            interface Exportable { public function format(): string; }
+            trait Outer { use Formats; }
+            trait Formats { public function format(): string { return 'csv'; } }
+            final class CsvExporter implements Exportable { use Outer; }
+            PHP);
+
+        $this->assertSame([['source' => 'App\Reports\Exportable::format', 'target' => 'App\Reports\Formats::format', 'type' => 'override']], $edges);
+    }
+
+    #[Test]
+    public function the_class_own_method_wins_over_its_trait(): void
+    {
+        $edges = $this->edges(<<<'PHP'
+            <?php declare(strict_types=1);
+            namespace App\Reports;
+            class ReportExporter { public function format(): string { return ''; } }
+            trait Formats { public function format(): string { return 'csv'; } }
+            final class CsvExporter extends ReportExporter { use Formats; public function format(): string { return 'own'; } }
+            PHP);
+
+        $this->assertSame([['source' => 'App\Reports\ReportExporter::format', 'target' => 'App\Reports\CsvExporter::format', 'type' => 'override']], $edges);
+    }
+
+    #[Test]
+    public function an_abstract_trait_method_links_nothing(): void
+    {
+        // An abstract trait method has no body, so the parent's method still runs.
+        $edges = $this->edges(<<<'PHP'
+            <?php declare(strict_types=1);
+            namespace App\Reports;
+            abstract class ReportExporter { public function format(): string { return ''; } }
+            trait Formats { abstract public function format(): string; }
+            final class CsvExporter extends ReportExporter { use Formats; }
+            PHP);
+
+        $this->assertSame([], $edges);
+    }
+
+    #[Test]
     public function an_inherited_method_connects_the_subclass_node_to_the_parent_that_declares_it(): void
     {
         // The F2 shape: every real call arrives on `MappingService::build` (the receiver's static
