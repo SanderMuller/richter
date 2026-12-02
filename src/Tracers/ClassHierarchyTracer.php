@@ -82,7 +82,7 @@ final class ClassHierarchyTracer
             // Anonymous classes carry no namespacedName and can be neither an override source nor a
             // target (nothing statically refers to them by name).
             if ($node instanceof Trait_) {
-                $this->collectTrait($node);
+                $this->traits->collect($node);
 
                 continue;
             }
@@ -128,8 +128,16 @@ final class ClassHierarchyTracer
                 $ancestorMethods = $this->dispatchableMethods($ancestor);
 
                 foreach ($methods as $method => $body) {
-                    if (isset($ancestorMethods[$method])) {
-                        $edges[] = ['source' => "{$ancestor}::{$method}", 'target' => $body, 'type' => 'override'];
+                    if (! isset($ancestorMethods[$method])) {
+                        continue;
+                    }
+
+                    $edges[] = ['source' => "{$ancestor}::{$method}", 'target' => $body, 'type' => 'override'];
+
+                    // The ancestor's own calls to the method run in its trait, so they resolve to the
+                    // trait's member: that member needs the edge too.
+                    if ($ancestorMethods[$method] !== "{$ancestor}::{$method}") {
+                        $edges[] = ['source' => $ancestorMethods[$method], 'target' => $body, 'type' => 'override'];
                     }
                 }
             }
@@ -353,19 +361,6 @@ final class ClassHierarchyTracer
         }
 
         return null;
-    }
-
-    private function collectTrait(Trait_ $trait): void
-    {
-        $fqcn = $trait->namespacedName?->toString();
-
-        if ($fqcn !== null) {
-            // An abstract trait method gives no body, so the method that runs is still the one inherited.
-            $this->traits->add($fqcn, TraitMethods::usageOf($trait), array_values(array_filter(
-                $this->overridableMethods($trait),
-                static fn (string $method): bool => $trait->getMethod($method)?->isAbstract() !== true,
-            )));
-        }
     }
 
     /**

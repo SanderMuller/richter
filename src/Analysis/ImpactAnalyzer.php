@@ -427,8 +427,8 @@ final readonly class ImpactAnalyzer
         $relatedModels = $this->uncountedReachVia($reach, ['model-relationship']);
         // What the change reaches through the hierarchy rather than through a call: a class using the
         // trait that declares the changed member, and the other end of an override relationship. Only
-        // the first RUNS the changed body — an `override` edge is drawn from a method the class declares
-        // itself, so it has its own. {@see InheritanceSurfaces} is where that difference is acted on;
+        // the first RUNS the changed body — an `override` edge joins two different bodies of the method,
+        // so the other end has its own. {@see InheritanceSurfaces} is where that difference is acted on;
         // this key carries both, ungrouped. Excluded from the count for the saturation reason
         // in {@see RISK_EXCLUDED_EDGE_TYPES} — fifty using classes must not decide a risk level — but
         // excluding them from the COUNT and excluding them from the REPORT are different decisions,

@@ -63,7 +63,13 @@ final class TraitOverrideSelectionTest extends TestCase
     /** The trait changes from `$base` to `$head`, which differ on one line. */
     private function change(string $base, string $head): void
     {
-        $this->write(self::TRAIT, $head);
+        $this->changeFile(self::TRAIT, $base, $head);
+    }
+
+    /** The file changes from `$base` to `$head`, which differ on one line. */
+    private function changeFile(string $file, string $base, string $head): void
+    {
+        $this->write($file, $head);
         $baseLines = explode("\n", $base);
         $headLines = explode("\n", $head);
         $line = 0;
@@ -73,7 +79,6 @@ final class TraitOverrideSelectionTest extends TestCase
         }
 
         $number = $line + 1;
-        $file = self::TRAIT;
         $diff = "diff --git a/{$file} b/{$file}\n--- a/{$file}\n+++ b/{$file}\n@@ -{$number},1 +{$number},1 @@\n-{$baseLines[$line]}\n+{$headLines[$line]}\n";
 
         $this->fakeGit([
@@ -112,5 +117,33 @@ final class TraitOverrideSelectionTest extends TestCase
         $this->change($this->trait("    public function label(): string { return 'one'; }"), $this->trait("    public function label(): string { return 'two'; }"));
 
         $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/WidgetPageTest.php']], $this->select());
+    }
+
+    #[Test]
+    public function a_changed_override_of_a_method_the_parent_has_from_a_trait_selects_the_test(): void
+    {
+        $this->sharedLabelOnBase();
+        $widget = static fn (string $body): string => "<?php\nnamespace App\\Widgets;\n\nfinal class Widget extends Base\n{\n{$body}\n}\n";
+        $this->changeFile('app/Widgets/Widget.php', $widget("    public function label(): string { return 'one'; }"), $widget("    public function label(): string { return 'two'; }"));
+
+        $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/WidgetPageTest.php']], $this->select());
+    }
+
+    #[Test]
+    public function an_added_override_of_a_method_the_parent_has_from_a_trait_selects_the_test(): void
+    {
+        $this->sharedLabelOnBase();
+        $widget = static fn (string $body): string => "<?php\nnamespace App\\Widgets;\n\nfinal class Widget extends Base\n{\n{$body}\n}\n";
+        $this->changeFile('app/Widgets/Widget.php', $widget('    // no label yet'), $widget("    public function label(): string { return 'widget'; }"));
+
+        $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/WidgetPageTest.php']], $this->select());
+    }
+
+    /** Base gets label() from Shared, whose render() calls it, and the action calls render() on a Widget. */
+    private function sharedLabelOnBase(): void
+    {
+        $this->write('app/Widgets/Concerns/Shared.php', "<?php\nnamespace App\\Widgets\\Concerns;\n\ntrait Shared\n{\n    public function label(): string { return 'shared'; }\n\n    public function render(): string { return \$this->label(); }\n}\n");
+        $this->write('app/Widgets/Base.php', "<?php\nnamespace App\\Widgets;\n\nclass Base\n{\n    use Concerns\\Shared;\n}\n");
+        $this->write('app/Http/Controllers/WidgetController.php', "<?php\nnamespace App\\Http\\Controllers;\n\nuse App\\Widgets\\Widget;\n\nfinal class WidgetController\n{\n    public function show(): string\n    {\n        return (new Widget())->render();\n    }\n}\n");
     }
 }

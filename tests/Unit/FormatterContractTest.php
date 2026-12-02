@@ -279,7 +279,7 @@ final class FormatterContractTest extends TestCase
             // The claim is exactly what the `override` edge proves and no more. `overrideEdges()` draws
             // it from a method the class declares itself; that the changed BODY does not run there is
             // usually true as well but has a traced exception, so no format may say it.
-            $this->assertStringContainsString('each declares the member itself', $output, "{$format} lost the fold's claim");
+            $this->assertStringContainsString('each has its own version of the member', $output, "{$format} lost the fold's claim");
             $this->assertStringNotContainsString('does not run', $output, "{$format} states a claim with a known exception");
         }
 
@@ -365,7 +365,7 @@ final class FormatterContractTest extends TestCase
             'markdown' => MarkdownFormatter::detectChanges($traitsOnly, $this->richTestIndex(), explain: true),
         ] as $format => $output) {
             $this->assertStringContainsString('App\Models\Post', $output, "{$format} lost the trait user");
-            $this->assertStringNotContainsString('declares the member itself', $output, "{$format} rendered an empty override lane");
+            $this->assertStringNotContainsString('has its own version of the member', $output, "{$format} rendered an empty override lane");
         }
     }
 

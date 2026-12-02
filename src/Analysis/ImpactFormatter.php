@@ -347,7 +347,7 @@ final class ImpactFormatter
         return [
             ...$lines,
             sprintf(
-                '  %d override%s across %d member name%s — each declares the member itself:',
+                '  %d override%s across %d member name%s — each has its own version of the member:',
                 count($reach) - count($inline),
                 count($reach) - count($inline) === 1 ? '' : 's',
                 count($groups),

@@ -329,6 +329,23 @@ final class ClassHierarchyTracerTest extends TestCase
     }
 
     #[Test]
+    public function an_alias_that_makes_a_private_trait_method_public_links_it(): void
+    {
+        $edges = $this->edges(<<<'PHP'
+            <?php declare(strict_types=1);
+            namespace App\Reports;
+            class ReportExporter { public function title(): string { return ''; } public function format(): string { return ''; } }
+            trait Formats { private function text(): string { return 'csv'; } private function format(): string { return 'csv'; } }
+            final class CsvExporter extends ReportExporter { use Formats { text as public title; format as public; } }
+            PHP);
+
+        $this->assertSame([
+            ['source' => 'App\Reports\ReportExporter::format', 'target' => 'App\Reports\Formats::format', 'type' => 'override'],
+            ['source' => 'App\Reports\ReportExporter::title', 'target' => 'App\Reports\Formats::text', 'type' => 'override'],
+        ], $edges);
+    }
+
+    #[Test]
     public function an_ancestor_that_has_the_method_from_its_own_trait_links_to_the_override(): void
     {
         $edges = $this->edges(<<<'PHP'
@@ -339,7 +356,11 @@ final class ClassHierarchyTracerTest extends TestCase
             final class CsvExporter extends ReportExporter { public function format(): string { return 'csv'; } }
             PHP);
 
-        $this->assertSame([['source' => 'App\Reports\ReportExporter::format', 'target' => 'App\Reports\CsvExporter::format', 'type' => 'override']], $edges);
+        // The trait's member gets the edge too: ReportExporter's own calls to format() resolve to it.
+        $this->assertSame([
+            ['source' => 'App\Reports\ReportExporter::format', 'target' => 'App\Reports\CsvExporter::format', 'type' => 'override'],
+            ['source' => 'App\Reports\Shared::format', 'target' => 'App\Reports\CsvExporter::format', 'type' => 'override'],
+        ], $edges);
     }
 
     #[Test]

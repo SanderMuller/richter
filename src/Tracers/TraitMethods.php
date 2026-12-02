@@ -2,9 +2,11 @@
 
 namespace SanderMuller\Richter\Tracers;
 
+use PhpParser\Modifiers;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use PhpParser\Node\Stmt\ClassLike;
+use PhpParser\Node\Stmt\Trait_;
 use PhpParser\Node\Stmt\TraitUseAdaptation\Alias;
 use PhpParser\Node\Stmt\TraitUseAdaptation\Precedence;
 use SanderMuller\Richter\Support\AppFiles;
@@ -12,33 +14,58 @@ use SanderMuller\Richter\Support\AppFiles;
 /**
  * The methods a trait use gives a class-like, for {@see ClassHierarchyTracer}: each name with the
  * member node whose body runs. A trait's own method wins over the traits it uses, an `insteadof`
- * takes a method from the traits it names, and an `as` alias gives a method under a second name.
+ * takes a method from the traits it names, and an `as` alias gives a method under a second name or
+ * another visibility. A private method is dispatched only once an alias makes it public or protected.
  *
- * @phpstan-type TraitUsage array{uses: list<string>, excluded: array<string, array<string, true>>, aliases: list<array{trait: string|null, method: string, alias: string}>}
+ * @phpstan-type TraitUsage array{uses: list<string>, excluded: array<string, array<string, true>>, aliases: list<array{trait: string|null, method: string, alias: string, visible: bool|null}>}
  *
  * @internal
  */
 final class TraitMethods
 {
-    /** @var array<string, array{fqcn: string, usage: TraitUsage, methods: list<string>}> each trait, keyed by its lower-cased FQCN */
+    /** @var array<string, array{fqcn: string, usage: TraitUsage, methods: array<string, bool>}> each trait, keyed by its lower-cased FQCN; a method maps to whether it is dispatched */
     private array $traits = [];
 
     /**
-     * @param  TraitUsage  $usage  the trait uses inside the trait
-     * @param  list<string>  $methods  the overridable methods with a body that the trait declares
+     * Records the instance methods with a body that the trait declares. An abstract method gives no
+     * body, so the method that runs is still the inherited one; a static one is hidden, not overridden.
      */
-    public function add(string $fqcn, array $usage, array $methods): void
+    public function collect(Trait_ $trait): void
     {
-        $this->traits[strtolower($fqcn)] = ['fqcn' => $fqcn, 'usage' => $usage, 'methods' => $methods];
+        $fqcn = $trait->namespacedName?->toString();
+
+        if ($fqcn === null) {
+            return;
+        }
+
+        $methods = [];
+
+        foreach ($trait->getMethods() as $method) {
+            if (! $method->isAbstract() && ! $method->isStatic() && $method->name->toLowerString() !== '__construct') {
+                $methods[$method->name->toString()] = ! $method->isPrivate();
+            }
+        }
+
+        $this->traits[strtolower($fqcn)] = ['fqcn' => $fqcn, 'usage' => self::usageOf($trait), 'methods' => $methods];
     }
 
     /**
+     * The dispatched methods a trait use gives, each with the member node whose body runs.
+     *
      * @param  TraitUsage  $usage
      * @return array<string, string>
      */
     public function givenBy(array $usage): array
     {
-        return $this->usedMethods($usage, []);
+        $given = [];
+
+        foreach ($this->usedMethods($usage, []) as $method => $entry) {
+            if ($entry['visible']) {
+                $given[$method] = $entry['body'];
+            }
+        }
+
+        return $given;
     }
 
     /**
@@ -46,7 +73,7 @@ final class TraitMethods
      *
      * @param  TraitUsage  $usage
      * @param  array<string, true>  $seen  traits on the way, so a cycle ends
-     * @return array<string, string>
+     * @return array<string, array{body: string, visible: bool}>
      */
     private function usedMethods(array $usage, array $seen): array
     {
@@ -56,9 +83,9 @@ final class TraitMethods
         foreach ($usage['uses'] as $trait) {
             $given[$trait] = $this->methodsOf(strtolower($trait), $seen);
 
-            foreach ($given[$trait] as $method => $body) {
+            foreach ($given[$trait] as $method => $entry) {
                 if (! isset($usage['excluded'][strtolower($trait)][strtolower($method)])) {
-                    $methods += [$method => $body];
+                    $methods += [$method => $entry];
                 }
             }
         }
@@ -69,9 +96,10 @@ final class TraitMethods
                     continue;
                 }
 
-                foreach ($traitMethods as $method => $body) {
+                foreach ($traitMethods as $method => $entry) {
                     if (strcasecmp($method, $alias['method']) === 0) {
-                        $methods += [$alias['alias'] => $body];
+                        // An alias that only changes the visibility replaces the entry it names.
+                        $methods[$alias['alias']] = ['body' => $entry['body'], 'visible' => $alias['visible'] ?? $entry['visible']];
 
                         continue 3;
                     }
@@ -87,7 +115,7 @@ final class TraitMethods
      * scan gives none.
      *
      * @param  array<string, true>  $seen
-     * @return array<string, string>
+     * @return array<string, array{body: string, visible: bool}>
      */
     private function methodsOf(string $key, array $seen): array
     {
@@ -99,8 +127,8 @@ final class TraitMethods
 
         $own = [];
 
-        foreach ($trait['methods'] as $method) {
-            $own[$method] = "{$trait['fqcn']}::{$method}";
+        foreach ($trait['methods'] as $method => $visible) {
+            $own[$method] = ['body' => "{$trait['fqcn']}::{$method}", 'visible' => $visible];
         }
 
         return $own + $this->usedMethods($trait['usage'], [...$seen, $key => true]);
@@ -125,11 +153,12 @@ final class TraitMethods
                     foreach ($adaptation->insteadof as $loser) {
                         $usage['excluded'][strtolower(AppFiles::resolveName($loser))][$adaptation->method->toLowerString()] = true;
                     }
-                } elseif ($adaptation instanceof Alias && $adaptation->newName instanceof Identifier) {
+                } elseif ($adaptation instanceof Alias) {
                     $usage['aliases'][] = [
                         'trait' => $adaptation->trait instanceof Name ? AppFiles::resolveName($adaptation->trait) : null,
                         'method' => $adaptation->method->toString(),
-                        'alias' => $adaptation->newName->toString(),
+                        'alias' => ($adaptation->newName instanceof Identifier ? $adaptation->newName : $adaptation->method)->toString(),
+                        'visible' => $adaptation->newModifier === null ? null : ($adaptation->newModifier & Modifiers::PRIVATE) === 0,
                     ];
                 }
             }

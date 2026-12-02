@@ -65,7 +65,7 @@ final class InheritanceCard
         return sprintf(
             '<details><summary>%s</summary><ul role="list">%s</ul></details>',
             Html::e(sprintf(
-                '%d override%s across %d member name%s — each declares the member itself',
+                '%d override%s across %d member name%s — each has its own version of the member',
                 $total,
                 $total === 1 ? '' : 's',
                 count($groups),
