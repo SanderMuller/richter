@@ -256,7 +256,7 @@ final class InheritedMethodOverrideTest extends TestCase
     {
         $head = $this->source(' extends \\Illuminate\\Database\\Eloquent\\Model', '', self::ROUTE_KEY);
 
-        $result = ChangedSymbols::classifyFile('app/Models/Article.php', $head, null, ['added' => $this->lines($head, 1), 'removed' => []], isNew: true);
+        $result = ChangedSymbols::classifyFile('app/Models/Article.php', $head, null, ['added' => $this->lines($head), 'removed' => []], isNew: true);
 
         $this->assertNotContains(['getRouteKeyName', MemberChange::CHANGE_MODIFIED], $this->changes($result));
     }
@@ -277,7 +277,7 @@ final class InheritedMethodOverrideTest extends TestCase
             ++$prefix;
         }
 
-        $added = array_slice($this->lines($head, 1), $prefix, count($headLines) - count($baseLines));
+        $added = array_slice($this->lines($head), $prefix, count($headLines) - count($baseLines));
 
         return ChangedSymbols::classifyFile($file, $head, $base, ['added' => $added, 'removed' => []]);
     }
@@ -288,14 +288,12 @@ final class InheritedMethodOverrideTest extends TestCase
     }
 
     /** @return list<array{line: int, text: string}> */
-    private function lines(string $source, int $from): array
+    private function lines(string $source): array
     {
         $lines = [];
 
         foreach (explode("\n", $source) as $index => $text) {
-            if ($index + 1 >= $from) {
-                $lines[] = ['line' => $index + 1, 'text' => $text];
-            }
+            $lines[] = ['line' => $index + 1, 'text' => $text];
         }
 
         return $lines;

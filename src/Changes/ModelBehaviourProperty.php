@@ -61,9 +61,9 @@ final class ModelBehaviourProperty
     ];
 
     /**
-     * How a member that did not exist at base classifies: MODIFIED where the declaration changes what
-     * untouched callers get, ADDED otherwise. A new file (`$baseSrc` null) has no such callers, so it
-     * is always ADDED.
+     * How a property that did not exist at base classifies: MODIFIED for a model's first declaration
+     * of a property in {@see self::NAMES}, ADDED otherwise. A new file (`$baseSrc` null) has no
+     * callers to change for, so it is always ADDED.
      */
     public static function additionChangeType(string $name, string $kind, string $headSrc, ?string $baseSrc, string $fqcn): string
     {

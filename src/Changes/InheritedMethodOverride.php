@@ -37,7 +37,8 @@ use Throwable;
  * source in the working tree, up through its own parent and traits. A type that neither loads nor
  * reads counts as giving the method, since nothing then says it does not: the uncertainty costs one
  * seed rather than a missed selection. Only the changed file is read at the analysed revision; its
- * ancestors are read as they stand now, so a replay of an older range answers for today's parents.
+ * ancestors, and the users of a changed trait, are read as they stand now, so a replay of an older
+ * range answers for today's code.
  *
  * @internal
  */
@@ -139,7 +140,7 @@ final class InheritedMethodOverride
     }
 
     /**
-     * Whether a parent or trait of the class-like gives the method.
+     * Whether a parent, a trait, or a trait alias gives the class-like the method.
      *
      * @param  array<string, true>  $seen
      */
@@ -181,8 +182,9 @@ final class InheritedMethodOverride
     }
 
     /**
-     * Whether the type, or a type it inherits from, declares the method. `$afterParent` says a
-     * parent lies on the way, so a private method no longer counts.
+     * Whether the type, or a type it inherits from, declares the method. A type that neither loads
+     * nor reads counts as declaring it. `$afterParent` says a parent lies on the way, so a private
+     * method no longer counts.
      *
      * @param  array<string, true>  $seen
      */
