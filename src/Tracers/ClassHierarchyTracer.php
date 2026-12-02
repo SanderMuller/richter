@@ -347,9 +347,11 @@ final class ClassHierarchyTracer
             foreach ($this->traits->abstractsBy($this->records[$user]['traits']) as $key => $declarations) {
                 $bodies = $this->bodiesImplementing($fqcn, $key, $methods, $user === $fqcn ? $ancestors : null);
 
-                // A call typed as the using class lands on its own member node, and the walk takes no
-                // second hierarchy hop after the `inherits` one, so that node needs the edge too.
-                $sources = [...$declarations, ...array_map(static fn (string $declaration): string => $user . strstr($declaration, '::'), $declarations)];
+                // A call typed as the using class, or as a class between it and this one, lands on
+                // that class's member node, and the walk takes no second hierarchy hop after the
+                // `inherits` one, so each of those nodes needs the edge too.
+                $name = (string) strstr($declarations[0], '::');
+                $sources = [...$declarations, ...array_map(static fn (string $class): string => $class . $name, $this->classesFrom($fqcn, $user, $ancestors))];
 
                 foreach ($sources as $source) {
                     array_push($edges, ...array_map(static fn (string $body): array => ['source' => $source, 'target' => $body, 'type' => 'override'], $bodies));
@@ -358,6 +360,20 @@ final class ClassHierarchyTracer
         }
 
         return $edges;
+    }
+
+    /**
+     * The class and each of its ancestors that is the user or descends from it.
+     *
+     * @param  list<string>  $ancestors
+     * @return list<string>
+     */
+    private function classesFrom(string $fqcn, string $user, array $ancestors): array
+    {
+        return array_values(array_filter(
+            [$fqcn, ...$ancestors],
+            fn (string $class): bool => $class === $user || in_array($user, $this->ancestorsOf($class), true),
+        ));
     }
 
     /**

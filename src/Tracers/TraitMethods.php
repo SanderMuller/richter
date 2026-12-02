@@ -23,13 +23,14 @@ use SanderMuller\Richter\Support\AppFiles;
  */
 final class TraitMethods
 {
-    /** @var array<string, array{fqcn: string, usage: TraitUsage, methods: array<string, bool>, abstract: list<string>}> each trait, keyed by its lower-cased FQCN; a method maps to whether it is dispatched */
+    /** @var array<string, array{fqcn: string, usage: TraitUsage, methods: array<string, array{visible: bool, instance: bool}>, abstract: list<string>}> each trait, keyed by its lower-cased FQCN */
     private array $traits = [];
 
     /**
-     * Records the trait's instance methods with a body, except the constructor, each with whether it
-     * is dispatched (not private), and apart from them its abstract methods. An abstract method gives
-     * no body, so the method that runs is still another one; a static one is hidden, not overridden.
+     * Records the trait's methods with a body, each with whether it is visible (not private) and an
+     * instance method other than the constructor, and apart from them its abstract methods. Only a
+     * visible instance method is dispatched: a static one is hidden, not overridden, and an abstract
+     * one gives no body, so the method that runs is another one.
      */
     public function collect(Trait_ $trait): void
     {
@@ -43,14 +44,12 @@ final class TraitMethods
         $abstract = [];
 
         foreach ($trait->getMethods() as $method) {
-            if ($method->isStatic() || $method->name->toLowerString() === '__construct') {
-                continue;
-            }
+            $instance = ! $method->isStatic() && $method->name->toLowerString() !== '__construct';
 
-            if ($method->isAbstract()) {
+            if (! $method->isAbstract()) {
+                $methods[$method->name->toString()] = ['visible' => ! $method->isPrivate(), 'instance' => $instance];
+            } elseif ($instance) {
                 $abstract[] = $method->name->toString();
-            } else {
-                $methods[$method->name->toString()] = ! $method->isPrivate();
             }
         }
 
@@ -58,8 +57,8 @@ final class TraitMethods
     }
 
     /**
-     * Every instance method with a body that a trait use gives, private ones too, keyed by lower-cased
-     * name: the trait body the name resolves to.
+     * Every method with a body that a trait use gives, private and static ones too, keyed by
+     * lower-cased name: the trait body the name resolves to.
      *
      * @param  TraitUsage  $usage
      * @return array<string, string>
@@ -137,7 +136,7 @@ final class TraitMethods
         $given = [];
 
         foreach ($this->usedMethods($usage, []) as $key => $entry) {
-            if ($entry['visible']) {
+            if ($entry['visible'] && $entry['instance']) {
                 $given[$key] = ['name' => $entry['name'], 'body' => $entry['body']];
             }
         }
@@ -150,7 +149,7 @@ final class TraitMethods
      *
      * @param  TraitUsage  $usage
      * @param  array<string, true>  $seen  traits on the way, so a cycle ends
-     * @return array<string, array{name: string, body: string, visible: bool}>
+     * @return array<string, array{name: string, body: string, visible: bool, instance: bool}>
      */
     private function usedMethods(array $usage, array $seen): array
     {
@@ -177,7 +176,7 @@ final class TraitMethods
 
                 if ($entry !== null) {
                     // An alias that only changes the visibility replaces the entry it names.
-                    $methods[strtolower($alias['alias'])] = ['name' => $alias['alias'], 'body' => $entry['body'], 'visible' => $alias['visible'] ?? $entry['visible']];
+                    $methods[strtolower($alias['alias'])] = ['name' => $alias['alias'], 'body' => $entry['body'], 'visible' => $alias['visible'] ?? $entry['visible'], 'instance' => $entry['instance']];
 
                     continue 2;
                 }
@@ -192,7 +191,7 @@ final class TraitMethods
      * scan gives none.
      *
      * @param  array<string, true>  $seen
-     * @return array<string, array{name: string, body: string, visible: bool}>
+     * @return array<string, array{name: string, body: string, visible: bool, instance: bool}>
      */
     private function methodsOf(string $key, array $seen): array
     {
@@ -204,8 +203,8 @@ final class TraitMethods
 
         $own = [];
 
-        foreach ($trait['methods'] as $method => $visible) {
-            $own[strtolower($method)] = ['name' => $method, 'body' => "{$trait['fqcn']}::{$method}", 'visible' => $visible];
+        foreach ($trait['methods'] as $method => $flags) {
+            $own[strtolower($method)] = ['name' => $method, 'body' => "{$trait['fqcn']}::{$method}", ...$flags];
         }
 
         return $own + $this->usedMethods($trait['usage'], [...$seen, $key => true]);
@@ -236,19 +235,19 @@ final class TraitMethods
     }
 
     /**
-     * The trait member node a call on the class resolves to: from the map's `given`, which follows
-     * `insteadof` and `as`, else from the trait declarations in the edge set. `given` holds instance
-     * methods only, so a static, constructor or abstract member comes from the edge set.
+     * The trait member node whose body runs when the class calls the method: from the map's `given`,
+     * which follows `insteadof` and `as` and leaves out abstract declarations, else from the trait
+     * declarations in the edge set.
      *
      * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>}>  $inheritance
      * @param  array{uses: array<string, list<string>>, declared: array<string, array<string, true>>}  $traits
      */
     public static function bodyFor(array $inheritance, array $traits, string $fqcn, string $method): ?string
     {
-        $given = $inheritance[$fqcn]['given'][strtolower($method)] ?? null;
+        $given = $inheritance[$fqcn]['given'] ?? null;
 
         if ($given !== null) {
-            return $given;
+            return $given[strtolower($method)] ?? null;
         }
 
         $trait = self::declaring($traits, $fqcn, $method);

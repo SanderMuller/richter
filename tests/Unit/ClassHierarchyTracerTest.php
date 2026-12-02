@@ -596,6 +596,21 @@ final class ClassHierarchyTracerTest extends TestCase
     }
 
     #[Test]
+    public function a_static_trait_method_taken_by_alias_links_to_its_body(): void
+    {
+        $widget = "<?php\nnamespace App\\Widgets;\nfinal class Widget\n{\n    use Concerns\\Labels { text as label; }\n}\n";
+        $trait = "<?php\nnamespace App\\Widgets\\Concerns;\ntrait Labels\n{\n    public static function text(): string\n    {\n        return '';\n    }\n}\n";
+
+        $edges = $this->inherited([$this->callEdge('App\\Widgets\\Widget::label')], $widget, $trait);
+
+        $this->assertSame([[
+            'source' => 'App\\Widgets\\Widget::label',
+            'target' => 'App\\Widgets\\Concerns\\Labels::text',
+            'type' => 'inherits',
+        ]], $edges);
+    }
+
+    #[Test]
     public function a_trait_a_trait_uses_and_a_parent_s_trait_are_both_found(): void
     {
         $parent = "<?php\nnamespace App\\Models;\nclass Entry\n{\n    use HasLabel;\n}\n";
