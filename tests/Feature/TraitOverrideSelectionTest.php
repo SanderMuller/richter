@@ -13,7 +13,8 @@ use SanderMuller\Richter\Tests\TestCase;
 /**
  * A class that uses a trait runs the trait's method in place of the one its parent declares. A caller
  * that holds the parent type dispatches to it, so a change to that trait method must still select
- * the test that reaches the caller.
+ * the test that reaches the caller. A method that replaces one the parent has from a trait must
+ * select it too.
  */
 final class TraitOverrideSelectionTest extends TestCase
 {

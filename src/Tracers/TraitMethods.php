@@ -14,7 +14,7 @@ use SanderMuller\Richter\Support\AppFiles;
 /**
  * The methods a trait use gives a class-like, for {@see ClassHierarchyTracer}: each name with the
  * member node whose body runs. A trait's own method wins over the traits it uses, an `insteadof`
- * takes a method from the traits it names, and an `as` alias gives a method under a second name or
+ * drops the method from the traits it lists, and an `as` alias gives a method under a second name or
  * another visibility. A private method is dispatched only once an alias makes it public or protected.
  *
  * @phpstan-type TraitUsage array{uses: list<string>, excluded: array<string, array<string, true>>, aliases: list<array{trait: string|null, method: string, alias: string, visible: bool|null}>}
@@ -27,8 +27,9 @@ final class TraitMethods
     private array $traits = [];
 
     /**
-     * Records the instance methods with a body that the trait declares. An abstract method gives no
-     * body, so the method that runs is still the inherited one; a static one is hidden, not overridden.
+     * Records the trait's instance methods with a body, except the constructor, each with whether it
+     * is dispatched (not private). An abstract method gives no body, so the method that runs is still
+     * the inherited one; a static one is hidden, not overridden.
      */
     public function collect(Trait_ $trait): void
     {

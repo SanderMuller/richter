@@ -356,7 +356,7 @@ final class ClassHierarchyTracerTest extends TestCase
             final class CsvExporter extends ReportExporter { public function format(): string { return 'csv'; } }
             PHP);
 
-        // The trait's member gets the edge too: ReportExporter's own calls to format() resolve to it.
+        // The trait's member gets the edge too: a call written in Shared resolves to it.
         $this->assertSame([
             ['source' => 'App\Reports\ReportExporter::format', 'target' => 'App\Reports\CsvExporter::format', 'type' => 'override'],
             ['source' => 'App\Reports\Shared::format', 'target' => 'App\Reports\CsvExporter::format', 'type' => 'override'],

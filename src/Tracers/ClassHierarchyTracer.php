@@ -21,7 +21,9 @@ use SanderMuller\Richter\Support\AppFiles;
  *
  * This tracer draws an `override` edge `Ancestor::method → Descendant::method` for every method a
  * class declares or gets from a trait (the target is then the trait's method) that an app-scanned
- * ancestor (a transitive parent class, or a directly/transitively implemented interface) also has. The edge is oriented ancestor → descendant so that
+ * ancestor (a transitive parent class, or a directly/transitively implemented interface) also has.
+ * When the ancestor has the method from a trait, an edge also runs from that trait's method. The
+ * edge is oriented ancestor → descendant so that
  * `callersOf(concrete::m)` walks UP to the abstract call site (and `dependenciesOf(abstract::m)`
  * reaches the override) — the same inversion the App-interface `implements` edges rely on. It is
  * strictly ADDITIVE: it only adds reachability, never removes it.
@@ -41,10 +43,11 @@ use SanderMuller\Richter\Support\AppFiles;
  * excluded, as is `__construct` (called on the concrete type directly, not virtually dispatched);
  * ancestors are APP-SCOPED (OQ3) — a vendor base richter never scanned is simply absent here, so the
  * traversal stops at it and no edge to an unknown method is drawn. A trait method is copied into the
- * using class, so when the class has it from a trait and an ancestor declares it too, the edge runs
+ * using class, so when the class has it from a trait and an ancestor has it too, the edge runs
  * from the ancestor to the trait's method: one hop, as for a declared override, because the walk
  * refuses a hierarchy hop after a path that is only structural ({@see CodeGraph::bfs()}). The
- * `insteadof` and `as` adaptations of a trait use decide which trait's method a name gives. A trait
+ * `insteadof` and `as` adaptations of a trait use decide which trait's method a name gives for an
+ * `override` edge; the `inherits` edge does not read them. A trait
  * itself is never an ancestor. A call on the using class reaches the trait's method through an
  * `inherits` edge ({@see inheritedEdgesFor()}).
  *
@@ -79,8 +82,7 @@ final class ClassHierarchyTracer
     public function collect(array $classLikes): void
     {
         foreach ($classLikes as $node) {
-            // Anonymous classes carry no namespacedName and can be neither an override source nor a
-            // target (nothing statically refers to them by name).
+            // A trait is never an ancestor; its methods feed the classes that use it.
             if ($node instanceof Trait_) {
                 $this->traits->collect($node);
 
@@ -89,6 +91,8 @@ final class ClassHierarchyTracer
 
             $fqcn = $node->namespacedName?->toString();
 
+            // Anonymous classes carry no namespacedName and can be neither an override source nor a
+            // target (nothing statically refers to them by name).
             if ($fqcn === null) {
                 // An anonymous class is a subtype no FQCN names, so its bases cannot list their subtypes.
                 if ($node instanceof Class_) {
@@ -134,8 +138,8 @@ final class ClassHierarchyTracer
 
                     $edges[] = ['source' => "{$ancestor}::{$method}", 'target' => $body, 'type' => 'override'];
 
-                    // The ancestor's own calls to the method run in its trait, so they resolve to the
-                    // trait's member: that member needs the edge too.
+                    // A call written in the ancestor's trait resolves to the trait's member, not to the
+                    // ancestor's, so that member needs the edge too.
                     if ($ancestorMethods[$method] !== "{$ancestor}::{$method}") {
                         $edges[] = ['source' => $ancestorMethods[$method], 'target' => $body, 'type' => 'override'];
                     }

@@ -277,8 +277,8 @@ final class FormatterContractTest extends TestCase
             }
 
             // The claim is exactly what the `override` edge proves and no more. `overrideEdges()` draws
-            // it from a method the class declares itself; that the changed BODY does not run there is
-            // usually true as well but has a traced exception, so no format may say it.
+            // it between two separate declarations of the method; that the changed BODY does not run
+            // there is usually true as well but has a traced exception, so no format may say it.
             $this->assertStringContainsString('each has its own version of the member', $output, "{$format} lost the fold's claim");
             $this->assertStringNotContainsString('does not run', $output, "{$format} states a claim with a known exception");
         }

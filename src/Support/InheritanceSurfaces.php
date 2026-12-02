@@ -14,9 +14,10 @@ use SanderMuller\Richter\Tracers\StaticCallEdgeTracer;
  * Both edge types behind that section are context rather than reach, but they do not make the same
  * claim. A `uses-trait` entry has the changed method copied into it, so the changed bytes execute
  * there. An `override` entry does not: {@see ClassHierarchyTracer::overrideEdges()} draws the edge
- * between two different bodies of the method, one a class declares or gets from a trait, so a change to
- * the other end is a contract question, not a behaviour question. Printing fifty of the second kind beside two of the
- * first spends the reader's attention as though they were the same fact.
+ * between two separate declarations of the method, one of them a class's own or one it gets from a
+ * trait, so a change to the other end is a contract question, not a behaviour question. Printing fifty
+ * of the second kind beside two of the first spends the reader's attention as though they were the
+ * same fact.
  *
  * The overrides are grouped by member name, which is all the reach map records — it carries the node
  * reached and the edge types that reached it, never the edge's SOURCE. So a group means "entries whose
@@ -44,8 +45,8 @@ use SanderMuller\Richter\Tracers\StaticCallEdgeTracer;
  * A grouped entry is also not always a DESCENDANT. {@see CodeGraph} allows a hierarchy hop out of a
  * seed in either direction, deliberately, so a changed concrete override reaches the ancestor whose
  * member it overrides and that ancestor is what gets grouped. The claim survives — `overrideEdges()`
- * needs a body of the method at BOTH ends — but every string here has to stay direction-agnostic, never
- * "descendants that override the changed member".
+ * needs the method declared at BOTH ends, by the class-like or one of its traits — but every string
+ * here has to stay direction-agnostic, never "descendants that override the changed member".
  *
  * @internal
  */

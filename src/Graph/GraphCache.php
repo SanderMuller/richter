@@ -174,9 +174,10 @@ final class GraphCache
      * that model's route-binding methods. A 34 entry lacks it, so a change to `getRouteKeyName()`
      * reaches no route that binds the model.
      *
-     * 35 → 36: an `override` edge from an ancestor method to the trait method that replaces it in a
-     * class using the trait, and to a method that replaces one the ancestor has from its own trait. A
-     * 35 entry lacks them, so a caller typed as the ancestor reaches no trait method.
+     * 35 → 36: `override` edges for trait methods. An ancestor method links to the trait method that
+     * replaces it in a using class. A method that replaces one the ancestor has from a trait gets an
+     * edge from the ancestor and from that trait's method. A 35 entry lacks them, so a caller typed as
+     * the ancestor reaches no trait method.
      */
     private const int FORMAT_VERSION = 36;
 
