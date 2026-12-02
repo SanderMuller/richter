@@ -2257,7 +2257,7 @@ final class ImpactAnalyzerTest extends TestCase
     }
 
     #[Test]
-    public function the_defined_node_lane_never_runs_for_a_file_that_already_resolves(): void
+    public function the_defined_node_lane_never_runs_for_a_file_whose_changed_member_a_call_reaches(): void
     {
         // The gate that keeps member-level precision intact: a one-method controller change must
         // not pick up the controller-level node its own file also defines.

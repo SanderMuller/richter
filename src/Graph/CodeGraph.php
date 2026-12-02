@@ -518,6 +518,8 @@ final class CodeGraph
      * Whether a caller walk from the nodes crosses an edge that is not structural: something calls
      * them, directly or through the class, trait or parent that holds them. False for no nodes.
      *
+     * @internal richter's own analyzer calls it; it can change in a minor release
+     *
      * @param  list<string>  $from
      * @param  list<string>  $excludeTypes
      * @param  list<string>  $freeTypes

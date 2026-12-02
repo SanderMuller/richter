@@ -3,6 +3,7 @@
 namespace SanderMuller\Richter\Tests\Unit;
 
 use PHPUnit\Framework\Attributes\Test;
+use SanderMuller\Richter\Analysis\ImpactAnalyzer;
 use SanderMuller\Richter\Graph\CodeGraph;
 use SanderMuller\Richter\Tests\TestCase;
 
@@ -539,5 +540,17 @@ final class CodeGraphWalkTest extends TestCase
         ], hasUnparseableFiles: false);
 
         $this->assertTrue($graph->reachesACall(['App\\Widget::label']));
+    }
+
+    #[Test]
+    public function a_member_reached_only_through_an_excluded_edge_reaches_no_call(): void
+    {
+        $graph = new CodeGraph([
+            ['source' => 'App\\Models\\Post::comments', 'target' => 'App\\Models\\Comment', 'type' => 'relation-to-model'],
+            ['source' => 'App\\Models\\Comment', 'target' => 'App\\Models\\Comment::summary', 'type' => 'declares'],
+        ], hasUnparseableFiles: false);
+
+        $this->assertTrue($graph->reachesACall(['App\\Models\\Comment::summary']));
+        $this->assertFalse($graph->reachesACall(['App\\Models\\Comment::summary'], ImpactAnalyzer::SELECTION_EXCLUDED_EDGE_TYPES, ImpactAnalyzer::SELECTION_FREE_EDGE_TYPES));
     }
 }

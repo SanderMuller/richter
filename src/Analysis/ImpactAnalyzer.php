@@ -605,7 +605,9 @@ final readonly class ImpactAnalyzer
      * That lane also runs when a changed member has no node, or a node no call reaches: a caller
      * walk from it crosses only structural edges. A call the graph cannot type, `$widget->label()`
      * on an untyped `$widget`, draws no edge, so such a node gives a precise seed with no caller.
-     * The nodes the file defines stand in for it, as they do when no member has a node at all.
+     * The nodes the file defines stand in for it, as they do when no member has a node at all. On a
+     * model that is every route a sibling member reaches, so the selection can grow a lot. A member
+     * with one typed caller counts as reached, so an untyped call next to it is still not seen.
      *
      * @param  array<string, list<string>>  $frontendSeeds
      * @return array{precise: list<string>, coarse: list<string>, coarseDependencies: list<string>, declared: list<string>}
@@ -642,10 +644,10 @@ final readonly class ImpactAnalyzer
      * Last resort before a file reads UNRESOLVED: the nodes the graph says this very file defines
      * ({@see CodeGraph::nodesDefinedIn()}), split by what they mean for the change.
      *
-     * Gated by the caller on every other lane coming up empty, deliberately. A controller's class
-     * file defines its `controller::`/`action::` nodes too, so running this lane unconditionally
-     * would re-seed the whole class on a one-method change and undo the member-level precision the
-     * lanes above exist for.
+     * Gated by the caller on every other lane coming up empty, or on a changed member no call
+     * reaches, deliberately. A controller's class file defines its `controller::`/`action::` nodes
+     * too, so running this lane unconditionally would re-seed the whole class on a one-method change
+     * and undo the member-level precision the lanes above exist for.
      *
      * The split is what makes this correct. An entry-prefixed node is a surface the file *declares* —
      * a `$commands` entry, a `schedule()` call, a route definition — never something the change
