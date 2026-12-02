@@ -106,14 +106,62 @@ final class InheritedMethodOverrideTest extends TestCase
     }
 
     #[Test]
-    public function a_method_added_to_a_trait_is_a_modification(): void
+    public function a_method_added_to_a_trait_with_no_user_in_the_app_is_a_modification(): void
     {
-        // The trait's method replaces whatever a using class inherits, and its users are not known here.
-        $trait = static fn (string $method): string => "<?php\n\nnamespace App\\Models\\Concerns;\n\ntrait HasSlug\n{\n{$method}}\n";
+        // Its users can live outside the app directory, so nothing says the addition is safe.
+        $this->useWorkingTree();
 
-        $result = $this->classify($trait(''), $trait(self::ROUTE_KEY), 'app/Models/Concerns/HasSlug.php');
+        $result = $this->classify($this->trait(''), $this->trait(self::ROUTE_KEY), 'app/Models/Concerns/HasSlug.php');
 
         $this->assertSame([['getRouteKeyName', MemberChange::CHANGE_MODIFIED]], $this->changes($result));
+    }
+
+    #[Test]
+    public function a_method_added_to_a_trait_whose_user_inherits_it_is_a_modification(): void
+    {
+        $this->writeApp('Models/Post.php', "<?php\n\nnamespace App\\Models;\n\nuse App\\Models\\Concerns\\HasSlug;\n\nclass Post extends \\Illuminate\\Database\\Eloquent\\Model\n{\n    use HasSlug;\n}\n");
+
+        $result = $this->classify($this->trait(''), $this->trait(self::ROUTE_KEY), 'app/Models/Concerns/HasSlug.php');
+
+        $this->assertSame([['getRouteKeyName', MemberChange::CHANGE_MODIFIED]], $this->changes($result));
+    }
+
+    #[Test]
+    public function a_method_added_to_a_trait_whose_users_do_not_inherit_it_stays_additive(): void
+    {
+        $this->writeApp('Models/Post.php', "<?php\n\nnamespace App\\Models;\n\nuse App\\Models\\Concerns\\HasSlug;\n\nclass Post extends \\Illuminate\\Database\\Eloquent\\Model\n{\n    use HasSlug;\n}\n");
+        $label = "    public function slugLabel(): string\n    {\n        return 'a';\n    }\n";
+
+        $result = $this->classify($this->trait(''), $this->trait($label), 'app/Models/Concerns/HasSlug.php');
+
+        $this->assertTrue($result->hasOnlyAdditiveOrCosmeticChanges());
+    }
+
+    #[Test]
+    public function a_private_method_of_a_loaded_own_trait_is_replaced(): void
+    {
+        $method = "    private function slugSource(): string\n    {\n        return 'name';\n    }\n";
+
+        $result = $this->addTo('', "    use \\SanderMuller\\Richter\\Tests\\Support\\HasPrivateSlugSource;\n\n", $method);
+
+        $this->assertSame([['slugSource', MemberChange::CHANGE_MODIFIED]], $this->changes($result));
+    }
+
+    #[Test]
+    public function a_private_trait_method_of_a_parent_read_from_source_stays_additive(): void
+    {
+        // A parent's private method is not inherited, also when the parent got it from a trait.
+        $this->writeApp('Support/HasSource.php', "<?php\n\nnamespace App\\Support;\n\ntrait HasSource\n{\n    private function getRouteKeyName(): string\n    {\n        return 'id';\n    }\n}\n");
+        $this->writeApp('Support/Base.php', "<?php\n\nnamespace App\\Support;\n\nclass Base\n{\n    use HasSource;\n}\n");
+
+        $result = $this->addTo(' extends \\App\\Support\\Base', '', self::ROUTE_KEY);
+
+        $this->assertTrue($result->hasOnlyAdditiveOrCosmeticChanges());
+    }
+
+    private function trait(string $method): string
+    {
+        return "<?php\n\nnamespace App\\Models\\Concerns;\n\ntrait HasSlug\n{\n{$method}}\n";
     }
 
     #[Test]

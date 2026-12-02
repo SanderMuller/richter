@@ -26,8 +26,8 @@ use Throwable;
  * changes how every route binds it, and adding `booted()` can change every query. So the addition
  * classifies as a modification of that method.
  *
- * A method added to a trait always counts. A trait method replaces the method a using class
- * inherits, and which classes use the trait is not known here.
+ * A method added to a trait counts when a class that uses the trait inherits a method of that
+ * name, because the trait's method then replaces it.
  *
  * Privacy matters only past a parent. A parent's private method is not inherited, but a trait's
  * private method is copied into the using class, so a class declaration replaces it and the
@@ -53,10 +53,64 @@ final class InheritedMethodOverride
         $owner = self::ownerAt(AppFiles::parseResolved($headSrc) ?? [], $line);
 
         if ($owner instanceof Trait_) {
-            return true;
+            return self::aUserInherits($owner, $name);
         }
 
         return $owner instanceof ClassLike && ! $owner instanceof Interface_ && self::inherits($owner, $name, [], afterParent: false);
+    }
+
+    /**
+     * Whether a class-like that uses the trait inherits the method from elsewhere, so the trait's new
+     * method replaces it. The users come from the app directory in the working tree. A trait whose
+     * name cannot be read counts, and so does a trait that another trait uses, since its users are
+     * one step further away. A trait with no user in the app directory counts too, since its users
+     * can live elsewhere.
+     */
+    private static function aUserInherits(Trait_ $trait, string $method): bool
+    {
+        $fqcn = $trait->namespacedName?->toString();
+
+        if ($fqcn === null) {
+            return true;
+        }
+
+        $found = false;
+        $shortName = substr($fqcn, (int) strrpos('\\' . $fqcn, '\\'));
+
+        foreach (AppFiles::phpClasses(base_path('app'), base_path()) as ['path' => $path]) {
+            $source = (string) file_get_contents($path);
+
+            if (! str_contains($source, $shortName)) {
+                continue;
+            }
+
+            foreach (new NodeFinder()->findInstanceOf(AppFiles::parseResolved($source) ?? [], ClassLike::class) as $user) {
+                if (! self::usesTrait($user, $fqcn)) {
+                    continue;
+                }
+
+                if ($user instanceof Trait_ || self::inherits($user, $method, [$fqcn => true], afterParent: false)) {
+                    return true;
+                }
+
+                $found = true;
+            }
+        }
+
+        return ! $found;
+    }
+
+    private static function usesTrait(ClassLike $class, string $trait): bool
+    {
+        foreach ($class->getTraitUses() as $use) {
+            foreach ($use->traits as $name) {
+                if (AppFiles::resolveName($name) === $trait) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**
