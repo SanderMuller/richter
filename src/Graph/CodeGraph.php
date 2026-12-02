@@ -515,6 +515,22 @@ final class CodeGraph
     }
 
     /**
+     * Whether a caller walk from the nodes crosses an edge that is not structural: something calls
+     * them, directly or through the class, trait or parent that holds them. False for no nodes.
+     *
+     * @param  list<string>  $from
+     * @param  list<string>  $excludeTypes
+     * @param  list<string>  $freeTypes
+     */
+    public function reachesACall(array $from, array $excludeTypes = [], array $freeTypes = [], int $maxDepth = 6): bool
+    {
+        return array_any(
+            $from === [] ? [] : $this->callersOf($from, $maxDepth, $excludeTypes, $freeTypes),
+            static fn (array $hop): bool => ! in_array($hop['via'], self::STRUCTURAL_EDGE_TYPES, true),
+        );
+    }
+
+    /**
      * Breadth-first walk of everything the given nodes depend on (callees).
      *
      * @param  list<string>  $from

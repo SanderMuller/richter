@@ -97,6 +97,12 @@ final class TraitOverrideSelectionTest extends TestCase
         return "<?php\nnamespace App\\Http\\Controllers;\n\nuse App\\Widgets\\Base;\nuse App\\Widgets\\Widget;\n\nfinal class WidgetController\n{\n    public function show(): string\n    {\n        return \$this->render(new Widget());\n    }\n\n    private function render(Base \$widget): string\n    {\n        return {$call};\n    }\n}\n";
     }
 
+    /** An action that passes a Widget to a method whose parameter has no type. */
+    private function untypedController(): string
+    {
+        return "<?php\nnamespace App\\Http\\Controllers;\n\nuse App\\Widgets\\Widget;\n\nfinal class WidgetController\n{\n    public function show(): string\n    {\n        return \$this->render(new Widget());\n    }\n\n    private function render(\$widget): string\n    {\n        return \$widget->label();\n    }\n}\n";
+    }
+
     private function shared(string $members): string
     {
         return "<?php\nnamespace App\\Widgets\\Concerns;\n\ntrait Shared\n{\n{$members}\n}\n";
@@ -346,6 +352,28 @@ final class TraitOverrideSelectionTest extends TestCase
         $this->write('app/Widgets/Concerns/Shared.php', $this->shared('    abstract public function label(): string;'));
         $this->write('app/Widgets/Base.php', "<?php\nnamespace App\\Widgets;\n\nabstract class Base\n{\n    use Concerns\\Shared;\n}\n");
         $this->write('app/Http/Controllers/WidgetController.php', $this->renderingController('$widget->Label()'));
+        $widget = static fn (string $body): string => "<?php\nnamespace App\\Widgets;\n\nfinal class Widget extends Base\n{\n{$body}\n}\n";
+        $this->changeFile('app/Widgets/Widget.php', $widget("    public function label(): string { return 'one'; }"), $widget("    public function label(): string { return 'two'; }"));
+
+        $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/WidgetPageTest.php']], $this->select());
+    }
+
+    #[Test]
+    public function a_changed_body_of_an_abstract_trait_method_called_on_an_untyped_receiver_selects_the_test(): void
+    {
+        $this->write('app/Widgets/Concerns/Shared.php', $this->shared('    abstract public function label(): string;'));
+        $this->write('app/Widgets/Base.php', "<?php\nnamespace App\\Widgets;\n\nabstract class Base\n{\n    use Concerns\\Shared;\n}\n");
+        $this->write('app/Http/Controllers/WidgetController.php', $this->untypedController());
+        $widget = static fn (string $body): string => "<?php\nnamespace App\\Widgets;\n\nfinal class Widget extends Base\n{\n{$body}\n}\n";
+        $this->changeFile('app/Widgets/Widget.php', $widget("    public function label(): string { return 'one'; }"), $widget("    public function label(): string { return 'two'; }"));
+
+        $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/WidgetPageTest.php']], $this->select());
+    }
+
+    #[Test]
+    public function a_changed_override_called_on_an_untyped_receiver_selects_the_test(): void
+    {
+        $this->write('app/Http/Controllers/WidgetController.php', $this->untypedController());
         $widget = static fn (string $body): string => "<?php\nnamespace App\\Widgets;\n\nfinal class Widget extends Base\n{\n{$body}\n}\n";
         $this->changeFile('app/Widgets/Widget.php', $widget("    public function label(): string { return 'one'; }"), $widget("    public function label(): string { return 'two'; }"));
 

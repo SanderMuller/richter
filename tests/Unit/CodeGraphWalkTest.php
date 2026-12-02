@@ -516,4 +516,28 @@ final class CodeGraphWalkTest extends TestCase
 
         $this->assertContains('App\\Top::run', array_column($graph->callersOf(['App\\Seed::run'], 2, [], ['declares']), 'node'));
     }
+
+    #[Test]
+    public function a_member_whose_callers_are_all_structural_reaches_no_call(): void
+    {
+        $graph = new CodeGraph([
+            ['source' => 'App\\Concerns\\Shared::label', 'target' => 'App\\Widget::label', 'type' => 'override'],
+            ['source' => 'App\\Widget', 'target' => 'App\\Widget::label', 'type' => 'declares'],
+            ['source' => 'App\\Base', 'target' => 'App\\Concerns\\Shared', 'type' => 'uses-trait'],
+        ], hasUnparseableFiles: false);
+
+        $this->assertFalse($graph->reachesACall(['App\\Widget::label']));
+        $this->assertFalse($graph->reachesACall([]));
+    }
+
+    #[Test]
+    public function a_member_a_caller_reaches_through_an_override_reaches_a_call(): void
+    {
+        $graph = new CodeGraph([
+            ['source' => 'App\\Http\\Controllers\\WidgetController::show', 'target' => 'App\\Base::label', 'type' => 'instance-call'],
+            ['source' => 'App\\Base::label', 'target' => 'App\\Widget::label', 'type' => 'override'],
+        ], hasUnparseableFiles: false);
+
+        $this->assertTrue($graph->reachesACall(['App\\Widget::label']));
+    }
 }

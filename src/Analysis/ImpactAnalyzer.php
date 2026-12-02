@@ -602,15 +602,23 @@ final readonly class ImpactAnalyzer
      * only by the last-resort lane in {@see definedNodes()}. They place the file — so coverage reads
      * `analyzed` — without ever being walked.
      *
+     * That lane also runs when a changed member has no node, or a node no call reaches: a caller
+     * walk from it crosses only structural edges. A call the graph cannot type, `$widget->label()`
+     * on an untyped `$widget`, draws no edge, so such a node gives a precise seed with no caller.
+     * The nodes the file defines stand in for it, as they do when no member has a node at all.
+     *
      * @param  array<string, list<string>>  $frontendSeeds
      * @return array{precise: list<string>, coarse: list<string>, coarseDependencies: list<string>, declared: list<string>}
      */
     private function seedsForChangedFile(ChangedFileSymbols $file, array &$frontendSeeds): array
     {
         $precise = [];
+        $unplaced = false;
 
         foreach ($file->resolvableMembers() as $member) {
-            $precise = [...$precise, ...$this->memberSeeds($file->fqcn, $member->name)];
+            $seeds = $this->memberSeeds($file->fqcn, $member->name);
+            $unplaced = $unplaced || ! $this->graph->reachesACall($seeds, self::SELECTION_EXCLUDED_EDGE_TYPES, self::SELECTION_FREE_EDGE_TYPES);
+            $precise = [...$precise, ...$seeds];
         }
 
         $precise = [...$precise, ...$this->directWalkSeeds($file, $frontendSeeds)];
@@ -621,13 +629,13 @@ final readonly class ImpactAnalyzer
 
         $coarse = $file->needsCoarseSeed() ? $this->seedsFor($file->fqcn) : [];
 
-        if ($precise !== [] || $coarse !== []) {
+        if (($precise !== [] || $coarse !== []) && ! $unplaced) {
             return ['precise' => $precise, 'coarse' => $coarse, 'coarseDependencies' => Fqcn::memberNodesOf($coarse, $file->fqcn), 'declared' => []];
         }
 
         ['seeds' => $seeds, 'declared' => $declared] = $this->definedNodes($file, $frontendSeeds);
 
-        return ['precise' => $seeds, 'coarse' => [], 'coarseDependencies' => [], 'declared' => $declared];
+        return ['precise' => array_values(array_unique([...$precise, ...$seeds])), 'coarse' => $coarse, 'coarseDependencies' => Fqcn::memberNodesOf($coarse, $file->fqcn), 'declared' => $declared];
     }
 
     /**
