@@ -120,7 +120,9 @@ Before a file falls through to UNRESOLVED, Richter tries one last lane: the node
 
 A scheduled task is identified by what it runs and how often, not by a class name, so a change to a legacy `app/Console/Kernel.php` would otherwise be unplaceable despite defining surfaces the graph already knows. The lane reaches only files a lane above already picked up, so it applies within `app/`. A change to `routes/api.php` is read for its guard middleware (see above) and seeds nothing, so it never reaches this lane.
 
-Those surfaces list as touched, but they are never walked and they are not among the surfaces the level grades. A file that declares a surface has not called into it: adding one line to a `$commands` array cannot break the ten commands registered beside it, so the report does not charge the edit with everything those ten reach. The lane runs only when every other lane came up empty, so member-level precision elsewhere is unaffected: a one-method change to a controller still seeds that method, not the class its file also defines.
+Those surfaces list as touched, but they are never walked and they are not among the surfaces the level grades. A file that declares a surface has not called into it: adding one line to a `$commands` array cannot break the ten commands registered beside it, so the report does not charge the edit with everything those ten reach. The lane runs when every other lane came up empty, so a one-method change to a controller still seeds that method, not the class its file also defines.
+
+The lane also runs when a changed member has a node that no call reaches. A call on a receiver with no type, such as `$widget->label()` on an untyped `$widget`, draws no edge, so the member looks unused when it is not. The nodes the file defines then stand in for its callers. On a model, that is every route a sibling member reaches, so the selection can grow a lot. A member with one typed caller counts as reached, so an untyped call next to that caller is still not seen.
 
 ## Which rows come first
 
