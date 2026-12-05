@@ -62,7 +62,7 @@ final class ProjectSourceScan
      */
     public function namesPackage(string $name, array $package, array $skipped = []): bool
     {
-        $namespaces = self::namespaces(is_array($package['autoload'] ?? null) ? $package['autoload'] : []);
+        $namespaces = $this->namespaces(is_array($package['autoload'] ?? null) ? $package['autoload'] : []);
 
         // A package that maps the root namespace can define any class.
         if (array_key_exists('', $namespaces)) {
@@ -72,7 +72,7 @@ final class ProjectSourceScan
         $projectNamespaces = [];
 
         foreach (['autoload', 'autoload-dev'] as $section) {
-            $projectNamespaces += self::namespaces(is_array($this->manifest[$section] ?? null) ? $this->manifest[$section] : []);
+            $projectNamespaces += $this->namespaces(is_array($this->manifest[$section] ?? null) ? $this->manifest[$section] : []);
         }
 
         $namespaces = array_keys(array_filter($namespaces, fn (array $paths, string $namespace): bool => ! isset($projectNamespaces[$namespace]) || $this->ships($name, $paths), ARRAY_FILTER_USE_BOTH));
@@ -91,7 +91,7 @@ final class ProjectSourceScan
      * @param  array<mixed>  $autoload
      * @return array<string, list<string>>  namespace => its paths
      */
-    private static function namespaces(array $autoload): array
+    private function namespaces(array $autoload): array
     {
         $namespaces = [];
 
@@ -192,9 +192,9 @@ final class ProjectSourceScan
         $code = array_map(static fn (int $index): array|string => $tokens[$index], $significant);
 
         foreach (array_keys($code) as $position) {
-            $start = self::toolingListStart($code, $position);
+            $start = $this->toolingListStart($code, $position);
 
-            foreach ($start === null ? [] : self::standaloneStrings($code, $start) as $item) {
+            foreach ($start === null ? [] : $this->standaloneStrings($code, $start) as $item) {
                 $tokens[$significant[$item]] = "''";
             }
         }
@@ -208,12 +208,12 @@ final class ProjectSourceScan
      *
      * @param  list<array{int, string, int}|string>  $code
      */
-    private static function toolingListStart(array $code, int $position): ?int
+    private function toolingListStart(array $code, int $position): ?int
     {
         $key = $code[$position];
         $arrow = $code[$position + 1] ?? null;
 
-        if (! self::isString($key) || substr($key[1], 1, -1) !== self::TOOLING_KEY || ! is_array($arrow) || $arrow[0] !== T_DOUBLE_ARROW) {
+        if (! $this->isString($key) || substr($key[1], 1, -1) !== self::TOOLING_KEY || ! is_array($arrow) || $arrow[0] !== T_DOUBLE_ARROW) {
             return null;
         }
 
@@ -230,7 +230,7 @@ final class ProjectSourceScan
      * @param  list<array{int, string, int}|string>  $code
      * @return list<int>
      */
-    private static function standaloneStrings(array $code, int $start): array
+    private function standaloneStrings(array $code, int $start): array
     {
         $depth = 0;
         $items = [];
@@ -246,7 +246,7 @@ final class ProjectSourceScan
                 break;
             }
 
-            if ($depth === 1 && self::isString($code[$item]) && in_array($code[$item - 1], ['[', '(', ','], true) && in_array($code[$item + 1] ?? null, [']', ')', ','], true)) {
+            if ($depth === 1 && $this->isString($code[$item]) && in_array($code[$item - 1], ['[', '(', ','], true) && in_array($code[$item + 1] ?? null, [']', ')', ','], true)) {
                 $items[] = $item;
             }
         }
@@ -255,7 +255,7 @@ final class ProjectSourceScan
     }
 
     /** @phpstan-assert-if-true array{int, string, int} $token */
-    private static function isString(mixed $token): bool
+    private function isString(mixed $token): bool
     {
         return is_array($token) && $token[0] === T_CONSTANT_ENCAPSED_STRING;
     }

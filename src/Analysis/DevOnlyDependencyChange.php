@@ -3,8 +3,7 @@
 namespace SanderMuller\Richter\Analysis;
 
 use Closure;
-use ReflectionClass;
-use SanderMuller\Richter\RichterServiceProvider;
+use SanderMuller\Richter\Support\RichterCommands;
 use SanderMuller\Richter\Support\RichterConfig;
 
 /**
@@ -183,19 +182,7 @@ final class DevOnlyDependencyChange
 
     private static function richterCommandPattern(): string
     {
-        $names = [];
-
-        foreach (RichterServiceProvider::COMMANDS as $command) {
-            $signature = (new ReflectionClass($command))->getDefaultProperties()['signature'] ?? null;
-            $name = preg_split('/[\s{]/', trim(is_string($signature) ? $signature : ''))[0] ?? '';
-
-            if ($name !== '') {
-                $names[] = preg_quote($name, '/');
-            }
-        }
-
-        // With no name to match, every richter bump counts as loaded.
-        return $names === [] ? '/^/' : '/(?<![\w:-])(?:' . implode('|', $names) . ')(?![\w:-])/';
+        return '/(?<![\w:-])(?:' . implode('|', array_map(static fn (string $name): string => preg_quote($name, '/'), RichterCommands::NAMES)) . ')(?![\w:-])/';
     }
 
     /**
