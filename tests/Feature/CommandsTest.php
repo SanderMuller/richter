@@ -16,6 +16,7 @@ use PHPUnit\Framework\Attributes\Test;
 use SanderMuller\Richter\Support\RichterConfig;
 use SanderMuller\Richter\Tests\Support\FakesGit;
 use SanderMuller\Richter\Tests\Support\RebindsConsoleOutput;
+use SanderMuller\Richter\Tests\Support\SplitConsoleOutput;
 use SanderMuller\Richter\Tests\TestCase;
 
 final class CommandsTest extends TestCase
@@ -1700,17 +1701,16 @@ final class CommandsTest extends TestCase
         ]);
 
         $this->withoutMockingConsoleOutput();
-        $exitCode = Artisan::call('richter:affected-tests', ['--base' => 'some-base', '--plain' => true]);
-        $output = Artisan::output();
+        $output = new SplitConsoleOutput();
+        $exitCode = Artisan::call('richter:affected-tests', ['--base' => 'some-base', '--plain' => true], $output);
+        $errors = $output->fetchError();
 
         $this->assertSame(2, $exitCode);
-        $this->assertStringContainsString('untracked file(s)', $output);
-        $this->assertStringContainsString('app/Models/Report.php', $output);
-        // Nothing but the stderr warning landed in the combined buffer — an undetermined selection
-        // prints no test path, so --plain's own stdout contract stays exactly empty.
-        $this->assertSame(
+        // An undetermined selection prints no test path, so --plain's own stdout stays exactly empty.
+        $this->assertSame('', $output->fetch());
+        $this->assertStringStartsWith(
             'Note: 1 untracked file(s) are invisible to `git diff` and were not analysed: app/Models/Report.php',
-            trim($output),
+            $errors,
         );
     }
 
@@ -1782,13 +1782,14 @@ final class CommandsTest extends TestCase
         ]);
 
         $this->withoutMockingConsoleOutput();
-        $exitCode = Artisan::call('richter:affected-tests', ['--base' => 'some-base', '--plain' => true]);
-        $output = Artisan::output();
+        $output = new SplitConsoleOutput();
+        $exitCode = Artisan::call('richter:affected-tests', ['--base' => 'some-base', '--plain' => true], $output);
 
         $this->assertSame(2, $exitCode);
-        $this->assertSame(
+        $this->assertSame('', $output->fetch());
+        $this->assertStringStartsWith(
             'Note: 1 untracked file(s) are invisible to `git diff` and were not analysed: app/Jobs/Foo.php',
-            trim($output),
+            $output->fetchError(),
         );
     }
 
@@ -2027,10 +2028,71 @@ final class CommandsTest extends TestCase
         ]);
 
         $this->withoutMockingConsoleOutput();
+        $output = new SplitConsoleOutput();
+        $exitCode = Artisan::call('richter:affected-tests', ['--base' => 'some-base', '--plain' => true], $output);
+
+        $this->assertSame(2, $exitCode);
+        $this->assertSame('', $output->fetch());
+        // The reasons go to stderr, one per line, so a wrapper can show them without a second run.
+        $errors = explode("\n", trim($output->fetchError()));
+        $this->assertNotSame([''], $errors);
+
+        foreach ($errors as $error) {
+            $this->assertStringStartsWith('! ', $error);
+        }
+
+        $this->assertStringContainsString('UNRESOLVED', implode("\n", $errors));
+    }
+
+    #[Test]
+    public function affected_tests_plain_writes_a_reason_with_line_breaks_on_one_line(): void
+    {
+        $this->fakeGit(['*merge-base*' => Process::result('', "fatal: Not a valid object name bad-ref\nhint: fetch it first\n", 128)]);
+        $this->withoutMockingConsoleOutput();
+        $output = new SplitConsoleOutput();
+        $exitCode = Artisan::call('richter:affected-tests', ['--base' => 'bad-ref', '--plain' => true], $output);
+
+        $this->assertSame(2, $exitCode);
+
+        $this->assertMatchesRegularExpression('/^! [^\r\n]*bad-ref[^\r\n]*hint: fetch it first\R\z/', $output->fetchError());
+    }
+
+    #[Test]
+    public function affected_tests_plain_keeps_a_single_stream_output_empty_when_undeterminable(): void
+    {
+        // Artisan::call() writes both streams into one buffer. A reason there would reach the test
+        // runner as a file argument, so it is left out.
+        $diff = "diff --git a/app/Models/User.php b/app/Models/User.php\n--- a/app/Models/User.php\n+++ b/app/Models/User.php\n@@ -0,0 +1,1 @@\n+    public function added(): void {}\n";
+
+        $this->fakeGit([
+            '*merge-base*' => Process::result("abc123\n"),
+            '*show*' => Process::result(errorOutput: 'bad object', exitCode: 128),
+            '*diff*' => Process::result($diff),
+        ]);
+
+        $this->withoutMockingConsoleOutput();
         $exitCode = Artisan::call('richter:affected-tests', ['--base' => 'some-base', '--plain' => true]);
 
         $this->assertSame(2, $exitCode);
         $this->assertSame('', trim(Artisan::output()));
+    }
+
+    #[Test]
+    public function affected_tests_plain_writes_nothing_to_stderr_when_determinable(): void
+    {
+        $this->fakeGit([
+            '*merge-base*' => Process::result("abc123\n"),
+            '*rev-parse*' => Process::result(),
+            '*diff*' => Process::result(''),
+            '*status*' => Process::result(''),
+        ]);
+
+        $this->withoutMockingConsoleOutput();
+        $output = new SplitConsoleOutput();
+        $exitCode = Artisan::call('richter:affected-tests', ['--base' => 'some-base', '--plain' => true], $output);
+
+        $this->assertSame(0, $exitCode);
+        $this->assertSame('', $output->fetchError());
     }
 
     #[Test]

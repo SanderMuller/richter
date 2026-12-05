@@ -170,6 +170,29 @@ final class DevOnlyDependencyChangeTest extends TestCase
         yield 'composer.phar' => ["new Process(['php', 'composer.phar', 'run'])"];
         yield 'the Composer binary from the environment' => ["new Process([getenv('COMPOSER_BINARY'), 'run'])"];
         yield 'a quoted alias' => ["new Process([\$bin, 'stan'])"];
+        yield 'after a shell separator' => ["Process::fromShellCommandline('cd app && composer check')"];
+        yield 'by its path' => ["Process::run('/usr/local/bin/composer check')"];
+        yield 'composer.phar in a command string' => ["Process::run('php composer.phar check')"];
+        yield 'the Composer binary as a shell variable' => ["Process::fromShellCommandline('\$COMPOSER_BINARY check')"];
+        yield 'the Composer binary as a braced shell variable' => ["Process::fromShellCommandline('\${COMPOSER_BINARY} check')"];
+        yield 'the Composer binary as a Windows variable' => ["Process::fromShellCommandline('%COMPOSER_BINARY% check')"];
+        yield 'php without .phar' => ["Process::run('php composer check')"];
+        yield 'php with options' => ["Process::run('php -d memory_limit=-1 composer.phar check')"];
+        yield 'php with an option value apart' => ["Process::run('php -c php.ini composer.phar check')"];
+        yield 'a command group' => ["Process::fromShellCommandline('{ composer check; }')"];
+        yield 'an assignment with an escaped space' => ["Process::fromShellCommandline('env APP_NAME=Test\\\\ App composer check')"];
+        yield 'a versioned php' => ["Process::run('php8.3 composer.phar check')"];
+        yield 'an environment variable before it' => ["Process::fromShellCommandline('XDEBUG_MODE=off composer check')"];
+        yield 'a wrapper command' => ["Process::fromShellCommandline('timeout 60 env composer check')"];
+        yield 'a Windows shell' => ["Process::run('cmd /c composer check')"];
+        yield 'a Windows path' => ["Process::run('C:\\\\Tools\\\\composer.bat check')"];
+        yield 'the command builtin' => ["Process::fromShellCommandline('command composer check')"];
+        yield 'a shell keyword' => ["Process::fromShellCommandline('if true; then composer check; fi')"];
+        yield 'a shell condition' => ["Process::fromShellCommandline('if ! composer check; then exit 1; fi')"];
+        yield 'a timeout with a unit' => ["Process::fromShellCommandline('timeout 60s composer check')"];
+        yield 'a format string' => ["sprintf('%s composer check', \$php)"];
+        yield 'a backtick' => ['`composer check`'];
+        yield 'a heredoc' => ["Process::fromShellCommandline(<<<'SH'\n    composer check\n    SH)"];
     }
 
     #[Test]
@@ -235,6 +258,99 @@ final class DevOnlyDependencyChangeTest extends TestCase
         $this->assertTrue($this->inert($this->lock([$extension('1.0.0')]), $this->lock([$extension('1.1.0')], hash: 'b'), $manifest, ['acme/rules']));
     }
 
+    /** @return Iterator<string, array{0: string}> */
+    public static function codeNamedComposerThatRunsNothing(): Iterator
+    {
+        yield 'a variable' => ['$composer = app(Mailer::class)'];
+        yield 'a property' => ['$mailer = $this->composer'];
+        yield 'an option in a signature' => ["\$signature = 'app:sync {--composer=0}'"];
+        yield 'an option read' => ["\$this->hasOption('composer') && \$this->option(\"composer\")"];
+        yield 'a message' => ["\$this->info('Skipped when run via composer as part of the tests.')"];
+    }
+
+    #[Test]
+    #[DataProvider('codeNamedComposerThatRunsNothing')]
+    public function code_named_composer_that_runs_nothing_leaves_an_extension_inert(string $code): void
+    {
+        File::put("{$this->root}/tests/Feature/MailTest.php", "<?php\n{$code};\n");
+        $manifest = (string) json_encode(['scripts' => ['lint' => 'phpstan analyse']]);
+        $extension = static fn (string $version): array => self::package('acme/rules', $version, ['type' => 'phpstan-extension']);
+
+        $this->assertTrue($this->inert($this->lock([$extension('1.0.0')]), $this->lock([$extension('1.1.0')], hash: 'b'), $manifest, ['acme/rules']));
+    }
+
+    #[Test]
+    public function a_listed_extension_that_richters_config_lists_as_tooling_is_inert(): void
+    {
+        // The list names the package, and its name names the tool. Neither loads anything.
+        File::ensureDirectoryExists("{$this->root}/config");
+        File::put("{$this->root}/config/richter.php", "<?php\nreturn ['tests' => ['tooling_packages' => ['acme/rector-rules', \"acme/phpstan-rules\"]]];\n");
+        $manifest = (string) json_encode(['scripts' => ['qa' => ['rector', 'phpstan analyse']]]);
+        $rector = static fn (string $version): array => self::package('acme/rector-rules', $version, ['type' => 'rector-extension']);
+        $phpstan = static fn (string $version): array => self::package('acme/phpstan-rules', $version, ['type' => 'phpstan-extension']);
+
+        $this->assertTrue($this->inert(
+            $this->lock([$rector('1.0.0'), $phpstan('1.0.0')]),
+            $this->lock([$rector('1.1.0'), $phpstan('1.1.0')], hash: 'b'),
+            $manifest,
+            ['acme/rector-rules', 'acme/phpstan-rules'],
+        ));
+    }
+
+    #[Test]
+    public function a_comment_that_names_a_listed_package_is_inert(): void
+    {
+        File::put("{$this->root}/tests/Feature/ToolTest.php", "<?php\n// Replaced acme/tool and Acme\\Tool\\Runner.\n/** We pin the tier here. */\nfinal class ToolTest {}\n");
+        $tool = static fn (string $version): array => self::package('acme/tool', $version, ['bin' => ['bin/pin']]);
+
+        $this->assertTrue($this->inert($this->lock([$tool('1.0.0')]), $this->lock([$tool('1.1.0')], hash: 'b')));
+    }
+
+    #[Test]
+    public function a_namespace_the_project_also_autoloads_does_not_name_a_listed_package_that_ships_no_code_for_it(): void
+    {
+        // A tool built as an application maps the same namespaces as the project, for directories its dist leaves out.
+        File::put("{$this->root}/tests/Feature/PostTest.php", "<?php\nuse App\\Models\\Post;\nuse Database\\Factories\\PostFactory;\n");
+        $manifest = (string) json_encode(['autoload' => ['psr-4' => ['App\\' => 'app/', 'Database\\Factories\\' => 'database/factories/']]]);
+        $tool = static fn (string $version): array => self::package('acme/tool', $version, ['autoload' => ['psr-4' => ['App\\' => 'app/', 'Database\\Factories\\' => 'database/factories/']]]);
+        // The package is installed, without those directories.
+        File::ensureDirectoryExists("{$this->root}/vendor/acme/tool/builds");
+
+        $this->assertTrue($this->inert($this->lock([$tool('1.0.0')]), $this->lock([$tool('1.1.0')], hash: 'b'), $manifest));
+    }
+
+    #[Test]
+    public function a_namespace_the_project_also_autoloads_names_a_listed_package_that_ships_code_for_it(): void
+    {
+        File::put("{$this->root}/tests/Feature/PostTest.php", "<?php\nuse App\\Models\\Post;\n");
+        $manifest = (string) json_encode(['autoload' => ['psr-4' => ['App\\' => 'app/']]]);
+        $tool = static fn (string $version): array => self::package('acme/tool', $version, ['autoload' => ['psr-4' => ['App\\' => ['src/', 'app/']]]]);
+        File::ensureDirectoryExists("{$this->root}/vendor/acme/tool/app");
+
+        $this->assertFalse($this->inert($this->lock([$tool('1.0.0')]), $this->lock([$tool('1.1.0')], hash: 'b'), $manifest));
+    }
+
+    #[Test]
+    public function a_namespace_the_project_also_autoloads_names_a_listed_package_that_ships_code_for_it_under_psr_0(): void
+    {
+        File::put("{$this->root}/tests/Feature/PostTest.php", "<?php\nuse App\\Models\\Post;\n");
+        $manifest = (string) json_encode(['autoload' => ['psr-4' => ['App\\' => 'app/']]]);
+        $tool = static fn (string $version): array => self::package('acme/tool', $version, ['autoload' => ['psr-4' => ['App\\' => 'app/'], 'psr-0' => ['App\\' => 'legacy/']]]);
+        File::ensureDirectoryExists("{$this->root}/vendor/acme/tool/legacy");
+
+        $this->assertFalse($this->inert($this->lock([$tool('1.0.0')]), $this->lock([$tool('1.1.0')], hash: 'b'), $manifest));
+    }
+
+    #[Test]
+    public function a_namespace_the_project_also_autoloads_names_a_listed_package_that_is_not_installed(): void
+    {
+        File::put("{$this->root}/tests/Feature/PostTest.php", "<?php\nuse App\\Models\\Post;\n");
+        $manifest = (string) json_encode(['autoload' => ['psr-4' => ['App\\' => 'app/']]]);
+        $tool = static fn (string $version): array => self::package('acme/tool', $version, ['autoload' => ['psr-4' => ['App\\' => 'app/']]]);
+
+        $this->assertFalse($this->inert($this->lock([$tool('1.0.0')]), $this->lock([$tool('1.1.0')], hash: 'b'), $manifest));
+    }
+
     #[Test]
     public function laravels_package_cache_does_not_name_a_listed_package(): void
     {
@@ -259,6 +375,41 @@ final class DevOnlyDependencyChangeTest extends TestCase
             $this->lock([self::package('acme/rules', '1.1.0')], hash: 'b'),
             tooling: ['acme/rules'],
         ));
+    }
+
+    #[Test]
+    public function a_listed_package_whose_name_richters_config_passes_to_code_keeps_the_veto(): void
+    {
+        File::ensureDirectoryExists("{$this->root}/config");
+        File::put("{$this->root}/config/richter.php", "<?php\nreturn ['version' => InstalledVersions::getPrettyVersion('acme/tool'), 'tests' => ['tooling_packages' => ['acme/tool']]];\n");
+
+        $this->assertFalse($this->inert(
+            $this->lock([self::package('acme/tool', '1.0.0', ['autoload' => ['psr-4' => []]])]),
+            $this->lock([self::package('acme/tool', '1.1.0', ['autoload' => ['psr-4' => []]])], hash: 'b'),
+        ));
+    }
+
+    #[Test]
+    public function a_class_in_an_entry_of_richters_tooling_list_keeps_the_veto(): void
+    {
+        File::ensureDirectoryExists("{$this->root}/config");
+        File::put("{$this->root}/config/richter.php", "<?php\nreturn ['tests' => ['tooling_packages' => ['Acme\\\\Tool\\\\Defaults'::NAME]]];\n");
+
+        $this->assertFalse($this->inert(
+            $this->lock([self::package('acme/tool', '1.0.0')]),
+            $this->lock([self::package('acme/tool', '1.1.0')], hash: 'b'),
+        ));
+    }
+
+    #[Test]
+    public function a_listed_extension_that_richters_config_lists_with_array_syntax_is_inert(): void
+    {
+        File::ensureDirectoryExists("{$this->root}/config");
+        File::put("{$this->root}/config/richter.php", "<?php\nreturn array('tests' => array('tooling_packages' => array('acme/rector-rules')));\n");
+        $manifest = (string) json_encode(['scripts' => ['qa' => 'rector']]);
+        $rector = static fn (string $version): array => self::package('acme/rector-rules', $version, ['type' => 'rector-extension']);
+
+        $this->assertTrue($this->inert($this->lock([$rector('1.0.0')]), $this->lock([$rector('1.1.0')], hash: 'b'), $manifest, ['acme/rector-rules']));
     }
 
     #[Test]
@@ -325,7 +476,35 @@ final class DevOnlyDependencyChangeTest extends TestCase
         yield 'a command' => ["<?php\nProcess::run('php artisan richter:warm');\n"];
         yield 'a config key' => ["<?php\nexpect(config('richter.tests'))->toBeArray();\n"];
         yield 'a config key in double quotes' => ["<?php\nexpect(config(\"richter.tests\"))->toBeArray();\n"];
+        yield 'the whole config' => ["<?php\nexpect(config('richter'))->toBeArray();\n"];
+        yield 'a command with options' => ["<?php\n\$this->artisan('richter:affected-tests --plain');\n"];
+        yield 'a command with a sub-name' => ["<?php\n\$this->artisan('richter:benchmark:add');\n"];
+        yield 'a command richter does not have' => ["<?php\n\$this->artisan('richter:renamed');\n"];
+        yield 'an abbreviated command' => ["<?php\nexec('php artisan richter:aff --plain');\n"];
+        yield 'a command through Artisan::call' => ["<?php\nArtisan::call(\"richter:renamed\", []);\n"];
+        yield 'a command passed by name' => ["<?php\nArtisan::call(command: 'richter:aff --plain');\n"];
+        yield 'a command after Artisan options' => ["<?php\nexec('php artisan --no-interaction richter:aff');\n"];
+        yield 'an interpolated config key' => ["<?php\nconfig(\"richter.{\$key}\");\n"];
+        yield 'a formatted config key' => ["<?php\nconfig(sprintf('richter.%s', \$key));\n"];
+        yield 'the config file' => ["<?php\nrequire config_path('richter.php');\n"];
         yield 'a class' => ["<?php\nuse SanderMuller\\Richter\\Analysis\\AffectedTests;\n"];
+    }
+
+    /** @return Iterator<string, array{0: string}> */
+    public static function mentionsOfRichterThatReachNothing(): Iterator
+    {
+        yield 'a label' => ["<?php\nexpect(\$labels)->toContain('richter:tier-0');\n"];
+        yield 'a name that is not a command' => ["<?php\nexpect(\$name)->toBe('richter:warmup');\n"];
+        yield 'a comment' => ["<?php\n// Run richter:warm before config('richter.tests') is read.\nfinal class SelectionTest {}\n"];
+    }
+
+    #[Test]
+    #[DataProvider('mentionsOfRichterThatReachNothing')]
+    public function a_bump_of_listed_richter_that_a_test_only_mentions_is_inert(string $test): void
+    {
+        File::put("{$this->root}/tests/Feature/SelectionTest.php", $test);
+
+        $this->assertTrue($this->inert($this->lock([$this->richter('1.0.0')]), $this->lock([$this->richter('1.1.0')], hash: 'b'), tooling: ['sandermuller/richter']));
     }
 
     #[Test]

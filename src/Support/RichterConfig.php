@@ -17,6 +17,9 @@ use SanderMuller\Richter\Tracers\FeatureGateChecker;
  */
 final class RichterConfig
 {
+    /** @internal */
+    public const string FILE = 'config/richter.php';
+
     public static function baseRef(mixed $option = null): string
     {
         if (is_string($option) && $option !== '') {

@@ -11,6 +11,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RequiresOperatingSystemFamily;
 use PHPUnit\Framework\Attributes\Test;
 use SanderMuller\Richter\Tests\Support\FakesGit;
+use SanderMuller\Richter\Tests\Support\SplitConsoleOutput;
 use SanderMuller\Richter\Tests\TestCase;
 
 /**
@@ -177,10 +178,12 @@ final class UnreadFileSelectionTest extends TestCase
         $this->fakeDiffOf(['tests/Feature/TouchedTest.php', 'composer.lock']);
 
         $this->withoutMockingConsoleOutput();
-        $exit = Artisan::call('richter:affected-tests', ['--base' => 'some-base', '--plain' => true]);
+        $output = new SplitConsoleOutput();
+        $exit = Artisan::call('richter:affected-tests', ['--base' => 'some-base', '--plain' => true], $output);
 
         $this->assertSame(2, $exit);
-        $this->assertSame('', trim(Artisan::output()));
+        $this->assertSame('', $output->fetch());
+        $this->assertSame('! changed file(s) no analysis reads can change test results: composer.lock' . PHP_EOL, $output->fetchError());
     }
 
     #[Test]

@@ -3,6 +3,8 @@
 namespace SanderMuller\Richter\Analysis;
 
 use Closure;
+use ReflectionClass;
+use SanderMuller\Richter\RichterServiceProvider;
 use SanderMuller\Richter\Support\RichterConfig;
 
 /**
@@ -19,7 +21,9 @@ use SanderMuller\Richter\Support\RichterConfig;
  * list every lock change keeps the veto. A listed package still counts as loaded when Laravel discovers its service provider or
  * alias, richter's own aside, when Composer's autoloader includes its files or a classmap, when Pest or Composer runs it
  * as a plugin, when the project's own code, config or tests name its namespace, its package name or
- * one of its binaries, or when a loaded package requires it. Every production package counts as loaded.
+ * one of its binaries, or when a loaded package requires it. A comment does not count, nor a namespace the project
+ * autoloads too that the installed package has no directory for, nor the tooling list in richter's
+ * config. Every production package counts as loaded.
  *
  * Anything this cannot read answers "not inert", so the caller keeps its veto.
  *
@@ -45,11 +49,14 @@ final class DevOnlyDependencyChange
 
     private const string RICHTER = 'sandermuller/richter';
 
-    /** Richter's own config: only richter reads it, and its comments name richter's commands. */
-    private const string RICHTER_CONFIG = 'config/richter.php';
+    /** How a test reaches richter without its namespace: a config key, built or not, or the whole config. */
+    private const string RICHTER_CONFIG_KEY = '/[\'"]richter[.\'"]/';
 
-    /** How a test reaches richter without its namespace: a command, or a config key. */
-    private const array RICHTER_NEEDLES = ['richter:', "'richter", '"richter'];
+    /**
+     * A `richter:` name where Artisan runs it, whether or not the installed richter has the command:
+     * the other side of the lock can have it, and the CLI accepts an abbreviation.
+     */
+    private const string RICHTER_COMMAND_CALL = '/(?:\bartisan(?:\s+-\S+)*(?:\s+|[\'"]\s*,\s*[\'"]|\(\s*(?:command\s*:\s*)?[\'"])|\bcall\(\s*(?:command\s*:\s*)?[\'"])richter:/i';
 
     /**
      * @param  list<string>  $files  changed files no lane read
@@ -159,10 +166,12 @@ final class DevOnlyDependencyChange
         // Richter's provider registers its commands, its config and an MCP server. Any Artisan call
         // in a test builds the commands, and the installed version declares no constructor in
         // them, so the discovery runs nothing a test sees. What richter requires stays loaded.
-        $skipped = $name === self::RICHTER ? [self::RICHTER_CONFIG] : [];
+        // Richter's config runs in every test, but only richter reads its values, so naming
+        // richter there shows nothing a test reaches.
+        $skipped = $name === self::RICHTER ? [RichterConfig::FILE] : [];
 
         return ($discovered && $name !== self::RICHTER && $undiscovered !== true && ! in_array($name, $undiscovered, true))
-            || ($name === self::RICHTER && $scan->namesAny(self::RICHTER_NEEDLES, $skipped))
+            || ($name === self::RICHTER && $scan->matches([self::RICHTER_CONFIG_KEY, self::RICHTER_COMMAND_CALL, self::richterCommandPattern()], $skipped))
             || ($autoload['files'] ?? []) !== []
             || isset($autoload['classmap'])
             || isset($extra['pest'])
@@ -170,6 +179,23 @@ final class DevOnlyDependencyChange
             || in_array($name, self::RUNNERS, true)
             || $scan->namesPackage($name, $package, $skipped)
             || (is_string($package['type'] ?? null) && isset(self::EXTENSION_HOSTS[$package['type']]) && $scan->namesTool(self::EXTENSION_HOSTS[$package['type']]));
+    }
+
+    private static function richterCommandPattern(): string
+    {
+        $names = [];
+
+        foreach (RichterServiceProvider::COMMANDS as $command) {
+            $signature = (new ReflectionClass($command))->getDefaultProperties()['signature'] ?? null;
+            $name = preg_split('/[\s{]/', trim(is_string($signature) ? $signature : ''))[0] ?? '';
+
+            if ($name !== '') {
+                $names[] = preg_quote($name, '/');
+            }
+        }
+
+        // With no name to match, every richter bump counts as loaded.
+        return $names === [] ? '/^/' : '/(?<![\w:-])(?:' . implode('|', $names) . ')(?![\w:-])/';
     }
 
     /**

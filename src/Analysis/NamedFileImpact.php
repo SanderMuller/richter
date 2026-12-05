@@ -6,6 +6,7 @@ use FilesystemIterator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use SanderMuller\Richter\Support\ComposerAutoloadPaths;
+use SanderMuller\Richter\Support\RichterConfig;
 use SplFileInfo;
 
 /**
@@ -52,7 +53,7 @@ final class NamedFileImpact
      * richter's own config file. Only richter's commands read it, and its service provider reads
      * none of it on boot, so it reaches only what names one of its keys or runs a richter command.
      */
-    private const string OWN_CONFIG = 'config/richter.php';
+    private const string OWN_CONFIG = RichterConfig::FILE;
 
     private const string SEEDERS = 'database/seeders/';
 

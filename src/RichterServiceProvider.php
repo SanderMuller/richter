@@ -2,6 +2,7 @@
 
 namespace SanderMuller\Richter;
 
+use Illuminate\Console\Command;
 use Laravel\Mcp\Facades\Mcp;
 use Override;
 use SanderMuller\Richter\Console\AffectedTestsCommand;
@@ -21,13 +22,20 @@ use Spatie\LaravelPackageTools\PackageServiceProvider;
 
 final class RichterServiceProvider extends PackageServiceProvider
 {
+    /**
+     * @internal
+     *
+     * @var list<class-string<Command>>
+     */
+    public const array COMMANDS = [LocateCommand::class, ImpactCommand::class, TraceCommand::class, DetectChangesCommand::class, AffectedTestsCommand::class, TaskSliceCommand::class, BenchmarkCommand::class, BenchmarkAddCommand::class, WarmCommand::class, InternalTracerBranchCommand::class];
+
     #[Override]
     public function configurePackage(Package $package): void
     {
         $package
             ->name('richter')
             ->hasConfigFile()
-            ->hasCommands(LocateCommand::class, ImpactCommand::class, TraceCommand::class, DetectChangesCommand::class, AffectedTestsCommand::class, TaskSliceCommand::class, BenchmarkCommand::class, BenchmarkAddCommand::class, WarmCommand::class, InternalTracerBranchCommand::class);
+            ->hasCommands(...self::COMMANDS);
     }
 
     #[Override]
