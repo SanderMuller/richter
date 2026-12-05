@@ -180,6 +180,10 @@ final class DevOnlyDependencyChangeTest extends TestCase
         yield 'php with options' => ["Process::run('php -d memory_limit=-1 composer.phar check')"];
         yield 'php with an option value apart' => ["Process::run('php -c php.ini composer.phar check')"];
         yield 'a command group' => ["Process::fromShellCommandline('{ composer check; }')"];
+        yield 'an interpolated php' => ['Process::run("$php composer.phar check")'];
+        yield 'many php options' => ['Process::run("$php ' . str_repeat('-d {$a}=1 ', 20) . 'composer.phar check")'];
+        yield 'an option terminator' => ["Process::fromShellCommandline('env -- APP_NAME=Test\\\\ App composer check')"];
+        yield 'a braced interpolated php' => ['Process::run("{$php} composer.phar check")'];
         yield 'an assignment with an escaped space' => ["Process::fromShellCommandline('env APP_NAME=Test\\\\ App composer check')"];
         yield 'a versioned php' => ["Process::run('php8.3 composer.phar check')"];
         yield 'an environment variable before it' => ["Process::fromShellCommandline('XDEBUG_MODE=off composer check')"];
@@ -265,6 +269,8 @@ final class DevOnlyDependencyChangeTest extends TestCase
         yield 'a property' => ['$mailer = $this->composer'];
         yield 'an option in a signature' => ["\$signature = 'app:sync {--composer=0}'"];
         yield 'an option read' => ["\$this->hasOption('composer') && \$this->option(\"composer\")"];
+        yield 'an interpolated message' => ['$this->info("$name composer settings saved")'];
+        yield 'an interpolated message with bin in a name' => ['$this->info("$binding composer settings saved")'];
         yield 'a message' => ["\$this->info('Skipped when run via composer as part of the tests.')"];
     }
 
@@ -277,6 +283,24 @@ final class DevOnlyDependencyChangeTest extends TestCase
         $extension = static fn (string $version): array => self::package('acme/rules', $version, ['type' => 'phpstan-extension']);
 
         $this->assertTrue($this->inert($this->lock([$extension('1.0.0')]), $this->lock([$extension('1.1.0')], hash: 'b'), $manifest, ['acme/rules']));
+    }
+
+    #[Test]
+    public function a_scan_the_pattern_engine_cannot_finish_keeps_the_veto(): void
+    {
+        File::put("{$this->root}/tests/Feature/AnalysisTest.php", "<?php\nProcess::run('" . str_repeat('-d x ', 50) . "');\n");
+        $manifest = (string) json_encode(['scripts' => ['check' => 'phpstan analyse']]);
+        $extension = static fn (string $version): array => self::package('acme/rules', $version, ['type' => 'phpstan-extension']);
+        $limit = ini_get('pcre.backtrack_limit');
+        ini_set('pcre.backtrack_limit', '1');
+
+        try {
+            $inert = $this->inert($this->lock([$extension('1.0.0')]), $this->lock([$extension('1.1.0')], hash: 'b'), $manifest, ['acme/rules']);
+        } finally {
+            ini_set('pcre.backtrack_limit', (string) $limit);
+        }
+
+        $this->assertFalse($inert);
     }
 
     #[Test]
@@ -484,6 +508,9 @@ final class DevOnlyDependencyChangeTest extends TestCase
         yield 'a command through Artisan::call' => ["<?php\nArtisan::call(\"richter:renamed\", []);\n"];
         yield 'a command passed by name' => ["<?php\nArtisan::call(command: 'richter:aff --plain');\n"];
         yield 'a command after Artisan options' => ["<?php\nexec('php artisan --no-interaction richter:aff');\n"];
+        yield 'a quoted command argument' => ["<?php\nexec('php artisan \"richter:aff\" --plain');\n"];
+        yield 'an escaped quoted command argument' => ["<?php\nexec(\"php artisan \\\"richter:aff\\\" --plain\");\n"];
+        yield 'a silent call' => ["<?php\n\$this->callSilently('richter:aff');\n"];
         yield 'an interpolated config key' => ["<?php\nconfig(\"richter.{\$key}\");\n"];
         yield 'a formatted config key' => ["<?php\nconfig(sprintf('richter.%s', \$key));\n"];
         yield 'the config file' => ["<?php\nrequire config_path('richter.php');\n"];

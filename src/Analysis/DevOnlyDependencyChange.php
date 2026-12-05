@@ -55,7 +55,7 @@ final class DevOnlyDependencyChange
      * A `richter:` name where Artisan runs it, whether or not the installed richter has the command:
      * the other side of the lock can have it, and the CLI accepts an abbreviation.
      */
-    private const string RICHTER_COMMAND_CALL = '/(?:\bartisan(?:\s+-\S+)*(?:\s+|[\'"]\s*,\s*[\'"]|\(\s*(?:command\s*:\s*)?[\'"])|\bcall\(\s*(?:command\s*:\s*)?[\'"])richter:/i';
+    private const string RICHTER_COMMAND_CALL = '/(?:\bartisan(?:\s+-\S+)*(?:\s+\\\\?[\'"]?|[\'"]\s*,\s*[\'"]|\(\s*(?:command\s*:\s*)?[\'"])|\bcall(?:Silently|Silent)?\(\s*(?:command\s*:\s*)?[\'"])richter:/i';
 
     /**
      * @param  list<string>  $files  changed files no lane read

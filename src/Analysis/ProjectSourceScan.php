@@ -29,7 +29,7 @@ final class ProjectSourceScan
      * `composer.phar` and `$COMPOSER_BINARY` count; `composer.json`, `composer.lock`,
      * `vendor/composer/`, `$composer`, `->composer` and `option('composer')` do not.
      */
-    private const string COMPOSER_COMMAND = '/[\'"`;&|({\/\\\\%\n]\s*(?:(?:[\w.]+=(?:\\\\+\s|\S)*|-\S+(?:\s+[^\s-]\S*)?|\d+\w*|%s|php[\d.]*|if|then|else|while|until|do|!|sudo|time|env|exec|command|nice|nohup|timeout|xargs|cmd|\/c)\s+)*(?<!option\([\'"])composer(?!\.(?:json|lock)\b|[a-z0-9\/-])|\$\{?COMPOSER_BINARY\b/i';
+    private const string COMPOSER_COMMAND = '/[\'"`;&|({\/\\\\%\n]\s*(?:(?>[\w.]+=(?:\\\\+\s|\S)*|--(?=\s)|-\S+(?:\s+(?!composer\b)[^\s-]\S*)?+|\d+\w*|%s|\{?\$(?:\w*php\w*|\w*bin(?:ary)?)\}?|php[\d.]*|(?:if|then|else|while|until|do|!|sudo|timeout|time|env|exec|command|nice|nohup|xargs|cmd|\/c)(?=\s))\s+)*+(?<!option\([\'"])composer(?!\.(?:json|lock)\b|[a-z0-9\/-])|\$\{?COMPOSER_BINARY\b/i';
 
     private const string TOOLING_KEY = 'tooling_packages';
 
@@ -159,7 +159,8 @@ final class ProjectSourceScan
             return true;
         }
 
-        return array_any(array_diff_key($code, array_flip($skipped)), static fn (string $code): bool => array_any($patterns, static fn (string $pattern): bool => preg_match($pattern, $code) === 1));
+        // A pattern that fails, such as on the backtrack limit, cannot answer, so it counts as a match.
+        return array_any(array_diff_key($code, array_flip($skipped)), static fn (string $code): bool => array_any($patterns, static fn (string $pattern): bool => preg_match($pattern, $code) !== 0));
     }
 
     private function withoutComments(string $source): string
