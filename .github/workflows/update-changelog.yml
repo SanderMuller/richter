@@ -38,11 +38,15 @@ jobs:
             echo "${delim}"
           } >> "$GITHUB_OUTPUT"
 
+      # Inserts the entry as text. stefanzweifel/changelog-updater-action
+      # rendered the whole file again, which added a blank line to every
+      # older code block on each release.
       - name: Update Changelog
-        uses: stefanzweifel/changelog-updater-action@v1
-        with:
-          latest-version: ${{ github.event.release.tag_name }}
-          release-notes: ${{ steps.notes.outputs.body }}
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_DATE: ${{ github.event.release.published_at }}
+          RELEASE_BODY: ${{ steps.notes.outputs.body }}
+        run: .github/scripts/prepend-changelog.sh
 
       - name: Commit updated CHANGELOG
         uses: stefanzweifel/git-auto-commit-action@v7
