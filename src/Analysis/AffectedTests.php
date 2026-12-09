@@ -6,6 +6,7 @@ use Closure;
 use InvalidArgumentException;
 use RuntimeException;
 use SanderMuller\Richter\Changes\ChangedFileSymbols;
+use SanderMuller\Richter\Changes\ChangedPathFilter;
 use SanderMuller\Richter\Changes\ChangedSymbols;
 use SanderMuller\Richter\Graph\CodeGraph;
 use SanderMuller\Richter\Graph\GraphCache;
@@ -28,6 +29,9 @@ use SanderMuller\Richter\Tracers\McpServerTracer;
  * never a silently smaller set. An UNRESOLVED class that only tests can reach is the one exception
  * ({@see WireOnlyClasses}). Over-selection is the acceptable error; under-selection is the one
  * this tool exists to prevent.
+ *
+ * A caller can narrow the diff itself ({@see ChangedPathFilter}). The changed and untracked files outside
+ * its paths are dropped before the analysis, so the verdict then speaks for the files under them only.
  *
  * Two things narrow or describe the result without touching that verdict. Paths the runner cannot
  * execute ({@see RichterConfig::unrunnableTestPaths()}) are removed from the SELECTION, never from
@@ -72,10 +76,15 @@ final class AffectedTests
      * @param  bool  $explainWithheld  also find what the application files that a withdrawing file names
      *   would select, for `--explain` only: one more graph walk per such file, on a run that is not
      *   determinable anyway ({@see WithheldReaders})
+     * @param  list<string>  $diffPaths  project-relative paths to limit the diff to; empty keeps the whole diff.
+     *   A changed or untracked file outside them seeds nothing and gives no reason of its own, so
+     *   `determinable` then speaks for the files under them ({@see ChangedPathFilter}). The graph still
+     *   reads the whole working tree. A path that {@see ChangedPathFilter::of()} rejects makes the
+     *   selection undetermined
      *
      * @return array{base: string, determinable: bool, reasons: list<string>, tests: list<string>, testsTotal: int, testsShare: float, testsExcluded: int, frontendTests: list<string>, unreferencedEntryPoints: int, unresolvedDispatchSites: list<array{file: string, line: int, dispatcher: string}>, unreadFiles: list<string>, untrackedFiles: list<string>}
      */
-    public static function selectForCurrentDiff(GraphCache $graphs, ?string $requestedBase, bool $fresh = false, ?string $requestedHead = null, bool $fullAnalysis = false, ?array &$analysisUsed = null, ?SelectionProvenance &$provenance = null, ?TestReferenceIndex &$testsUsed = null, bool $explainWithheld = false): array
+    public static function selectForCurrentDiff(GraphCache $graphs, ?string $requestedBase, bool $fresh = false, ?string $requestedHead = null, bool $fullAnalysis = false, ?array &$analysisUsed = null, ?SelectionProvenance &$provenance = null, ?TestReferenceIndex &$testsUsed = null, bool $explainWithheld = false, array $diffPaths = []): array
     {
         $provenance = new SelectionProvenance();
         $untracked = [];
@@ -86,12 +95,14 @@ final class AffectedTests
             // an undetermined selection (exit 2, run the full suite) rather than escape to the
             // generic backstop, which would exit 1 and break the contract this command is for.
             $head = RichterConfig::headRef($requestedHead);
+            // Inside the try for the same reason: a path that names nothing is an expected failure.
+            $filter = ChangedPathFilter::of($diffPaths);
 
             // Only the working tree can be widened by an untracked file. An explicit head names a
             // COMMITTED tree, which a file that was never `git add`-ed cannot be part of, so
             // applying the guard there would force the full suite for exactly the dirty checkout
             // `--head` exists to analyse around.
-            $untracked = RichterConfig::analysesWorkingTree($head) ? ChangedSymbols::untrackedRelevantFiles() : [];
+            $untracked = RichterConfig::analysesWorkingTree($head) ? ChangedSymbols::untrackedRelevantFiles($filter) : [];
 
             if ($untracked !== []) {
                 // An untracked (never `git add`-ed) file is invisible to every diff form — the
@@ -104,7 +115,7 @@ final class AffectedTests
                 )], $untracked);
             }
 
-            ['changed' => $changed, 'outOfScope' => $outOfScope, 'includeChanged' => $includeChanged, 'includeRemoved' => $includeRemoved, 'includeAdded' => $includeAdded, 'configKeys' => $configKeys, 'inertDependencyFiles' => $inertDependencyFiles] = ChangedSymbols::resolveWithScope($base, $head);
+            ['changed' => $changed, 'outOfScope' => $outOfScope, 'includeChanged' => $includeChanged, 'includeRemoved' => $includeRemoved, 'includeAdded' => $includeAdded, 'configKeys' => $configKeys, 'inertDependencyFiles' => $inertDependencyFiles] = ChangedSymbols::resolveWithScope($base, $head, $filter);
         } catch (InvalidArgumentException|RuntimeException $exception) {
             // A diff that can't be taken means the selection can't be determined — fail
             // toward the full suite.

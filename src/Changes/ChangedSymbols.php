@@ -51,13 +51,15 @@ final class ChangedSymbols
      *   uncommitted and staged edits are included and line up with {@see headSource()}'s working-tree
      *   read (no hunk/source desync); any other ref replays its committed tree via `$base...$head`,
      *   reading both sides from git so a historical diff (e.g. a benchmark fix commit) is unaffected.
+     * @param  ChangedPathFilter  $diffPaths  a changed file it does not keep is dropped before any lane reads
+     *   it, so no returned key names it
      * @return array{changed: list<ChangedFileSymbols>, outOfScope: list<string>, includeChanged: list<string>, includeRemoved: array<string, list<string>>, includeAdded: list<string>, configKeys: array<string, list<string>|null>, inertDependencyFiles: list<string>}
      *   `configKeys`: each changed config file no lane reads => its changed keys, or null when
      *   they are not known ({@see ConfigKeyChanges})
      *
      * @throws RuntimeException when the git diff fails (missing base ref / not a checkout).
      */
-    public static function resolveWithScope(string $base, string $head = 'HEAD'): array
+    public static function resolveWithScope(string $base, string $head = 'HEAD', ChangedPathFilter $diffPaths = new ChangedPathFilter()): array
     {
         // Resolved first: HEAD mode needs it to build the diff range below, and a broken base ref
         // fails here before a second, redundant git invocation would fail again in the diff itself.
@@ -83,7 +85,9 @@ final class ChangedSymbols
         // it, so the `app/`/`resources/` gates below match whether base_path() is the repo root or a
         // subdirectory of a larger repo. At the repo root it is a no-op (paths are already
         // root-relative and nothing is out of scope), so the common case is byte-for-byte unchanged.
-        $diff = Process::path(base_path())->run(['git', '-c', 'core.quotepath=off', 'diff', '-U0', '--relative', '--end-of-options', ...$diffRange]);
+        // The prefixes are set because a user's `diff.mnemonicPrefix` replaces `a/` and `b/` with `i/` and
+        // `w/`, and the parser strips `a/` and `b/` only.
+        $diff = Process::path(base_path())->run(['git', '-c', 'core.quotepath=off', 'diff', '-U0', '--relative', '--src-prefix=a/', '--dst-prefix=b/', '--end-of-options', ...$diffRange]);
 
         if (! $diff->successful()) {
             throw new RuntimeException("git diff against '{$base}' failed: " . trim($diff->errorOutput()));
@@ -118,7 +122,7 @@ final class ChangedSymbols
         $inertiaPageChecker = new InertiaPageChecker();
         $frontendChanges = new FrontendChanges();
 
-        foreach (UnifiedDiffParser::parse($diff->output()) as $file => $hunk) {
+        foreach ($diffPaths->diff(UnifiedDiffParser::parse($diff->output())) as $file => $hunk) {
             // Before every branch: the new path can be any file kind, the old one still went away.
             array_push($changed, ...NonPhpFileChange::renamedAway(
                 $file,
@@ -188,7 +192,7 @@ final class ChangedSymbols
         // migration is the one untracked shape worth reading rather than only warning about.
         if ($head === 'HEAD') {
             $changed = [...$changed, ...MigrationChanges::resolveUntracked(
-                self::untrackedMigrations(),
+                self::untrackedMigrations($diffPaths),
                 static fn (string $file): ?string => self::headSource($head, $file, $prefix),
             )];
         }
@@ -238,9 +242,9 @@ final class ChangedSymbols
      *
      * @return list<string>
      */
-    public static function untrackedMigrations(): array
+    public static function untrackedMigrations(ChangedPathFilter $diffPaths = new ChangedPathFilter()): array
     {
-        return array_values(array_filter(self::untrackedRelevantFiles(), MigrationChanges::handles(...)));
+        return array_values(array_filter(self::untrackedRelevantFiles($diffPaths), MigrationChanges::handles(...)));
     }
 
     /**
@@ -251,9 +255,10 @@ final class ChangedSymbols
      * (never stdout, so `--json`/`--plain` output contracts stay intact) rather than pretend the
      * analysis saw everything.
      *
+     * @param  ChangedPathFilter  $diffPaths  drops the files it does not keep, so they get no warning either
      * @return list<string> project-relative paths; empty when `git status` fails or nothing matches
      */
-    public static function untrackedRelevantFiles(): array
+    public static function untrackedRelevantFiles(ChangedPathFilter $diffPaths = new ChangedPathFilter()): array
     {
         $status = Process::path(base_path())->run(['git', '-c', 'core.quotepath=off', 'status', '--porcelain', '--end-of-options']);
 
@@ -282,7 +287,7 @@ final class ChangedSymbols
             )),
         );
 
-        return GitProjectPaths::relevantUntracked($untrackedPaths, $roots);
+        return GitProjectPaths::relevantUntracked($untrackedPaths, $roots, $diffPaths->keeps(...));
     }
 
     /**

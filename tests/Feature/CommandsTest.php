@@ -608,7 +608,7 @@ final class CommandsTest extends TestCase
 
         $this->assertSame(0, $exitCode);
         $this->assertStringContainsString('is NOT in the selection.', $output);
-        $this->assertStringContainsString('no axis matched it', $output);
+        $this->assertStringContainsString('no axis matched it: the diff did not change it', $output);
     }
 
     #[Test]

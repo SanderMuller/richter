@@ -38,6 +38,7 @@ final class AffectedTestsCommand extends Command
         {--json : Emit the selection as JSON on stdout}
         {--plain : Print one test path per line and nothing else — for command substitution}
         {--explain= : Explain why one test file is, or is not, in the selection}
+        {--diff-path=* : Build the selection only from the changed files under this path (repeatable)}
         {--no-cache : Build the code graph fresh, bypassing the graph cache}';
 
     /** @var string */
@@ -69,6 +70,8 @@ final class AffectedTestsCommand extends Command
         try {
             $base = $this->option('base');
             $head = $this->option('head');
+            // A bare `--diff-path` arrives as null. It becomes '', which the filter rejects.
+            $diffPaths = array_values(array_map(static fn (mixed $path): string => is_string($path) ? $path : '', (array) $this->option('diff-path')));
             $selection = AffectedTests::selectForCurrentDiff(
                 $graphs,
                 is_string($base) ? $base : null,
@@ -76,6 +79,7 @@ final class AffectedTestsCommand extends Command
                 is_string($head) ? $head : null,
                 provenance: $provenance,
                 explainWithheld: $explain !== null,
+                diffPaths: $diffPaths,
             );
 
             $this->warnAboutUntrackedFiles($selection['untrackedFiles']);
@@ -83,7 +87,7 @@ final class AffectedTestsCommand extends Command
             if ($explain !== null) {
                 // The same run, read a second way. The exit code stays the selection's — this is a
                 // diagnostic over the verdict, never a replacement for it.
-                return $this->explain($json, $provenance->explain($explain, $selection['determinable']), $selection);
+                return $this->explain($json, $provenance->explain($explain, $selection['determinable']), $selection, diffPathsGiven: $diffPaths !== []);
             }
 
             return $this->emit($json, $plain, $selection);
@@ -247,7 +251,7 @@ final class AffectedTestsCommand extends Command
      * @param  array{test: string, selected: bool, determinable: bool, reasons?: list<array{axis: string, node?: string, class?: string, origin?: string, file?: string, via?: string}>, notSelected?: string, excludedBy?: string, withheld?: list<array{file: string, via: string, blockers: list<array{file: string, cause: string}>, reader?: string}>, entryPointsConsidered: int, classesConsidered: int}  $explanation
      * @param  array{determinable: bool, reasons: list<string>, ...}  $selection
      */
-    private function explain(bool $json, array $explanation, array $selection): int
+    private function explain(bool $json, array $explanation, array $selection, bool $diffPathsGiven): int
     {
         $exit = $selection['determinable'] ? self::SUCCESS : self::UNDETERMINED;
 
@@ -292,7 +296,8 @@ final class AffectedTestsCommand extends Command
 
         if (($explanation['notSelected'] ?? null) === 'no-axis-matched') {
             $this->line(sprintf(
-                '  - no axis matched it: the diff did not change it, it references none of the %d reached entry point(s), and it imports none of the %d class(es) the change involves.',
+                '  - no axis matched it: %s did not change it, it references none of the %d reached entry point(s), and it imports none of the %d class(es) the change involves.',
+                $diffPathsGiven ? 'the diff under --diff-path' : 'the diff',
                 $explanation['entryPointsConsidered'],
                 $explanation['classesConsidered'],
             ));

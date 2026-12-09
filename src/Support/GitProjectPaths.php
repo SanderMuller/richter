@@ -2,6 +2,7 @@
 
 namespace SanderMuller\Richter\Support;
 
+use Closure;
 use Illuminate\Support\Facades\Process;
 
 /**
@@ -53,9 +54,11 @@ final class GitProjectPaths
      *
      * @param  list<string>  $repoRelativePaths
      * @param  list<string>  $roots  `base_path()`-relative, trailing-slash (e.g. `app/`)
+     * @param  (Closure(string): bool)|null  $keeps  a further test for a re-rooted path. The fallback
+     *   above skips it, because a path that is not re-rooted cannot be compared with a project-relative one
      * @return list<string>
      */
-    public static function relevantUntracked(array $repoRelativePaths, array $roots): array
+    public static function relevantUntracked(array $repoRelativePaths, array $roots, ?Closure $keeps = null): array
     {
         $prefix = self::prefix();
 
@@ -71,7 +74,7 @@ final class GitProjectPaths
 
         return array_values(array_filter(
             array_map(static fn (string $path): ?string => self::toBaseRelative($prefix, $path), $repoRelativePaths),
-            static fn (?string $path): bool => $path !== null && array_any(
+            static fn (?string $path): bool => $path !== null && ($keeps === null || $keeps($path)) && array_any(
                 $roots,
                 static fn (string $root): bool => str_starts_with($path, $root),
             ),

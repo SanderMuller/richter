@@ -8,6 +8,7 @@ php artisan richter:affected-tests --base=origin/develop
 php artisan richter:affected-tests --head=HEAD            # select against the committed tree
 php artisan richter:affected-tests --json                 # {base, determinable, reasons, tests, testsTotal, testsShare, testsExcluded, frontendTests, unreferencedEntryPoints, unresolvedDispatchSites, unreadFiles}
 php artisan richter:affected-tests --explain=tests/Feature/PostTest.php  # why is this file in, or out?
+php artisan richter:affected-tests --diff-path=app        # select from the changes under app/ only
 php artisan test $(php artisan richter:affected-tests --plain)   # simple form: coarse but safe
 ```
 
@@ -20,7 +21,7 @@ It fails safe, and the exit code is the contract:
 | Exit | Meaning |
 |---|---|
 | `0` | Selection determined (possibly empty). |
-| `2` | **Not determinable: run the full suite.** The tests the run did name are still printed, under a heading that calls them a floor rather than the selection, and `--plain` stdout stays empty so a shell fallback still runs everything. Any UNRESOLVED file, low-confidence seed, an unparseable app file, an unfollowable dispatch *that a possible dispatch target in the change's reach could hide*, an uncheckable entry point, [a changed file no analysis reads](#changed-files-no-analysis-reads), an [MCP server richter only half read](#mcp-servers), or an untracked relevant file `git diff` cannot see trips this. The reasons are printed (text), carried in `reasons` (JSON), or written to stderr as one `! <reason>` line each (`--plain`), so a wrapper can show why the full suite runs without a second call. An unfollowable dispatch names each site as `file:line (Dispatcher::method)` so it can be restructured rather than only lived with, though [some shapes cannot be](#unfollowable-dispatches); a low-confidence seed names each member it could not pin as `file (Class::member, kind)`, and the kind is the part that says what to do, a `property` or a `class declaration` has no member node by design, so the verdict is right and there is nothing to restructure. |
+| `2` | **Not determinable: run the full suite.** The tests the run did name are still printed, under a heading that calls them a floor rather than the selection, and `--plain` stdout stays empty so a shell fallback still runs everything. Any UNRESOLVED file, low-confidence seed, an unparseable app file, an unfollowable dispatch *that a possible dispatch target in the change's reach could hide*, an uncheckable entry point, [a changed file no analysis reads](#changed-files-no-analysis-reads), an [MCP server richter only half read](#mcp-servers), an untracked relevant file `git diff` cannot see, or a [`--diff-path`](#limiting-the-diff-to-some-paths) that names no file or directory trips this. The reasons are printed (text), carried in `reasons` (JSON), or written to stderr as one `! <reason>` line each (`--plain`), so a wrapper can show why the full suite runs without a second call. An unfollowable dispatch names each site as `file:line (Dispatcher::method)` so it can be restructured rather than only lived with, though [some shapes cannot be](#unfollowable-dispatches); a low-confidence seed names each member it could not pin as `file (Class::member, kind)`, and the kind is the part that says what to do, a `property` or a `class declaration` has no member node by design, so the verdict is right and there is nothing to restructure. |
 | `1` | Usage or unexpected error. |
 
 The simple form only ever errs toward running more: both an undetermined selection and a determined-but-empty one leave `$(…)` empty, and an argument-less runner executes the full suite.
@@ -426,6 +427,23 @@ Past those four the honest answer is that the command does not know, and a diagn
 `--explain` takes `--json` for the same document as a sparse object: a key that does not apply is absent, never null. It cannot be combined with `--plain`, for the reason `--json` cannot: that output feeds `php artisan test $(…)`, where an extra line arrives as a file argument.
 
 When the selection is not determinable the explanation still answers, and says the selection it describes is a floor rather than the answer.
+
+## Limiting the diff to some paths
+
+`--diff-path=<path>` builds the selection from the changed files under that path alone. It is for a caller that acts on part of the tree only, such as mutation testing that mutates only `app/`: the tests a change elsewhere selects are of no use to it, and a change elsewhere that makes the selection not determinable would cost it the whole suite.
+
+```bash
+php artisan richter:affected-tests --json --diff-path=app
+php artisan richter:affected-tests --diff-path=app --diff-path=database/migrations
+```
+
+A path is relative to the project root and covers itself and everything under it, so `app` covers `app/Models/Post.php` and not `apple/Post.php`. It is not a glob. Give the option once for each path. A renamed file counts when its old path or its new path is under one of them.
+
+A changed file outside the paths is dropped before the analysis reads it. It seeds no entry point and gives no reason of its own, so it cannot make the selection not determinable through its own change. That also holds for a changed test file, a changed frontend file or spec, and an untracked file, which also gets no stderr note. `determinable` then speaks for the files under the paths only. Do not use the option to decide whether a change is safe to merge.
+
+The code graph still reads the whole working tree, as it does without the option. When a change under the paths reaches the analysis, an application file that does not parse still makes the selection not determinable, wherever it is, and a test of a class that calls the change is still selected.
+
+A path must name a file or directory in the working tree, with the same case, also under `--head`. It cannot start with `/` or `./`, or hold a `..` segment. Any other path makes the selection not determinable (exit 2), because a typo would otherwise drop the changes under it and give a determined selection that is too small. The option works with `--json`, `--plain`, `--head` and `--explain`. The MCP tool does not take it.
 
 ## Untracked files
 
