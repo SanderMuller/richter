@@ -5,6 +5,22 @@ All notable changes to `sandermuller/richter` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.90.0 - 2026-12-09
+
+## Added
+
+- `richter:affected-tests --diff-path=<path>` builds the selection from the changed files under that path alone. Use it when a caller acts on part of the tree only, such as mutation testing that mutates only `app/`. Repeat the option for more paths.
+  - A path is relative to the project root and covers everything under it, at a directory boundary. It is not a glob.
+  - A changed or untracked file outside the paths adds no test and no reason of its own, so `determinable` then speaks for the files under the paths only. The code graph still reads the whole working tree.
+  - A path that names no file or directory, with the same case, makes the selection not determinable (exit 2).
+- `AffectedTests::selectForCurrentDiff()` takes the same paths as `diffPaths:`.
+
+## Fixed
+
+- With `diff.mnemonicPrefix` set in your git config, changed files were read under a wrong path, and no analysis read them. richter now sets the diff prefixes itself.
+
+**Full Changelog**: https://github.com/SanderMuller/richter/compare/v0.89.9...v0.90.0
+
 ## v0.89.9 - 2026-12-05
 
 ### Added
