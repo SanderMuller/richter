@@ -430,20 +430,21 @@ When the selection is not determinable the explanation still answers, and says t
 
 ## Limiting the diff to some paths
 
-`--diff-path=<path>` builds the selection from the changed files under that path alone. It is for a caller that acts on part of the tree only, such as mutation testing that mutates only `app/`: the tests a change elsewhere selects are of no use to it, and a change elsewhere that makes the selection not determinable would cost it the whole suite.
+`--diff-path=<path>` builds the selection from the changed files under that path alone. It is for a caller that acts on part of the tree only, such as mutation testing that mutates only `app/`.
 
 ```bash
 php artisan richter:affected-tests --json --diff-path=app
 php artisan richter:affected-tests --diff-path=app --diff-path=database/migrations
 ```
 
-A path is relative to the project root and covers itself and everything under it, so `app` covers `app/Models/Post.php` and not `apple/Post.php`. It is not a glob. Give the option once for each path. A renamed file counts when its old path or its new path is under one of them.
+- A path is relative to the project root and covers itself and everything under it: `app` covers `app/Models/Post.php`, not `apple/Post.php`. It is not a glob. Repeat the option for more paths.
+- A renamed file counts when its old or its new path is under one of the paths.
+- A changed or untracked file outside the paths is dropped before the analysis reads it. It seeds no entry point and gives no reason of its own, and an untracked one gets no stderr note. This holds for test files and frontend files too.
+- The code graph still reads the whole working tree. When a change under the paths reaches the analysis, an application file that does not parse still makes the selection not determinable, and a test of a class that calls the change is still selected.
+- A path must name a file or directory in the working tree, with the same case, also under `--head`. It cannot start with `/` or `./`, or hold a `..` segment. Any other path makes the selection not determinable (exit 2), because a typo would otherwise give a determined selection that is too small.
+- It works with `--json`, `--plain`, `--head` and `--explain`. The MCP tool does not take it.
 
-A changed file outside the paths is dropped before the analysis reads it. It seeds no entry point and gives no reason of its own, so it cannot make the selection not determinable through its own change. That also holds for a changed test file, a changed frontend file or spec, and an untracked file, which also gets no stderr note. `determinable` then speaks for the files under the paths only. Do not use the option to decide whether a change is safe to merge.
-
-The code graph still reads the whole working tree, as it does without the option. When a change under the paths reaches the analysis, an application file that does not parse still makes the selection not determinable, wherever it is, and a test of a class that calls the change is still selected.
-
-A path must name a file or directory in the working tree, with the same case, also under `--head`. It cannot start with `/` or `./`, or hold a `..` segment. Any other path makes the selection not determinable (exit 2), because a typo would otherwise drop the changes under it and give a determined selection that is too small. The option works with `--json`, `--plain`, `--head` and `--explain`. The MCP tool does not take it.
+`determinable` then speaks for the files under the paths only. Do not use the option to decide whether a change is safe to merge.
 
 ## Untracked files
 
