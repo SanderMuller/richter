@@ -5,3 +5,9 @@ parameters:
 			identifier: varTag.nativeType
 			count: 1
 			path: src/Analysis/JsonPresenter.php
+
+		-
+			rawMessage: 'Method SanderMuller\Richter\Analysis\RiskLadder::decide() should return array{0: SanderMuller\Richter\Analysis\RiskLevel, 1: string, 2: array<string, bool|null>} but returns array{SanderMuller\Richter\Analysis\RiskLevel|string, SanderMuller\Richter\Analysis\RiskLevel|string, array<string, bool|null>}.'
+			identifier: return.type
+			count: 2
+			path: src/Analysis/RiskLadder.php

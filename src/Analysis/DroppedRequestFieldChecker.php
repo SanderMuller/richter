@@ -57,14 +57,20 @@ final class DroppedRequestFieldChecker
     /** @return list<string> advisory findings, route- and validation-site-named; the caller prefixes the file */
     public function findingsFor(ChangedFileSymbols $file): array
     {
-        if ($file->droppedSentFields === [] || ! $this->routes() instanceof RouterRouteIndex) {
+        if ($file->droppedSentFields === []) {
+            return [];
+        }
+
+        $routes = $this->routes();
+
+        if (! $routes instanceof RouterRouteIndex) {
             return [];
         }
 
         $findings = [];
 
         foreach ($file->droppedSentFields as $route => $dropped) {
-            foreach ($this->routes()->actionsFor($route) as $action) {
+            foreach ($routes->actionsFor($route) as $action) {
                 foreach ($this->sitesFor($action) as [$anchor, $label, $required]) {
                     foreach ($this->droppedAndRequired($dropped, $anchor, $required) as $field) {
                         $findings[] = sprintf(
