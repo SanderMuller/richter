@@ -45,6 +45,35 @@ final class EagerLoadStringCheckerTest extends TestCase
     }
 
     #[Test]
+    public function a_relation_the_index_cannot_read_is_not_a_relation_on_the_wrong_model(): void
+    {
+        // `Team::posts()` is built by a package's relation method, which the index does not know.
+        // Another model declares `posts` the readable way, so the name alone said "wrong model".
+        $suffix = bin2hex(random_bytes(8));
+        $modelsPath = sys_get_temp_dir() . '/richter-eager-load-package-relation-' . $suffix;
+        mkdir($modelsPath, recursive: true);
+
+        try {
+            $models = [
+                "Post{$suffix}" => '',
+                "Author{$suffix}" => "    public function posts() { return \$this->hasMany(Post{$suffix}::class); }",
+                "Team{$suffix}" => "    public const string POSTS = 'posts';\n    public function owner() { return \$this->belongsTo(Author{$suffix}::class); }\n    public function posts() { return \$this->hasManyDeep(Post{$suffix}::class, [Author{$suffix}::class]); }",
+            ];
+
+            foreach ($models as $class => $members) {
+                file_put_contents("{$modelsPath}/{$class}.php", "<?php\nnamespace App\\Models;\nclass {$class}\n{\n{$members}\n}\n");
+                require "{$modelsPath}/{$class}.php";
+            }
+
+            $source = "<?php\nnamespace App\\Exports;\nuse App\\Models\\Team{$suffix};\nclass Export\n{\n    public function a(): void { \$x->load(Team{$suffix}::POSTS); }\n}\n";
+
+            $this->assertSame([], new EagerLoadStringChecker($modelsPath)->findingsFor($source));
+        } finally {
+            new Filesystem()->deleteDirectory($modelsPath);
+        }
+    }
+
+    #[Test]
     public function a_resolved_path_reports_nothing_when_every_segment_belongs_to_its_model(): void
     {
         $this->assertSame([], $this->findings('$this->post->load([Post::REVIEWS . \'.\' . Review::ANSWERS]);'));

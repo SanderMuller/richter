@@ -188,14 +188,15 @@ final class EagerLoadStringChecker
                 continue;
             }
 
-            if ($model !== null && $this->relations()->declaresAnyRelation($model) && $this->relations()->isRelationName($relation)) {
+            if ($model !== null && $this->relations()->declaresAnyRelation($model) && $this->relations()->isRelationName($relation) && ! $this->declaresMethod($model, $relation)) {
                 // The receiver is a model this index knows, it has no such relation, and the name IS
                 // a relation somewhere else: the string names a real relation on the wrong model, so
                 // the finding can name the model instead of the whole application.
                 //
-                // The last test is what keeps this from firing on a relation written in a shape the
-                // index cannot read (a string class argument, a macro). Such a method reads as "not
-                // a relation here" too, and a false alarm costs this checker more than a false pass.
+                // The last two tests keep this from firing on a relation written in a shape the
+                // index cannot read (a string class argument, a macro, a package's own relation
+                // method such as `hasManyDeep()`). Such a method reads as "not a relation here" too,
+                // and a false alarm costs this checker more than a false pass.
                 $findings[] = "eager-load string '{$folded}': segment '{$relation}' is not a relation on {$model} — check the relation name (a broken constant concatenation reads exactly like this)";
 
                 return $findings;
@@ -210,6 +211,16 @@ final class EagerLoadStringChecker
         }
 
         return $findings;
+    }
+
+    /** Whether the model has a method of this name, its own, inherited or from a trait. */
+    private function declaresMethod(string $model, string $method): bool
+    {
+        try {
+            return method_exists($model, $method);
+        } catch (Throwable) {
+            return false;
+        }
     }
 
     /**
