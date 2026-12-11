@@ -5,6 +5,17 @@ All notable changes to `sandermuller/richter` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.90.1 - 2026-12-11
+
+## Fixed
+
+- A check that moved from `auth()->user()->can(...)` to a helper such as `$this->viewer()->can(...)` read as a removed authorization check, a false tier 3 `auth` hazard. `can()`, `cannot()`, `cant()` and `canAny()` on any receiver now count as a check when the ability is written out as a string, a class constant or an enum case. A computed ability still needs a receiver that richter can prove is a user.
+- Removing such a check is now a tier 3 hazard too. Before, richter did not see a check on a receiver it could not prove, so its removal went unreported.
+- `cant()` now counts as an authorization check, on a user and on `$this`.
+- A relation built by a package method, such as `hasManyDeep()` from `staudenmeir/eloquent-has-many-deep`, was reported as "is not a relation on" its own model when another model declared a relation with the same name. The finding now needs the model to have no method of that name.
+
+**Full Changelog**: https://github.com/SanderMuller/richter/compare/v0.90.0...v0.90.1
+
 ## v0.90.0 - 2026-12-09
 
 ## Added
