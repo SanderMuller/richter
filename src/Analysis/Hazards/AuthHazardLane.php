@@ -78,12 +78,15 @@ final class AuthHazardLane implements HazardLane
      * counts is deliberate: moving a guard within one method, or rewriting `Gate::denies` as
      * `$user->cannot`, keeps the ability and must not read as a removal.
      *
+     * Both sides read checks by one rule ({@see GuardCalls::heldBy()}), so a call that counts as a check
+     * where it was removed counts the same where it survives.
+     *
      * @return list<Hazard>
      */
     private static function lostGuards(string $id, ClassMethod $base, ClassMethod $head): array
     {
-        $headTokens = GuardCalls::tokens($id, $head, anyVariable: true);
-        $calls = GuardCalls::of($id, $base);
+        $headTokens = array_keys(GuardCalls::heldBy($id, $head, enforced: false));
+        $calls = GuardCalls::heldBy($id, $base, enforced: false);
         $gone = array_values(array_diff(array_keys($calls), $headTokens));
 
         // A constructor's rate limit reads exactly as a route's: the guard survives at a different
@@ -99,7 +102,7 @@ final class AuthHazardLane implements HazardLane
         // The check is still written and its answer no longer decides anything. A base that already
         // ignored it has nothing to lose.
         $unused = array_intersect(
-            array_diff(GuardCalls::tokens($id, $base, enforced: true), GuardCalls::tokens($id, $head, anyVariable: true, enforced: true)),
+            array_diff(array_keys(GuardCalls::heldBy($id, $base)), array_keys(GuardCalls::heldBy($id, $head))),
             $headTokens,
         );
 
@@ -197,7 +200,7 @@ final class AuthHazardLane implements HazardLane
             return [];
         }
 
-        $calls = GuardCalls::of($id, $base);
+        $calls = GuardCalls::heldBy($id, $base, enforced: false);
         $member = new Hazard('contract', 2, null, $id, 'the ' . ($base->isProtected() ? 'protected' : 'public') . ' method is gone');
 
         return $calls === []

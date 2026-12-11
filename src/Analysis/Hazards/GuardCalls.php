@@ -33,16 +33,16 @@ final class GuardCalls
      *
      * @param  string  $id  the method as `Fqcn::name`
      * @param  bool  $enforced  whether a check whose answer nothing uses is left out
-     * @param  bool  $anyVariable  see {@see AbilityChecks::isCheck()}
+     * @param  bool  $anyReceiver  see {@see AbilityChecks::isCheck()}
      * @return array<string, string|null> token => the check as written, or null for a middleware
      */
-    public static function of(string $id, ClassMethod $method, bool $anyVariable = false, bool $enforced = false): array
+    public static function of(string $id, ClassMethod $method, bool $anyReceiver = false, bool $enforced = false): array
     {
         $calls = [];
 
         $class = explode('::', $id, 2)[0];
         $discarded = $enforced ? AbilityChecks::discardedCalls($method) : [];
-        $users = $anyVariable ? [] : AbilityChecks::userVariables($method);
+        $users = $anyReceiver ? [] : AbilityChecks::userVariables($method);
 
         foreach (HazardSource::within($method, StaticCall::class) as $call) {
             if ($call->name instanceof Identifier && AbilityChecks::isGateCheck($call) && ! in_array($call, $discarded, strict: true)) {
@@ -64,7 +64,7 @@ final class GuardCalls
                     continue;
                 }
 
-                if (AbilityChecks::isCheck($name, $call->var, $users, $anyVariable) && ! in_array($call, $discarded, strict: true)) {
+                if (AbilityChecks::isCheck($name, $call->var, $users, $anyReceiver) && ! in_array($call, $discarded, strict: true)) {
                     $calls[AbilityChecks::token($class, $name, $call->args[0] ?? null)] ??= self::written($call);
                 }
             }
@@ -74,9 +74,9 @@ final class GuardCalls
     }
 
     /** @return list<string> */
-    public static function tokens(string $id, ClassMethod $method, bool $anyVariable = false, bool $enforced = false): array
+    public static function tokens(string $id, ClassMethod $method, bool $anyReceiver = false, bool $enforced = false): array
     {
-        return array_keys(self::of($id, $method, $anyVariable, $enforced));
+        return array_keys(self::of($id, $method, $anyReceiver, $enforced));
     }
 
     /**
@@ -127,15 +127,16 @@ final class GuardCalls
     }
 
     /**
-     * What a method guards, for saying where a check went. Where the ability is written out, the receiver
-     * need not be a proven user: the ability is what the two places have in common.
+     * What a method guards. Where the ability is written out, the receiver need not be a proven user:
+     * every `can()` found with a written ability is an authorization check, and a receiver whose type
+     * lives in another file, such as `$this->viewer()`, would otherwise make its removal invisible.
      *
      * @return array<string, string|null>
      */
-    private static function heldBy(string $id, ClassMethod $method): array
+    public static function heldBy(string $id, ClassMethod $method, bool $enforced = true): array
     {
-        return self::of($id, $method, enforced: true) + array_filter(
-            self::of($id, $method, anyVariable: true, enforced: true),
+        return self::of($id, $method, enforced: $enforced) + array_filter(
+            self::of($id, $method, anyReceiver: true, enforced: $enforced),
             static fn (string $token): bool => str_starts_with($token, 'ability:'),
             ARRAY_FILTER_USE_KEY,
         );

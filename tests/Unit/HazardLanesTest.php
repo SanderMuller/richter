@@ -267,6 +267,56 @@ final class HazardLanesTest extends TestCase
     }
 
     #[Test]
+    public function a_check_moved_onto_a_helper_call_receiver_still_survives(): void
+    {
+        // The lane cannot prove `viewer()` returns a user. The ability written on both sides is what
+        // shows the check survived.
+        $body = static fn (string $check): string => "<?php\nnamespace App\\Livewire;\nuse App\\Policies\\PostPolicy;\nclass PostIndex\n{\n    public function destroy(\$post) { abort_unless({$check}, 403); return \$post; }\n}\n";
+
+        foreach (['can', 'cannot', 'cant', 'canAny'] as $method) {
+            $hazards = $this->lanes(
+                'app/Livewire/PostIndex.php',
+                $body("\$this->viewer()->{$method}(PostPolicy::UPDATE, \$post)"),
+                $body("auth()->user()->{$method}(PostPolicy::UPDATE, \$post)"),
+            );
+
+            $this->assertSame([], $hazards, $method);
+        }
+
+        $hazards = $this->lanes(
+            'app/Livewire/PostIndex.php',
+            $body('$this->viewer()->can(PostPolicy::VIEW, $post)'),
+            $body('auth()->user()->can(PostPolicy::UPDATE, $post)'),
+        );
+
+        $this->assertSame(['ability:App\\Policies\\PostPolicy::UPDATE'], array_merge(...array_column($hazards, 'removedTokens')));
+    }
+
+    #[Test]
+    public function a_written_check_on_any_receiver_whose_answer_goes_unused_is_a_hazard(): void
+    {
+        $body = static fn (string $check): string => "<?php\nnamespace App\\Livewire;\nuse App\\Policies\\PostPolicy;\nclass PostIndex\n{\n    public function destroy(\$post) { {$check} return \$post; }\n}\n";
+
+        $hazards = $this->lanes(
+            'app/Livewire/PostIndex.php',
+            $body('$this->viewer()->can(PostPolicy::UPDATE, $post);'),
+            $body('abort_unless($this->viewer()->can(PostPolicy::UPDATE, $post), 403);'),
+        );
+
+        $this->assertSame(['nothing uses the answer of the authorization check `ability:App\\Policies\\PostPolicy::UPDATE` any more'], array_column($hazards, 'evidence'));
+    }
+
+    #[Test]
+    public function a_removed_cant_check_is_a_removal(): void
+    {
+        $body = static fn (string $check): string => "<?php\nnamespace App\\Livewire;\nclass PostIndex\n{\n    public function destroy(\$post) { {$check} return \$post; }\n}\n";
+
+        $hazards = $this->lanes('app/Livewire/PostIndex.php', $body(''), $body("abort_if(auth()->user()->cant('publish', \$post), 403);"));
+
+        $this->assertSame([['ability:publish']], array_column($hazards, 'removedTokens'));
+    }
+
+    #[Test]
     public function an_ability_inside_a_closure_that_becomes_an_arrow_function_still_matches(): void
     {
         // The reported shape: the check lives inside an `->authorize(function () { … })` callback that
@@ -331,18 +381,29 @@ final class HazardLanesTest extends TestCase
     }
 
     #[Test]
-    public function a_can_call_on_something_that_is_not_a_user_is_not_a_guard(): void
+    public function a_can_call_with_a_computed_argument_on_something_that_is_not_a_user_is_not_a_guard(): void
     {
-        // `$encoder->can('json')` is a capability question about an encoder. Counting every method
-        // named `can` as authorization would report a tier-3 hazard for deleting it — the exact false
-        // positive that teaches a reader to stop reading the report.
+        // `$encoder->can($format)` is a capability question about an encoder. With no ability written
+        // out, only the receiver could say it is authorization, and this one cannot.
         $hazards = $this->lanes(
             'app/Http/Controllers/PostController.php',
             $this->controller('        return $post;'),
-            $this->controller("        \$encoder->can('json');\n        return \$post;"),
+            $this->controller("        \$encoder->can(\$format);\n        return \$post;"),
         );
 
         $this->assertSame([], $hazards);
+    }
+
+    #[Test]
+    public function a_removed_check_with_a_written_ability_on_any_receiver_is_a_removal(): void
+    {
+        $body = static fn (string $check): string => "<?php\nnamespace App\\Livewire;\nuse App\\Policies\\PostPolicy;\nclass PostIndex\n{\n    public function destroy(\$post) { {$check} return \$post; }\n}\n";
+
+        foreach (['abort_unless($this->viewer()->can(PostPolicy::UPDATE, $post), 403);', 'abort_unless($this->post->author->can(PostPolicy::UPDATE), 403);'] as $check) {
+            $hazards = $this->lanes('app/Livewire/PostIndex.php', $body(''), $body($check));
+
+            $this->assertSame([['ability:App\\Policies\\PostPolicy::UPDATE']], array_column($hazards, 'removedTokens'), $check);
+        }
     }
 
     #[Test]
@@ -415,6 +476,72 @@ final class HazardLanesTest extends TestCase
     }
 
     #[Test]
+    public function a_deleted_authorize_with_a_written_ability_on_an_unproven_receiver_names_it(): void
+    {
+        $hazards = $this->lanes(
+            'app/Http/Requests/StorePostRequest.php',
+            $this->formRequest(''),
+            $this->formRequest("    public function authorize(): bool { return \$this->viewer()->can('create'); }"),
+        );
+
+        $this->assertSame([['ability:create']], array_column(array_filter($hazards, static fn (Hazard $hazard): bool => $hazard->lane === 'auth'), 'removedTokens'));
+    }
+
+    #[Test]
+    public function a_computed_check_on_an_unproven_receiver_does_not_stand_in_for_a_removed_one(): void
+    {
+        $hazards = $this->lanes(
+            'app/Http/Controllers/PostController.php',
+            $this->controller('        $this->encoder()->can($format) ?: abort(500);'),
+            $this->controller('        abort_unless($request->user()->can($ability), 403);'),
+        );
+
+        $this->assertSame(['the authorization check `call:can` is gone from the body'], array_column($hazards, 'evidence'));
+    }
+
+    #[Test]
+    public function a_check_whose_answer_was_already_unused_reports_nothing(): void
+    {
+        foreach (['$this->viewer()->can(\'publish\', $post);', "Gate::inspect('publish');"] as $check) {
+            $hazards = $this->lanes(
+                'app/Http/Controllers/PostController.php',
+                $this->controller("        {$check}\n        \$seen = 1;"),
+                $this->controller("        {$check}"),
+            );
+
+            $this->assertSame([], $hazards, $check);
+        }
+    }
+
+    #[Test]
+    public function cant_on_this_is_a_check(): void
+    {
+        $removed = $this->lanes('app/Http/Controllers/PostController.php', $this->controller(''), $this->controller("        abort_if(\$this->cant('publish'), 403);"));
+        $rewritten = $this->lanes('app/Http/Controllers/PostController.php', $this->controller("        abort_if(\$this->cant('publish'), 403);"), $this->controller("        abort_if(\$this->cannot('publish'), 403);"));
+
+        $this->assertSame([['ability:publish']], array_column($removed, 'removedTokens'));
+        $this->assertSame([], $rewritten);
+    }
+
+    #[Test]
+    public function a_check_on_an_unproven_receiver_moved_to_another_class_is_still_a_removal(): void
+    {
+        // Elsewhere, the same word on an unproven receiver may ask something else, so it answers for
+        // its own class only.
+        $path = 'app/Livewire/PostIndex.php';
+        $check = 'abort_unless($this->viewer()->can(\'publish\'), 403);';
+        $source = static fn (string $index, string $edit): string => "<?php\nnamespace App\\Livewire;\nclass PostIndex\n{\n    public function destroy() { {$index} }\n}\nclass PostEdit\n{\n    public function destroy() { {$edit} }\n}\n";
+
+        foreach (['$this->viewer()->can(\'publish\')' => 1, "auth()->user()->can('publish')" => 0] as $arrival => $expected) {
+            [$hazards, $added] = HazardLanes::for($path, false, $source('', "abort_unless({$arrival}, 403);"), $source($check, ''));
+
+            $this->assertCount($expected, HazardFindings::for([
+                new ChangedFileSymbols($path, '', [], cosmeticOnly: false, hazards: $hazards, addedHazardTokens: $added, guardArrivals: GuardCalls::arrivals($path, $source('', "abort_unless({$arrival}, 403);"), $source($check, ''))),
+            ], enabledOverride: true), $arrival);
+        }
+    }
+
+    #[Test]
     public function a_deleted_authorize_that_names_no_ability_is_never_suppressed(): void
     {
         $hazards = $this->lanes(
@@ -477,6 +604,7 @@ final class HazardLanesTest extends TestCase
         foreach ([
             'public function update(User $user) { $this->guard($user); } private function guard($user) { abort_unless($user->can(\'publish\'), 403); }',
             'public function update(User $user) { $this->user = $user; abort_unless($this->user->can(\'publish\'), 403); }',
+            'public function update(User $user) { $this->guard(); } private function guard() { abort_unless($this->viewer()->can(\'publish\'), 403); }',
         ] as $members) {
             $path = 'app/Http/Controllers/PostController.php';
             [$hazards, $added] = HazardLanes::for($path, false, $source($members), $base);
@@ -699,17 +827,18 @@ final class HazardLanesTest extends TestCase
     }
 
     #[Test]
-    public function a_can_call_on_a_variable_not_proven_to_be_a_user_is_not_a_guard(): void
+    public function a_can_call_with_a_computed_ability_on_a_variable_not_proven_to_be_a_user_is_not_a_guard(): void
     {
-        $check = "abort_unless(\$user->can('publish', \$post), 403);";
+        $check = 'abort_unless($user->can($ability, $post), 403);';
 
+        $this->assertSame(['the authorization check `call:can` is gone from the body'], $this->removedFromUserMethod('User $user, $post', $check));
         $this->assertSame([], $this->removedFromUserMethod('$user, $post', $check));
         $this->assertSame([], $this->removedFromUserMethod('Encoder $user, $post', $check));
         $this->assertSame([], $this->removedFromUserMethod('User|Encoder $user, $post', $check));
         // One name bound twice is proven only when every binding is a user.
         $this->assertSame([], $this->removedFromUserMethod('User $user, $post', "\$user = new Encoder(); {$check}"));
         $this->assertSame([], $this->removedFromUserMethod('User $user, $post, $all', "foreach (\$all as \$user) { {$check} }"));
-        $this->assertSame([], $this->removedFromUserMethod('User $user, $post', "\$f = fn (Encoder \$user): bool => \$user->can('publish');"));
+        $this->assertSame([], $this->removedFromUserMethod('User $user, $post', '$f = fn (Encoder $user): bool => $user->can($ability);'));
     }
 
     #[Test]

@@ -326,8 +326,11 @@ project base request, not `FormRequest` itself, stays a contract break too.
 
 A check is read on the `Gate` facade, `Gate::forUser()` and `Gate::inspect()` included, on `$this`, on a
 `->user()` call, and on a variable that holds a user: a parameter typed as `User` or `Authorizable`, or
-the result of a `->user()` call. `can()` on any other variable is not an authorization check richter can
-prove. A check whose answer nothing uses, such as a bare `Gate::inspect('publish');`, guards nothing: it does
+the result of a `->user()` call. `can()`, `cannot()`, `cant()` and `canAny()` on any other receiver count
+only when the ability is written out, as a string, a class constant or an enum case, so
+`$this->viewer()->can(PostPolicy::UPDATE)` is a check and `$encoder->can($format)` is not.
+
+A check whose answer nothing uses, such as a bare `Gate::inspect('publish');`, guards nothing: it does
 not count as the place a removed check moved to, and a check that becomes one is a tier-3 hazard.
 
 The ability is what is compared, not the call shape, so `Gate::denies('publish')` rewritten as

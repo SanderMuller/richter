@@ -29,10 +29,10 @@ use SanderMuller\Richter\Support\AppFiles;
  * Whether a call is an authorization check, decided from the RECEIVER as well as the name, and which
  * ability it names.
  *
- * `$encoder->can('json')` is not an authorization guard, and reporting its removal as a tier-3 hazard
+ * `$encoder->can($format)` is not an authorization guard, and reporting its removal as a tier-3 hazard
  * is exactly the false positive that trains a reader to ignore the report. So a receiver is proven,
- * never assumed, and an unproven one is not matched: under-firing is the direction every predicate in
- * this family leans.
+ * never assumed, and an unproven one is not matched here. {@see GuardCalls::heldBy()} widens that for
+ * a written ability: every `can()` found with one was an authorization check.
  *
  * @internal
  */
@@ -42,9 +42,9 @@ final class AbilityChecks
     private const array GATE_METHODS = ['authorize', 'allows', 'denies', 'check', 'any', 'none', 'inspect'];
 
     /** `$this->…` covers the `AuthorizesRequests` trait a controller or form request uses. */
-    private const array THIS_METHODS = ['authorize', 'authorizeForUser', 'can', 'cannot', 'canAny'];
+    private const array THIS_METHODS = ['authorize', 'authorizeForUser', 'can', 'cannot', 'cant', 'canAny'];
 
-    private const array USER_METHODS = ['can', 'cannot', 'canAny'];
+    private const array USER_METHODS = ['can', 'cannot', 'cant', 'canAny'];
 
     /** The checks that refuse by throwing. Every other one only answers. */
     private const array THROWING_METHODS = ['authorize', 'authorizeForUser'];
@@ -60,10 +60,10 @@ final class AbilityChecks
 
     /**
      * @param  list<string>  $users  the variables this method proves to hold a user
-     * @param  bool  $anyVariable  whether a variable counts without that proof — for asking if a check
+     * @param  bool  $anyReceiver  whether any receiver counts without that proof — for asking if a check
      *   SURVIVES, where missing one would claim a removal that did not happen
      */
-    public static function isCheck(string $name, Expr $receiver, array $users, bool $anyVariable): bool
+    public static function isCheck(string $name, Expr $receiver, array $users, bool $anyReceiver): bool
     {
         if (HazardSource::isThis($receiver)) {
             return in_array($name, self::THIS_METHODS, strict: true);
@@ -78,8 +78,12 @@ final class AbilityChecks
             return false;
         }
 
-        if ($receiver instanceof Variable || $receiver instanceof PropertyFetch) {
-            return $anyVariable || ($receiver instanceof Variable && in_array($receiver->name, $users, strict: true));
+        if ($anyReceiver) {
+            return true;
+        }
+
+        if ($receiver instanceof Variable) {
+            return in_array($receiver->name, $users, strict: true);
         }
 
         return self::isUserCall($receiver);
