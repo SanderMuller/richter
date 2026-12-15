@@ -156,6 +156,8 @@ final class SelectionProvenanceTest extends TestCase
         $this->assertSame(1, $explanation['entryPointsConsidered']);
         // The changed class and its caller — the two the import axis walked.
         $this->assertSame(2, $explanation['classesConsidered']);
+        // Without a graph no changed method name can be shown to mean one method.
+        $this->assertSame(0, $explanation['methodsConsidered']);
     }
 
     #[Test]

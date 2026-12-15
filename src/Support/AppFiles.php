@@ -5,10 +5,14 @@ namespace SanderMuller\Richter\Support;
 use Closure;
 use PhpParser\ErrorHandler\Collecting;
 use PhpParser\Node;
+use PhpParser\Node\FunctionLike;
 use PhpParser\Node\Name;
 use PhpParser\Node\Stmt;
+use PhpParser\Node\Stmt\Class_;
 use PhpParser\Node\Stmt\ClassLike;
 use PhpParser\Node\Stmt\ClassMethod;
+use PhpParser\Node\Stmt\Enum_;
+use PhpParser\Node\Stmt\Interface_;
 use PhpParser\NodeTraverser;
 use PhpParser\NodeVisitor;
 use PhpParser\NodeVisitor\NameResolver;
@@ -111,6 +115,46 @@ final class AppFiles
     }
 
     /**
+     * The class a name before `::` means inside `$scope`. Null for `parent`, and for a class with no name.
+     *
+     * @internal richter's own tracers call it; it can change in a minor release
+     */
+    public static function receiverClass(Name $name, ?string $scope): ?string
+    {
+        return match ($name->toLowerString()) {
+            'self', 'static' => $scope,
+            'parent' => null,
+            default => self::resolveName($name),
+        };
+    }
+
+    /**
+     * @internal richter's own tracers call it; it can change in a minor release
+     *
+     * @return list<string> the traits, the parent and the interfaces the class-like names, in lookup order
+     */
+    public static function inheritsFrom(ClassLike $node): array
+    {
+        $names = [];
+
+        foreach ($node->getTraitUses() as $use) {
+            array_push($names, ...$use->traits);
+        }
+
+        if ($node instanceof Class_ && $node->extends instanceof Name) {
+            $names[] = $node->extends;
+        }
+
+        array_push($names, ...match (true) {
+            $node instanceof Class_, $node instanceof Enum_ => $node->implements,
+            $node instanceof Interface_ => $node->extends,
+            default => [],
+        });
+
+        return array_map(self::resolveName(...), $names);
+    }
+
+    /**
      * The NameResolver-attached FQCN of a name node (imports/aliases applied), root-slash trimmed.
      *
      * Cached on the node itself, because several tracers resolve the same names out of the same file:
@@ -203,7 +247,7 @@ final class AppFiles
      * @param  Closure(Node): bool  $matches
      * @return list<array{0: Node, 1: bool}>
      */
-    public static function nodesOwnedByWithNesting(ClassMethod $method, Closure $matches): array
+    public static function nodesOwnedByWithNesting(FunctionLike $method, Closure $matches): array
     {
         $visitor = new class ($matches) extends NodeVisitorAbstract {
             /** @var list<array{0: Node, 1: bool}> */
@@ -247,15 +291,15 @@ final class AppFiles
 
         $traverser = new NodeTraverser();
         $traverser->addVisitor($visitor);
-        $traverser->traverse($method->stmts ?? []);
+        $traverser->traverse($method->getStmts() ?? []);
 
         // Params and attributes are traversed separately because they are not statements: a match in
         // a parameter default is as real a call as one in the body.
-        foreach ($method->params as $param) {
+        foreach ($method->getParams() as $param) {
             $traverser->traverse([$param]);
         }
 
-        foreach ($method->attrGroups as $attrGroup) {
+        foreach ($method->getAttrGroups() as $attrGroup) {
             $traverser->traverse([$attrGroup]);
         }
 

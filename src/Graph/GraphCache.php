@@ -10,7 +10,12 @@ use SanderMuller\Richter\Support\AppNamespace;
 use SanderMuller\Richter\Support\RichterConfig;
 use SanderMuller\Richter\Support\ScopedRebuild;
 use SanderMuller\Richter\Support\ScopedRebuildDecision;
+use SanderMuller\Richter\Support\Types\ReturnedClasses;
 use SanderMuller\Richter\Tracers\ConfigRegistryTracer;
+use SanderMuller\Richter\Tracers\ModelEventTracer;
+use SanderMuller\Richter\Tracers\ModelFactoryTracer;
+use SanderMuller\Richter\Tracers\ModelWrites;
+use SanderMuller\Richter\Tracers\TypedCallTracer;
 use Symfony\Component\Finder\Finder;
 use Throwable;
 
@@ -184,8 +189,21 @@ final class GraphCache
      * edges that follow `insteadof` and `as`, `instance-call` edges to a trait alias, and edges from a
      * called class member that a trait gives only as abstract, to its declarations and to the bodies
      * below. A 36 entry lacks them, so a call a trait makes to its abstract method reaches no body.
+     *
+     * 37 → 38: a first-class callable on `$this` or on a new instance (`$this->load(...)`) draws an
+     * `instance-call` edge, as a call inside a closure already did. A 37 entry lacks it, so a method
+     * that only such a callable names reads as reached by no call, and a change to it seeds every
+     * node its file defines. The same version adds the `model-event` edges of
+     * {@see ModelEventTracer}: a 37 entry lacks them, so a change to code that a provider's model event
+     * handler calls selects no test that saves the model. It also follows a dispatch through a call that
+     * sets how the job is queued (`$job->delay(5)`) and through a capture by value: a 37 entry lists
+     * those as unfollowable. It also adds the `instance-call` edges of {@see TypedCallTracer} and the
+     * `model-write` edges of {@see ModelWrites}, and links a relation only to the `retrieved` method of
+     * an observer: a 37 entry lacks the calls on typed values, and links a relation to each observer.
+     * A dispatched factory call links the jobs that the called method returns ({@see ReturnedClasses}):
+     * a 37 entry links every job under its declared type.
      */
-    private const int FORMAT_VERSION = 37;
+    private const int FORMAT_VERSION = 38;
 
     private ?CodeGraph $memoized = null;
 
@@ -470,6 +488,8 @@ final class GraphCache
                 'second_hop' => RichterConfig::secondHopScope(),
                 'dispatch_helpers' => RichterConfig::dispatchHelpers(),
                 'laravel-brain' => $this->brainConfigInput(),
+                // The typed calls follow the `@return` docblocks of the installed version ({@see FrameworkReturns}).
+                'laravel' => $this->packageVersion('laravel/framework'),
             ], JSON_THROW_ON_ERROR),
         ];
 
@@ -759,7 +779,8 @@ final class GraphCache
 
     /**
      * Every file the build pipeline reads, project-relative and in one deterministic order:
-     * Brain and the tracers scan `app/` and `routes/` PHP plus the Blade views, `config/*.php` feeds
+     * Brain and the tracers scan `app/` and `routes/` PHP plus the Blade views, `database/factories`
+     * feeds what a model factory runs ({@see ModelFactoryTracer}), `config/*.php` feeds
      * the config-registry lane ({@see ConfigRegistryTracer} reads the `::class` constants a config
      * file names, so adding a class to one changes the edge set with no `app/` file touched), and
      * `bootstrap/app.php` feeds middleware-alias resolution (Brain's registry and
@@ -772,7 +793,7 @@ final class GraphCache
     private function inputFiles(string $projectRoot): array
     {
         $directories = array_values(array_filter(
-            ["{$projectRoot}/app", "{$projectRoot}/routes", "{$projectRoot}/resources/views"],
+            ["{$projectRoot}/app", "{$projectRoot}/routes", "{$projectRoot}/resources/views", "{$projectRoot}/database/factories"],
             is_dir(...),
         ));
 

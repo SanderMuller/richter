@@ -7,7 +7,6 @@ use PhpParser\Node;
 use PhpParser\Node\Expr\Assign;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\FunctionLike;
-use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use PhpParser\Node\NullableType;
 use PhpParser\Node\Stmt\ClassLike;
@@ -36,24 +35,7 @@ final class DeclaredTypes
     /** @param  list<Use_>  $uses  the file's imports, for the docblock names name resolution never saw */
     public function readImports(array $uses): void
     {
-        $this->aliases = [];
-
-        foreach ($uses as $use) {
-            // `use function` and `use const` import no class, so a docblock name they happen to match
-            // is not theirs to resolve.
-            if ($use->type !== Use_::TYPE_NORMAL) {
-                continue;
-            }
-
-            foreach ($use->uses as $item) {
-                if ($item->type !== Use_::TYPE_UNKNOWN && $item->type !== Use_::TYPE_NORMAL) {
-                    continue;
-                }
-
-                $alias = $item->alias instanceof Identifier ? $item->alias->toString() : $item->name->getLast();
-                $this->aliases[strtolower($alias)] = $item->name->toString();
-            }
-        }
+        $this->aliases = ImportedNames::aliases($uses);
     }
 
     /**

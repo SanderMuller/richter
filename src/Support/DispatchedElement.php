@@ -12,6 +12,7 @@ use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use SanderMuller\Richter\Tracers\DispatchEdgeTracer;
+use SanderMuller\Richter\Tracers\ModelFactoryTracer;
 
 /**
  * What one element of a dispatched array provably holds, plus the one guess {@see namedConstructorTarget()}.
@@ -34,6 +35,13 @@ final class DispatchedElement
      * `through()` and `onFailure()` take values this reading does not look into, so each is left out.
      */
     private const array QUEUED_CLOSURE_FLUENT = ['name', 'onQueue', 'onConnection', 'onGroup', 'delay', 'withoutDelay', 'afterCommit', 'beforeCommit'];
+
+    /**
+     * The calls that set how a job is queued and return the job itself, so `$job->delay(5)`
+     * dispatches `$job`. `chain()` and its siblings are left out because they add jobs, and `through()`
+     * because it takes middleware.
+     */
+    private const array JOB_FLUENT = ['onQueue', 'onConnection', 'onGroup', 'allOnQueue', 'allOnConnection', 'delay', 'withoutDelay', 'afterCommit', 'beforeCommit'];
 
     /**
      * The jobs one array element provably is, or null when this test cannot tell.
@@ -62,6 +70,9 @@ final class DispatchedElement
      * fails at runtime and runs no application code. The one gap is the `Bus::map` handler that
      * {@see DispatchTarget} documents for `dispatch(new SomeCommand())`.
      *
+     * A {@see self::JOB_FLUENT} call on the `new` is read through, so `(new SomeJob)->delay(5)` is the
+     * job too. The answer is null when the class declares that method itself.
+     *
      * @return list<string>|null
      */
     public static function jobsOf(Expr $value): ?array
@@ -70,13 +81,14 @@ final class DispatchedElement
             return [];
         }
 
-        if (! $value instanceof New_ || ! $value->class instanceof Name) {
-            return null;
-        }
-
         $job = self::constructedTarget($value);
 
-        return $job === null ? [] : [$job];
+        if ($job !== null) {
+            return [$job];
+        }
+
+        // A call on the `new` that the class declares itself can return anything, a job included.
+        return $value instanceof New_ && $value->class instanceof Name ? [] : null;
     }
 
     /**
@@ -117,15 +129,61 @@ final class DispatchedElement
             && ($args[0]->value instanceof Closure || $args[0]->value instanceof ArrowFunction);
     }
 
+    /** The dispatch target a `new` builds, with any {@see self::JOB_FLUENT} calls on it read through. */
     public static function constructedTarget(Expr $expr): ?string
     {
-        if (! $expr instanceof New_ || ! $expr->class instanceof Name) {
+        ['root' => $root, 'calls' => $calls] = self::fluentRoot($expr);
+
+        if (! $root instanceof New_ || ! $root->class instanceof Name) {
             return null;
         }
 
-        $job = AppFiles::resolveName($expr->class);
+        $job = AppFiles::resolveName($root->class);
 
-        return DispatchTarget::matches($job) ? $job : null;
+        return DispatchTarget::matches($job) && self::keepsJob($job, $calls) ? $job : null;
+    }
+
+    /**
+     * The expression a chain of {@see self::JOB_FLUENT} calls starts from, and the names of those
+     * calls: `$job` and `['delay']` for `$job->delay(5)`. Any other expression is its own root.
+     *
+     * @return array{root: Expr, calls: list<string>}
+     */
+    public static function fluentRoot(Expr $value): array
+    {
+        $calls = [];
+
+        while ($value instanceof MethodCall
+            && ! $value->isFirstClassCallable()
+            && $value->name instanceof Identifier
+            && self::isJobFluent($value->name->toString())
+        ) {
+            $calls[] = $value->name->toString();
+            $value = $value->var;
+        }
+
+        return ['root' => $value, 'calls' => $calls];
+    }
+
+    /** {@see keepsJob()} says whether a job class keeps the meaning of the call. */
+    public static function isJobFluent(string $call): bool
+    {
+        return in_array($call, self::JOB_FLUENT, strict: true);
+    }
+
+    /**
+     * Whether each call runs the method the job gets from outside the app, which is the framework's
+     * `Queueable` and returns the job. A method the app declares can return anything, and a class that
+     * does not load proves nothing.
+     *
+     * @param  list<string>  $calls
+     */
+    public static function keepsJob(string $job, array $calls): bool
+    {
+        return $calls === [] || (LoadableClass::exists($job) && array_all(
+            $calls,
+            static fn (string $call): bool => method_exists($job, $call) && ModelFactoryTracer::declaringMember($job, $call) === null,
+        ));
     }
 
     /**

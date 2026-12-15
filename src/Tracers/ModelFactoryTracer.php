@@ -215,7 +215,7 @@ final readonly class ModelFactoryTracer
         match (true) {
             $method === 'factory' => $creates[] = ['model', $class],
             $method === 'new' => $creates[] = ['factory', $class],
-            ($target = $this->declaringMember($class, $method)) !== null => $calls[] = $target,
+            ($target = self::declaringMember($class, $method)) !== null => $calls[] = $target,
             default => null,
         };
     }
@@ -268,11 +268,12 @@ final readonly class ModelFactoryTracer
     }
 
     /**
-     * The node of the app class or trait that declares the method. Named on the declarer rather than
-     * on the receiver: a receiver node only a factory names would join the report's reach through
-     * its own `inherits` edge.
+     * The node of the app class or trait that declares the method, or null when no app class-like
+     * does. Named on the declarer rather than on the receiver: a receiver node only a factory names
+     * would join the report's reach through its own `inherits` edge. {@see ModelEventTracer} names a
+     * model event handler's calls the same way.
      */
-    private function declaringMember(string $class, string $method): ?string
+    public static function declaringMember(string $class, string $method): ?string
     {
         try {
             if (! AppNamespace::isInApp($class) || ! class_exists($class) && ! enum_exists($class) || ! method_exists($class, $method)) {

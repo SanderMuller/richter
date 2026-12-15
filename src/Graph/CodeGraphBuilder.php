@@ -18,6 +18,7 @@ use SanderMuller\Richter\Support\AppNamespace;
 use SanderMuller\Richter\Support\DispatchFamilies;
 use SanderMuller\Richter\Support\FrameworkHooks;
 use SanderMuller\Richter\Support\HydrationSurface;
+use SanderMuller\Richter\Support\ModelObservers;
 use SanderMuller\Richter\Support\ParameterDispatches;
 use SanderMuller\Richter\Support\ProviderBindings;
 use SanderMuller\Richter\Support\RelationIndex;
@@ -34,12 +35,15 @@ use SanderMuller\Richter\Tracers\FacadeEdgeTracer;
 use SanderMuller\Richter\Tracers\InstanceCallEdgeTracer;
 use SanderMuller\Richter\Tracers\LivewireEmbedTracer;
 use SanderMuller\Richter\Tracers\McpServerTracer;
+use SanderMuller\Richter\Tracers\ModelEventTracer;
 use SanderMuller\Richter\Tracers\ModelFactoryTracer;
+use SanderMuller\Richter\Tracers\ModelWrites;
 use SanderMuller\Richter\Tracers\PolicyEdgeTracer;
 use SanderMuller\Richter\Tracers\ReferenceEdgeTracer;
 use SanderMuller\Richter\Tracers\RelationTraversalTracer;
 use SanderMuller\Richter\Tracers\RouteUrlHelpers;
 use SanderMuller\Richter\Tracers\StaticCallEdgeTracer;
+use SanderMuller\Richter\Tracers\TypedCallTracer;
 use SanderMuller\Richter\Tracers\ViewRenderTracer;
 
 /**
@@ -222,6 +226,11 @@ final class CodeGraphBuilder
         // chain declares names a framework method, not a member of this application.
         $edges = InstanceCallResolution::keepResolvable($edges, $tracerBranch['inheritance'], $tracerBranch['declares']);
 
+        // Taken out first: the passes below would otherwise read the models that the markers name as
+        // nodes of the graph.
+        $modelWrites = ModelWrites::markersIn($edges);
+        $edges = ModelWrites::withoutMarkers($edges);
+
         $phaseStart = $onProgress !== null ? (float) hrtime(true) : 0.0;
 
         // One hop past what richter's own edges placed. Must run BEFORE the rewrites and the member
@@ -269,9 +278,8 @@ final class CodeGraphBuilder
         }
 
         // Brain draws the observer edge, so this reads the merged set, not the tracer branch.
-        foreach (HydrationSurface::observerEdges($tracerBranch['inheritance'], $edges) as $observerEdge) {
-            $edges[] = $observerEdge;
-        }
+        $observers = new ModelObservers($edges, $tracerBranch['inheritance']);
+        array_push($edges, ...HydrationSurface::observerEdges($observers, $edges), ...ModelWrites::observerEdges($modelWrites, $observers));
 
         array_push($edges, ...FrameworkHooks::edges($tracerBranch['inheritance']));
 
@@ -426,6 +434,9 @@ final class CodeGraphBuilder
         $referenceTracer = new ReferenceEdgeTracer();
         $staticCallTracer = new StaticCallEdgeTracer();
         $instanceCallTracer = new InstanceCallEdgeTracer();
+        // Handlers registered on a model from another class (a provider's `boot()`). Collected across
+        // the loop: a handler registered through a variable receiver applies to subclasses in other files.
+        $modelEventTracer = new ModelEventTracer();
         // CHA (plan cha-wire): accumulates class-likes across the whole loop below and flushes its
         // ancestor→override edges once after it — the inverse subclass/implementor map spans files.
         $hierarchyTracer = new ClassHierarchyTracer();
@@ -447,6 +458,9 @@ final class CodeGraphBuilder
         // Bodies that walk a relation (`$this->post->author`). Cross-file for the same reason: the
         // hops resolve against the index above, which only answers once the loop has finished.
         $traversalTracer = new RelationTraversalTracer();
+        // Calls on a value whose class is stated elsewhere: a parameter, a property, another call.
+        // The types span files, so it answers after the loop.
+        $typedCallTracer = new TypedCallTracer();
         // config/*.php scanned once up front: the registries are the same for every app file, and a
         // per-file rescan of the config directory would be the tracer's whole cost.
         $configTracer = new ConfigRegistryTracer($projectRoot);
@@ -506,6 +520,7 @@ final class CodeGraphBuilder
             $hydrationSurface->collect($collector->classLikes);
             $routeBindingSurface->collect($collector->classLikes);
             $traversalTracer->collect($collector->classLikes, $collector->uses);
+            $typedCallTracer->collect($collector->classLikes, $collector->uses);
 
             // Dispatchers → jobs incl. configured custom helpers + the unresolved-dispatch signal
             // (a variable dispatch must make a job read "unknown", not "none"). The target is
@@ -529,10 +544,11 @@ final class CodeGraphBuilder
             $parameterDispatches->collect($collector->classLikes, $class['path'], $relativePath, $dispatch['parameterDispatches']);
 
             array_push($edges, ...$dispatch['edges']);
-            // Three tracers ask their own question of the raw source before walking it. Each gate is a
+            // Four tracers ask their own question of the raw source before walking it. Each gate is a
             // strict superset of what its matcher can fire on (see the `mayMatch` docblocks), so this
-            // skips work rather than results — most app files reference no policy, read no config and
-            // render no view, and the walks over them were the tracers' whole cost on those files.
+            // skips work rather than results — most app files reference no policy, register no model
+            // event, read no config and render no view, and the walks over them were the tracers'
+            // whole cost on those files.
             if (PolicyEdgeTracer::mayMatch($source)) {
                 array_push($edges, ...$policyTracer->edgesForMethods($collector->classMethods, $class['fqcn']));
             }
@@ -541,6 +557,10 @@ final class CodeGraphBuilder
             array_push($edges, ...$entryPointTracer->interfaceEdgesForClassLikes($collector->classLikes, $class['fqcn']));
             array_push($edges, ...$staticCallTracer->edgesForClassLikes($collector->classLikes));
             array_push($edges, ...$instanceCallTracer->edgesForClassLikes($collector->classLikes));
+            if (ModelEventTracer::mayMatch($source)) {
+                $modelEventTracer->collect($collector->classLikes);
+            }
+
             if (ConfigRegistryTracer::mayMatch($source)) {
                 array_push($edges, ...$configTracer->edgesForClassLikes($collector->classLikes));
             }
@@ -562,9 +582,9 @@ final class CodeGraphBuilder
         // class-likes have been collected, because the subclass/implementor map is cross-file.
         array_push($edges, ...$hierarchyTracer->overrideEdges());
 
-        // A dispatched factory call is bounded by its declared return type, and the jobs under that
-        // type span files, so they are fanned out here, where every class is collected.
-        $families = DispatchFamilies::expand($dispatchFamilies, $hierarchyTracer);
+        // A dispatched factory call runs a job that the called method returns. The methods and the
+        // jobs span files, so they are read here, where every class is collected.
+        $families = DispatchFamilies::expand($dispatchFamilies, $hierarchyTracer, $typedCallTracer->returnedClasses($relationIndex, $hierarchyTracer));
         array_push($edges, ...$families['edges']);
         array_push($unresolvedDispatchSites, ...$families['unresolvedSites']);
 
@@ -591,6 +611,10 @@ final class CodeGraphBuilder
         // Relations walked in a body, resolved hop by hop against the same index.
         array_push($edges, ...$traversalTracer->edges($relationIndex));
 
+        // Calls on typed values, and a marker for each call that writes a model.
+        $typedCallEdges = ModelWrites::withSubclasses($typedCallTracer->edges($relationIndex), $hierarchyTracer->inheritanceMap());
+        array_push($edges, ...$typedCallEdges);
+
         // Each relation method to the model it returns, so a change to that model reaches the code
         // that traverses or eager-loads the relation instead of stopping at the model class node.
         $relationEdges = $relationIndex->modelEdges();
@@ -604,7 +628,17 @@ final class CodeGraphBuilder
         array_push($edges, ...$routeBindingSurface->edges());
 
         // The app code a model factory runs, which test code reaches through `X::factory()`.
-        array_push($edges, ...new ModelFactoryTracer($projectRoot)->edges($hydrationSurface, array_keys($hierarchyTracer->inheritanceMap())));
+        $factoryEdges = new ModelFactoryTracer($projectRoot)->edges($hydrationSurface, array_keys($hierarchyTracer->inheritanceMap()));
+        array_push($edges, ...$factoryEdges);
+
+        // The handlers a class registers on a model, from the model and from its factory. A handler
+        // registered through a variable receiver applies to the subclasses of its parameter type,
+        // which span files.
+        $modelEventEdges = $modelEventTracer->edges($hierarchyTracer->inheritanceMap());
+        array_push($edges, ...$modelEventEdges, ...ModelEventTracer::factoryEdges($modelEventEdges, $factoryEdges));
+
+        // What a method that writes a model runs. The observers follow in build(), from Brain's edges.
+        array_push($edges, ...ModelWrites::edges($typedCallEdges, $modelEventEdges, $hydrationSurface));
 
         // A view to the Livewire components it embeds. Needs every app class collected, to tell a
         // component from another class a method names.

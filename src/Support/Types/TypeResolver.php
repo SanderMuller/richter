@@ -1,0 +1,164 @@
+<?php declare(strict_types=1);
+
+namespace SanderMuller\Richter\Support\Types;
+
+use SanderMuller\Richter\Support\RelationIndex;
+use WeakMap;
+
+/**
+ * Works out the types a {@see TypeTerm} can have, once every file is collected. A part that states no
+ * app type gives nothing, and the rest of the expression still counts.
+ *
+ * @internal
+ */
+final class TypeResolver
+{
+    /** Calls that pass their closure the whole list or query, not one item of it. */
+    private const array PASSES_ITSELF = ['pipe', 'tap', 'when', 'unless', 'whenEmpty', 'whenNotEmpty', 'unlessEmpty', 'unlessNotEmpty'];
+
+    /** Calls on a query that run it in parts. */
+    private const array PASSES_MODEL = ['each', 'eachById'];
+
+    private const array PASSES_MODELS = ['chunk', 'chunkById', 'chunkByIdDesc'];
+
+    /** @var WeakMap<VariableScope, array<string, list<ReceiverType>>> the variables already worked out */
+    private WeakMap $variables;
+
+    public function __construct(private readonly ClassTypeIndex $classes, private readonly RelationIndex $relations)
+    {
+        $this->variables = new WeakMap();
+    }
+
+    /** @return list<ReceiverType> */
+    public function typesOf(TypeTerm $term): array
+    {
+        return match ($term->kind) {
+            TypeTerm::STATED => $term->types,
+            TypeTerm::VARIABLE => $term->scope instanceof VariableScope ? $this->variable($term->scope, $term->name) : [],
+            TypeTerm::STATIC_CALL => $this->staticResult($term->class, $term->name),
+            TypeTerm::CONSTANT => $this->classes->isEnumCase($term->class, $term->name) ? [ReceiverType::object($term->class)] : [],
+            default => $this->derived($term),
+        };
+    }
+
+    /**
+     * The types that follow from the types of the terms this one reads.
+     *
+     * @return list<ReceiverType>
+     */
+    private function derived(TypeTerm $term): array
+    {
+        $types = [];
+
+        foreach ($term->terms as $read) {
+            foreach ($this->typesOf($read) as $type) {
+                if ($type->kind === ReceiverType::UNKNOWN) {
+                    $types[] = $type;
+
+                    continue;
+                }
+
+                array_push($types, ...match ($term->kind) {
+                    TypeTerm::PROPERTY => $this->property($type, $term->name),
+                    TypeTerm::CALL => $this->result($type, $term->name),
+                    TypeTerm::ELEMENT => $type->kind === ReceiverType::MANY ? [ReceiverType::object($type->class)] : [],
+                    TypeTerm::CALLBACK_VALUE => $this->callbackValue($type, $term->name),
+                    default => [$type],
+                });
+            }
+        }
+
+        return ReceiverType::unique($types);
+    }
+
+    /**
+     * A variable can be bound to a value that reads the variable itself (`$post = $post->fresh()`).
+     * That inner read answers with the bindings worked out so far.
+     *
+     * @return list<ReceiverType>
+     */
+    private function variable(VariableScope $scope, string $name): array
+    {
+        $known = $this->variables[$scope] ?? [];
+
+        if (isset($known[$name])) {
+            return $known[$name];
+        }
+
+        $types = [];
+
+        foreach ($scope->bindingsOf($name) as $binding) {
+            $this->variables[$scope] = [...$this->variables[$scope] ?? [], $name => $types];
+            $types = ReceiverType::unique([...$types, ...$this->typesOf($binding)]);
+        }
+
+        $this->variables[$scope] = [...$this->variables[$scope] ?? [], $name => $types];
+
+        return $types;
+    }
+
+    /** @return list<ReceiverType> */
+    private function property(ReceiverType $on, string $name): array
+    {
+        // `$posts->each->archive()` calls `archive()` on each item.
+        if ($on->kind === ReceiverType::MANY) {
+            return [ReceiverType::object($on->class)];
+        }
+
+        if ($on->kind !== ReceiverType::OBJECT) {
+            return [];
+        }
+
+        $relation = $this->relations->relationOf($on->class, $name);
+
+        if ($relation !== null) {
+            return [$relation['toMany'] ? ReceiverType::many($relation['related']) : ReceiverType::object($relation['related'])];
+        }
+
+        return $this->classes->propertyOf($on->class, $name);
+    }
+
+    /** @return list<ReceiverType> */
+    private function result(ReceiverType $on, string $method): array
+    {
+        if ($on->kind === ReceiverType::OBJECT) {
+            $relation = $this->relations->relationOf($on->class, $method);
+
+            return $relation !== null
+                ? [ReceiverType::relation($on->class, $relation['related'])]
+                : $this->classes->returnOf($on->class, $method) ?? FrameworkReturns::of($on, $method);
+        }
+
+        // A scope hands the query back, whatever it is called on.
+        return $on->kind !== ReceiverType::MANY && $this->relations->scopeOf($on->class, $method) !== null
+            ? [$on]
+            : FrameworkReturns::of($on, $method);
+    }
+
+    /** @return list<ReceiverType> */
+    private function callbackValue(ReceiverType $on, string $method): array
+    {
+        return match (true) {
+            in_array($method, self::PASSES_ITSELF, true) => [$on],
+            // The first argument of `reduce()` is what the closure returned before.
+            $on->kind === ReceiverType::OBJECT, str_starts_with($method, 'reduce') => [],
+            $on->kind === ReceiverType::MANY, in_array($method, self::PASSES_MODEL, true) => [ReceiverType::object($on->class)],
+            in_array($method, self::PASSES_MODELS, true) => [ReceiverType::many($on->class)],
+            default => [],
+        };
+    }
+
+    /** @return list<ReceiverType> */
+    private function staticResult(string $class, string $method): array
+    {
+        if ($this->classes->isEnum($class) && in_array($method, ['from', 'tryFrom', 'cases'], true)) {
+            return [$method === 'cases' ? ReceiverType::many($class) : ReceiverType::object($class)];
+        }
+
+        if ($this->relations->scopeOf($class, $method) !== null) {
+            return [ReceiverType::builder($class)];
+        }
+
+        return $this->classes->returnOf($class, $method) ?? FrameworkReturns::of(ReceiverType::object($class), $method);
+    }
+}

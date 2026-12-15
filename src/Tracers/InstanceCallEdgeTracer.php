@@ -16,17 +16,16 @@ use SanderMuller\Richter\Graph\InstanceCallResolution;
 use SanderMuller\Richter\Support\AppFiles;
 
 /**
- * An instance method call draws no edge anywhere else in the build. Brain resolves calls only along
- * its route-anchored lanes (`action-to-service`, `controller-to-action` and the rest), and richter's
- * own tracers cover static calls, constants, relations, facades and dispatches — so for every class
- * a route does not reach, `$this->doTheWork()` is invisible. A consumer audit found a model method
- * with ten call sites in six files and no caller edge at all, five of them `$this->` in the
- * declaring file itself.
+ * Without this lane a call a class makes on itself draws no edge. Brain resolves calls only along its
+ * route-anchored lanes (`action-to-service`, `controller-to-action` and the rest), and richter's own
+ * tracers cover static calls, constants, relations, facades and dispatches — so for every class a route
+ * does not reach, `$this->doTheWork()` is invisible.
  *
  * This lane draws the two shapes whose receiver needs no type inference: `$this->method()`, where the
  * receiver is the enclosing class by definition, and `new Foo(...)->method()`, where the expression
- * names its own class. A call on a property, a parameter or a local is a receiver-typing problem and
- * is left to a later lane rather than guessed at here.
+ * names its own class. A call on a property, a parameter or a local needs the type of that value and is
+ * left to {@see TypedCallTracer}. A first-class callable of either shape
+ * (`$this->method(...)`) is drawn as a call, the same as a call inside a closure the method writes.
  *
  * Emits an `instance-call` edge from the calling member node to `Class::method`, the same member-level
  * shape {@see StaticCallEdgeTracer} uses. The target member may be inherited rather than declared
@@ -92,9 +91,11 @@ final class InstanceCallEdgeTracer
             /** @var MethodCall|NullsafeMethodCall $call */
             $receiver = $call->var instanceof New_ ? $this->constructedClass($call->var) : ($nested ? null : $fqcn);
 
-            // A first-class callable (`$this->build(...)`) makes a closure; it does not call the
-            // method, and drawing the edge would report a caller that never runs.
-            if ($receiver === null || $call->isFirstClassCallable() || ! $call->name instanceof Identifier) {
+            // A first-class callable (`$this->build(...)`) is linked like a call. It makes a closure
+            // that calls the method, and a call inside a written closure (`fn () => $this->build()`)
+            // is linked too. Without the edge, a method that only such a callable names reads as
+            // reached by no call, and a change to it seeds every node its file defines.
+            if ($receiver === null || ! $call->name instanceof Identifier) {
                 continue;
             }
 

@@ -18,6 +18,7 @@ use PhpParser\Node\Stmt\TraitUse;
 use PhpParser\NodeFinder;
 use SanderMuller\Richter\Graph\CodeGraphBuilder;
 use SanderMuller\Richter\Tracers\ModelFactoryTracer;
+use SanderMuller\Richter\Tracers\ModelWrites;
 
 /**
  * The code that runs when a model is loaded or saved, and the two edge kinds that follow from it.
@@ -27,7 +28,7 @@ use SanderMuller\Richter\Tracers\ModelFactoryTracer;
  *   for one, so without this a change to a cast class reached nothing.
  * - `hydrates`: a relation method to the hydration surface of the model it returns: casts,
  *   accessors and mutators, `boot*`/`booted`/`initialize*`, the cast classes a `$casts`
- *   property names, and the observers of the model and its parents ({@see observerEdges()}).
+ *   property names, and the `retrieved` method of its observers ({@see observerEdges()}).
  *   Loading the relation runs that code with no call site to trace.
  *
  * `hydrates` is what lets test selection skip `relation-to-model`: a change to an ordinary model
@@ -115,91 +116,33 @@ final class HydrationSurface
     }
 
     /**
-     * A relation method to each observer of the model it returns: an observer runs when a model is
-     * saved or deleted through the relation. A parent's observer counts too: `#[ObservedBy]` and an
-     * `observe()` call in a parent's `booted()` both apply to the subclass. A model's factory node
-     * (`X::factory`) links to the create and save handlers of those observers, because the
-     * factory saves the model.
+     * The observer methods that run with no call to trace. Loading a relation fires `retrieved` on the
+     * model it returns. A write through the relation is drawn from the method that writes
+     * ({@see ModelWrites}). A model's factory node (`X::factory`) links to the create and save handlers,
+     * because the factory saves the model. A factory never fires `deleting` or `forceDeleting`.
      *
-     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>, abstract?: array<string, list<string>>}>  $inheritance
      * @param  list<array{source: string, target: string, type: string}>  $edges  the merged graph edges
      * @return list<array{source: string, target: string, type: string}>
      */
-    public static function observerEdges(array $inheritance, array $edges): array
+    public static function observerEdges(ModelObservers $observers, array $edges): array
     {
-        $observers = [];
-
-        foreach ($edges as $edge) {
-            if ($edge['type'] === 'model-to-observer') {
-                $observers[$edge['source']][] = $edge['target'];
-            }
-        }
-
         $hydrates = [];
 
         foreach ($edges as $edge) {
             if ($edge['type'] === 'relation-to-model') {
-                foreach (self::observersOf($edge['target'], $observers, $inheritance) as $observer) {
-                    $hydrates[] = ['source' => $edge['source'], 'target' => $observer, 'type' => 'hydrates'];
+                foreach ($observers->handlersOf($edge['target'], ['retrieved']) as $handler) {
+                    $hydrates[] = ['source' => $edge['source'], 'target' => $handler, 'type' => 'hydrates'];
                 }
             }
         }
 
         foreach (array_keys(ModelFactoryTracer::factoryNodes($edges)) as $factory) {
-            foreach (self::observersOf(substr($factory, 0, -strlen('::factory')), $observers, $inheritance) as $observer) {
-                foreach (self::createHandlersOf($observer, $inheritance) as $handler) {
-                    $hydrates[] = ['source' => $factory, 'target' => $handler, 'type' => ModelFactoryTracer::EDGE_TYPE];
-                }
+            foreach ($observers->handlersOf(substr($factory, 0, -strlen('::factory')), ModelFactoryTracer::CREATE_EVENTS) as $handler) {
+                $hydrates[] = ['source' => $factory, 'target' => $handler, 'type' => ModelFactoryTracer::EDGE_TYPE];
             }
         }
 
         return $hydrates;
-    }
-
-    /**
-     * The observer methods a factory fires: the create and save events, named on the class that
-     * declares each one. A factory never fires `deleting` or `forceDeleting`.
-     *
-     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>, abstract?: array<string, list<string>>}>  $inheritance
-     * @return list<string>
-     */
-    private static function createHandlersOf(string $observer, array $inheritance): array
-    {
-        $handlers = [];
-
-        foreach (ModelFactoryTracer::CREATE_EVENTS as $event) {
-            $seen = [];
-
-            for ($class = $observer; $class !== null && ! isset($seen[$class]); $class = $inheritance[$class]['parent'] ?? null) {
-                $seen[$class] = true;
-
-                if (in_array($event, $inheritance[$class]['declared'] ?? [], true)) {
-                    $handlers[] = "{$class}::{$event}";
-
-                    break;
-                }
-            }
-        }
-
-        return $handlers;
-    }
-
-    /**
-     * @param  array<string, list<string>>  $observers
-     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>, abstract?: array<string, list<string>>}>  $inheritance
-     * @return list<string>
-     */
-    private static function observersOf(string $model, array $observers, array $inheritance): array
-    {
-        $found = [];
-        $seen = [];
-
-        for ($class = $model; $class !== null && ! isset($seen[$class]); $class = $inheritance[$class]['parent'] ?? null) {
-            $seen[$class] = true;
-            array_push($found, ...$observers[$class] ?? []);
-        }
-
-        return $found;
     }
 
     /**

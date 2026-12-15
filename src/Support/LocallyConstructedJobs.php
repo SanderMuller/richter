@@ -61,12 +61,12 @@ final class LocallyConstructedJobs
      * Variables this method provably fills with a dispatch target, by name, the ones it fills
      * with a collection of them, and the ones it binds once to a factory call.
      *
-     * The bar is deliberately high, because the payoff is dropping an unfollowable-dispatch signal and
-     * the cost of being wrong is a selection that omits a real test. A name qualifies only when the
-     * method writes it EXACTLY ONCE, that write is a top-level `= new SomeTarget(...)`, a top-level
-     * factory call, or a top-level mapped collection, and nothing else in the method can rebind it — no
-     * second assignment, no `foreach` binding, no by-reference `use`, no parameter of the same name.
-     * The body of a top-level `try` counts as top level ({@see topLevelStatements()}). A conditional
+     * The bar is deliberately high, because the payoff is dropping an unfollowable-dispatch signal and the
+     * cost of being wrong is a selection that omits a real test. A name qualifies only when the method writes
+     * it EXACTLY ONCE, that write is a top-level `= new SomeTarget(...)`, with or without queue-setting calls
+     * on it, a top-level factory call, or a top-level mapped collection, and nothing else in the method can
+     * rebind it — no second assignment, no `foreach` binding, no by-reference `use`, no parameter of the same
+     * name. The body of a top-level `try` counts as top level ({@see topLevelStatements()}). A conditional
      * assignment never qualifies: it sits below the top level.
      *
      * A COLLECTION carries one more guard, because the two proofs claim different things. That a
@@ -183,23 +183,35 @@ final class LocallyConstructedJobs
     }
 
     /**
-     * The jobs a dispatched variable provably holds, or null when this pass cannot say.
+     * The jobs a dispatched variable provably holds, or null when this pass cannot say. A call that
+     * sets how the job is queued returns the job, so `$job->delay(5)` is read as `$job`
+     * ({@see DispatchedElement::fluentRoot()}).
      *
      * @param  array<string, array{pos: int, jobs: list<string>}>  $localJobs
      * @return list<string>|null
      */
     public static function jobsBoundTo(?Expr $value, array $localJobs): ?array
     {
-        if (! $value instanceof Variable || ! is_string($value->name)) {
+        if (! $value instanceof Expr) {
             return null;
         }
 
-        $local = $localJobs[$value->name] ?? null;
-        $dispatchedAt = $value->getStartFilePos();
+        ['root' => $root, 'calls' => $calls] = DispatchedElement::fluentRoot($value);
+
+        if (! $root instanceof Variable || ! is_string($root->name)) {
+            return null;
+        }
+
+        $local = $localJobs[$root->name] ?? null;
+        $dispatchedAt = $root->getStartFilePos();
 
         // Constructed BEFORE this argument. An assignment below the dispatch says nothing about the
         // value dispatched here, and a parser that attached no positions (-1) proves no order at all.
-        return $local !== null && $local['pos'] >= 0 && $dispatchedAt > $local['pos'] ? $local['jobs'] : null;
+        if ($local === null || $local['pos'] < 0 || $dispatchedAt <= $local['pos']) {
+            return null;
+        }
+
+        return array_all($local['jobs'], static fn (string $job): bool => DispatchedElement::keepsJob($job, $calls)) ? $local['jobs'] : null;
     }
 
     /**
@@ -387,7 +399,9 @@ final class LocallyConstructedJobs
                 // Every parameter, not only the method's: a closure's `$job` parameter shadows the
                 // outer `$job`, and a dispatch inside the closure sends whatever its caller passes.
                 $node instanceof Param => array_map($count, [$node->var]),
-                $node instanceof ClosureUse => array_map($count, [$node->var]),
+                // By reference only. A capture by value copies the handle, so the closure holds the same
+                // job, and a write to the copy inside the closure is counted as a write on its own.
+                $node instanceof ClosureUse && $node->byRef => array_map($count, [$node->var]),
                 $node instanceof Static_ => array_map($count, array_map(static fn (StaticVar $var): Variable => $var->var, $node->vars)),
                 $node instanceof Global_ => array_map($count, $node->vars),
                 $node instanceof Catch_ => array_map($count, [$node->var]),

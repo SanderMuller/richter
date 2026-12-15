@@ -44,7 +44,8 @@ use SanderMuller\Richter\Support\PassedOnParameters;
  * `action-to-job` edges (FQCN-keyed, joining the normalised graph) and records an unresolved-dispatch
  * signal for a variable or factory-call argument, so such a job reads as "unknown", not "none".
  * A factory call with an app return type is the exception: it is returned as a `families` entry, which
- * {@see CodeGraphBuilder} fans out to edges, or turns back into a site, once every class is collected.
+ * {@see CodeGraphBuilder} turns into edges to the jobs the method returns, or to every job under its
+ * declared type, or back into a site, once every class is collected.
  * A dispatch of a non-public method's own parameter is the other exception: it is returned as a
  * `parameterDispatches` entry, which {@see ParameterDispatches} resolves against the method's callers.
  * An inline closure, bare or wrapped in the framework's queued-closure job, and a string literal are
@@ -111,7 +112,7 @@ final readonly class DispatchEdgeTracer
         );
     }
 
-    /** @return array{edges: list<array{source: string, target: string, type: string}>, unresolvedSites: list<array{line: int, dispatcher: string}>, families: list<array{line: int, dispatcher: string, type: string}>, parameterDispatches: list<array{line: int, dispatcher: string, position: int, mode: 'single'|'array', protected: bool}>} */
+    /** @return array{edges: list<array{source: string, target: string, type: string}>, unresolvedSites: list<array{line: int, dispatcher: string}>, families: list<array{line: int, dispatcher: string, type: string, class: string, method: string}>, parameterDispatches: list<array{line: int, dispatcher: string, position: int, mode: 'single'|'array', protected: bool}>} */
     public function edgesForSource(string $source, string $classFqcn): array
     {
         $ast = AppFiles::parseResolved($source);
@@ -125,7 +126,7 @@ final readonly class DispatchEdgeTracer
 
     /**
      * @param  list<Node\Stmt>  $ast  a name-resolved AST ({@see AppFiles::parseResolved()})
-     * @return array{edges: list<array{source: string, target: string, type: string}>, unresolvedSites: list<array{line: int, dispatcher: string}>, families: list<array{line: int, dispatcher: string, type: string}>, parameterDispatches: list<array{line: int, dispatcher: string, position: int, mode: 'single'|'array', protected: bool}>}
+     * @return array{edges: list<array{source: string, target: string, type: string}>, unresolvedSites: list<array{line: int, dispatcher: string}>, families: list<array{line: int, dispatcher: string, type: string, class: string, method: string}>, parameterDispatches: list<array{line: int, dispatcher: string, position: int, mode: 'single'|'array', protected: bool}>}
      */
     public function edgesForResolvedAst(array $ast, string $classFqcn): array
     {
@@ -207,7 +208,7 @@ final readonly class DispatchEdgeTracer
      * @param  list<ClassMethod>  $classMethods  every ClassMethod in the file, any depth
      * @param  list<ClassLike>  $classLikes  the file's class-likes, read for the string constants that
      *   let `self::SOME_EVENT` be resolved the same way a bare literal is
-     * @return array{edges: list<array{source: string, target: string, type: string}>, unresolvedSites: list<array{line: int, dispatcher: string}>, families: list<array{line: int, dispatcher: string, type: string}>, parameterDispatches: list<array{line: int, dispatcher: string, position: int, mode: 'single'|'array', protected: bool}>}
+     * @return array{edges: list<array{source: string, target: string, type: string}>, unresolvedSites: list<array{line: int, dispatcher: string}>, families: list<array{line: int, dispatcher: string, type: string, class: string, method: string}>, parameterDispatches: list<array{line: int, dispatcher: string, position: int, mode: 'single'|'array', protected: bool}>}
      */
     public function edgesForMethods(array $classMethods, string $classFqcn, array $classLikes = []): array
     {
@@ -349,7 +350,7 @@ final readonly class DispatchEdgeTracer
     /**
      * @param  array{line: int, dispatcher: string}  $origin  the dispatch statement a site is recorded against
      * @param  list<array{line: int, dispatcher: string}>  $unresolvedSites
-     * @param  list<array{line: int, dispatcher: string, type: string}>  $families
+     * @param  list<array{line: int, dispatcher: string, type: string, class: string, method: string}>  $families
      * @param  array{scope: string|null, methods: array<string, ClassMethod>}  $factoryScope
      * @param  array<string, true>  $stringConstants
      * @param  array{jobs: array<string, array{pos: int, jobs: list<string>}>, collections: array<string, array{pos: int, jobs: list<string>}>, arrays: array{scopes: list<array{from: int, to: int}>, entries: array<string, array{pos: int, jobs: list<string>}>}, calls: array<string, array{pos: int, call: MethodCall|StaticCall}>}  $locals
@@ -513,7 +514,7 @@ final readonly class DispatchEdgeTracer
     /**
      * @param  array{line: int, dispatcher: string}  $origin
      * @param  list<array{line: int, dispatcher: string}>  $unresolvedSites
-     * @param  list<array{line: int, dispatcher: string, type: string}>  $families
+     * @param  list<array{line: int, dispatcher: string, type: string, class: string, method: string}>  $families
      * @param  array{scope: string|null, methods: array<string, ClassMethod>}  $factoryScope
      * @param  array{jobs: array<string, array{pos: int, jobs: list<string>}>, collections: array<string, array{pos: int, jobs: list<string>}>, arrays: array{scopes: list<array{from: int, to: int}>, entries: array<string, array{pos: int, jobs: list<string>}>}, calls: array<string, array{pos: int, call: MethodCall|StaticCall}>}  $locals
      * @return list<string>
@@ -538,10 +539,11 @@ final readonly class DispatchEdgeTracer
             return [];
         }
 
-        $local = LocallyConstructedJobs::jobsBoundTo($value, $locals['jobs']);
+        // `(new SomeJob)->delay(5)` and `$job->delay(5)` queue the job itself: the call returns it.
+        $known = ($value instanceof Expr ? DispatchedElement::jobsOf($value) : null) ?? LocallyConstructedJobs::jobsBoundTo($value, $locals['jobs']);
 
-        if ($local !== null) {
-            return $local;
+        if ($known !== null) {
+            return $known;
         }
 
         // The named-constructor edge is kept on this path too: the build can turn the family back
@@ -563,7 +565,7 @@ final readonly class DispatchEdgeTracer
     /**
      * @param  array{line: int, dispatcher: string}  $origin
      * @param  list<array{line: int, dispatcher: string}>  $unresolvedSites
-     * @param  list<array{line: int, dispatcher: string, type: string}>  $families
+     * @param  list<array{line: int, dispatcher: string, type: string, class: string, method: string}>  $families
      * @param  array{scope: string|null, methods: array<string, ClassMethod>}  $factoryScope
      * @param  array{jobs: array<string, array{pos: int, jobs: list<string>}>, collections: array<string, array{pos: int, jobs: list<string>}>, arrays: array{scopes: list<array{from: int, to: int}>, entries: array<string, array{pos: int, jobs: list<string>}>}, calls: array<string, array{pos: int, call: MethodCall|StaticCall}>}  $locals
      * @return list<string>
@@ -635,24 +637,24 @@ final readonly class DispatchEdgeTracer
      * Record a dispatched factory call whose declared return type is an application type, and say
      * whether it was one ({@see FactoryReturnType::ofDispatched()}).
      *
-     * The record is no edge yet. The type can be abstract, and the dispatch targets under it span
-     * files, so {@see CodeGraphBuilder} fans it out once every class is collected. The site is not
+     * The record is no edge yet. The jobs the called method builds, and the dispatch targets under its
+     * type, span files, so {@see DispatchFamilies} reads them once every class is collected. The site is not
      * recorded: the declared type bounds the target, which is what the site existed to say it did not.
      *
      * @param  array{line: int, dispatcher: string}  $origin
-     * @param  list<array{line: int, dispatcher: string, type: string}>  $families
+     * @param  list<array{line: int, dispatcher: string, type: string, class: string, method: string}>  $families
      * @param  array{scope: string|null, methods: array<string, ClassMethod>}  $factoryScope
      * @param  array{jobs: array<string, array{pos: int, jobs: list<string>}>, collections: array<string, array{pos: int, jobs: list<string>}>, arrays: array{scopes: list<array{from: int, to: int}>, entries: array<string, array{pos: int, jobs: list<string>}>}, calls: array<string, array{pos: int, call: MethodCall|StaticCall}>}  $locals
      */
     private function recordedFamily(?Expr $value, array $origin, array &$families, array $factoryScope, array $locals): bool
     {
-        $type = FactoryReturnType::ofDispatched($value, $locals['calls'], $factoryScope['scope'], $factoryScope['methods']);
+        $factory = FactoryReturnType::ofDispatched($value, $locals['calls'], $factoryScope['scope'], $factoryScope['methods']);
 
-        if ($type !== null) {
-            $families[] = [...$origin, 'type' => $type];
+        if ($factory !== null) {
+            $families[] = [...$origin, ...$factory];
         }
 
-        return $type !== null;
+        return $factory !== null;
     }
 
     /**

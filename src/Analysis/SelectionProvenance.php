@@ -27,11 +27,14 @@ final class SelectionProvenance
     /** A file referencing an entry point the change reaches. */
     public const string AXIS_ENTRY_POINT = 'entry-point';
 
-    /** A file importing a changed class, or one that reaches the change. */
+    /** A file that imports, or builds through a factory or a support file, a changed class or one that reaches the change. */
     public const string AXIS_IMPORT = 'import';
 
     /** A file reached from a changed file that no analysis lane reads: a support class, a model factory. */
     public const string AXIS_UNREAD_FILE = 'unread-file';
+
+    /** A file that calls a changed method by a name only that method has ({@see ChangedMethodNames}). */
+    public const string AXIS_METHOD_CALL = 'method-call';
 
     /** @var array<string, list<array{axis: string, node?: string, class?: string, origin?: string, file?: string, via?: string}>> */
     private array $reasons = [];
@@ -42,9 +45,14 @@ final class SelectionProvenance
     /** @var array<string, list<UnreadWithheld>> test => the changed files that would select it but withdraw the selection */
     private array $withheld = [];
 
+    /** @var array<string, list<array{class: string, origin: string, members: list<string>}>> test => the changed classes and the callers of the change that it imports, with the members of which it uses none */
+    private array $unusedImports = [];
+
     private int $entryPointsConsidered = 0;
 
     private int $classesConsidered = 0;
+
+    private int $methodsConsidered = 0;
 
     public function changedFile(string $file): void
     {
@@ -62,11 +70,55 @@ final class SelectionProvenance
     /**
      * @param  list<string>  $files
      * @param  'changed'|'caller'|'reader'  $origin
+     * @param  'factory'|'support'|'support-factory'|null  $via  how the test names the class when it
+     *   does not import it: through a factory class that builds it, or through a support file that
+     *   imports it or names such a factory
+     * @param  string|null  $support  that support file
      */
-    public function importing(array $files, string $class, string $origin): void
+    public function importing(array $files, string $class, string $origin, ?string $via = null, ?string $support = null): void
+    {
+        $reason = ['axis' => self::AXIS_IMPORT, 'class' => $class, 'origin' => $origin];
+
+        if ($via !== null) {
+            $reason['via'] = $via;
+        }
+
+        if ($support !== null) {
+            $reason['file'] = $support;
+        }
+
+        foreach ($files as $file) {
+            $this->add($file, $reason);
+        }
+    }
+
+    /**
+     * The tests that import, or build through a factory or a support file, a changed class or a caller
+     * of the change, and use none of its members that changed or reach the change, so the import selects
+     * nothing ({@see ReachedMembers}).
+     *
+     * @param  list<string>  $files
+     * @param  list<string>  $members
+     */
+    public function importingOnly(array $files, string $class, string $origin, array $members): void
+    {
+        $unused = ['class' => $class, 'origin' => $origin, 'members' => $members];
+
+        foreach ($files as $file) {
+            if (! in_array($unused, $this->unusedImports[$file] ?? [], strict: true)) {
+                $this->unusedImports[$file][] = $unused;
+            }
+        }
+    }
+
+    /**
+     * @param  list<string>  $files
+     * @param  string  $member  the changed method's node, `Class::method`
+     */
+    public function callingMethod(array $files, string $member): void
     {
         foreach ($files as $file) {
-            $this->add($file, ['axis' => self::AXIS_IMPORT, 'class' => $class, 'origin' => $origin]);
+            $this->add($file, ['axis' => self::AXIS_METHOD_CALL, 'node' => $member]);
         }
     }
 
@@ -100,22 +152,25 @@ final class SelectionProvenance
         $this->excluded = [...$this->excluded, ...array_filter($excluded, static fn (string $file): bool => ! FrontendTestIndex::isSpecFile($file), ARRAY_FILTER_USE_KEY)];
     }
 
-    public function considered(int $entryPoints, int $classes): void
+    public function considered(int $entryPoints, int $classes, int $methods = 0): void
     {
         $this->entryPointsConsidered = $entryPoints;
         $this->classesConsidered = $classes;
+        $this->methodsConsidered = $methods;
     }
 
     /**
      * The answer for one queried path. Sparse: a key that does not apply is absent, never null.
      *
      * `notSelected` carries the whole set of answers this can give — `not-a-test-file`, `excluded`,
-     * `withheld`, `no-axis-matched`. The `withheld` answer is for a test a changed file reached by
-     * name would select, had that file not withdrawn the selection; the `withheld` key then lists
-     * each such file and the files that blocked it. Anything past those would be a guess, and a diagnostic that guesses is worse than
-     * one that stops.
+     * `withheld`, `import-not-used`, `no-axis-matched`. The `withheld` answer is for a test a changed
+     * file reached by name would select, had that file not withdrawn the selection; the `withheld` key
+     * then lists each such file and the files that blocked it. The `import-not-used` answer is for a
+     * test that imports or builds a changed class or a caller of the change, and uses no member of it
+     * that matters; the `unusedImports` key lists them. Anything past those would be a guess, and a diagnostic that
+     * guesses is worse than one that stops.
      *
-     * @return array{test: string, selected: bool, determinable: bool, reasons?: list<array{axis: string, node?: string, class?: string, origin?: string, file?: string, via?: string}>, notSelected?: string, excludedBy?: string, withheld?: list<UnreadWithheld>, entryPointsConsidered: int, classesConsidered: int}
+     * @return array{test: string, selected: bool, determinable: bool, reasons?: list<array{axis: string, node?: string, class?: string, origin?: string, file?: string, via?: string}>, notSelected?: string, excludedBy?: string, withheld?: list<UnreadWithheld>, unusedImports?: list<array{class: string, origin: string, members: list<string>}>, entryPointsConsidered: int, classesConsidered: int, methodsConsidered: int}
      */
     public function explain(string $query, bool $determinable): array
     {
@@ -137,11 +192,14 @@ final class SelectionProvenance
         } elseif ($reasons === [] && isset($this->withheld[$file])) {
             $document['notSelected'] = 'withheld';
             $document['withheld'] = $this->withheld[$file];
+        } elseif ($reasons === [] && isset($this->unusedImports[$file])) {
+            $document['notSelected'] = 'import-not-used';
+            $document['unusedImports'] = $this->unusedImports[$file];
         } elseif ($reasons === []) {
             $document['notSelected'] = $this->isSelectable($file) ? 'no-axis-matched' : 'not-a-test-file';
         }
 
-        return $document + ['entryPointsConsidered' => $this->entryPointsConsidered, 'classesConsidered' => $this->classesConsidered];
+        return $document + ['entryPointsConsidered' => $this->entryPointsConsidered, 'classesConsidered' => $this->classesConsidered, 'methodsConsidered' => $this->methodsConsidered];
     }
 
     /**

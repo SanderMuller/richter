@@ -117,8 +117,8 @@ final readonly class ImpactAnalyzer
      * `Post::comments`, and every test importing `Post`: on a real app, most of the suite. Loading
      * the relation runs only the model's hydration surface, and `hydrates` edges link the relation
      * to exactly that ({@see HydrationSurface}). A body that calls a changed member on a receiver a
-     * tracer can type draws its own edge. A call it cannot type (in a collection callback, or in a
-     * Blade view) is not selected through the relation any more.
+     * tracer can type draws its own edge. A call it cannot type (on an
+     * untyped parameter, or in a Blade view) is not selected through the relation.
      *
      * @internal
      *

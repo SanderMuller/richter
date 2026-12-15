@@ -353,6 +353,55 @@ final class DispatchEdgeTracerTest extends TestCase
     }
 
     /**
+     * A call that sets how the job is queued returns the job, wherever the job is written.
+     *
+     * @return Iterator<string, array{string}>
+     */
+    public static function jobsWithQueueSettings(): Iterator
+    {
+        yield 'on a local' => ['$job = new QueuedExport(); dispatch($job->delay(5));'];
+        yield 'several calls on a local' => ['$job = new QueuedExport(); Bus::dispatch($job->onQueue("low")->delay(5)->afterCommit());'];
+        yield 'on the new' => ['dispatch((new QueuedExport())->delay(5));'];
+        yield 'in the binding' => ['$job = (new QueuedExport())->onQueue("low"); dispatch($job);'];
+        yield 'on a chain item' => ['$job = new QueuedExport(); Bus::chain([$job->delay(5), (new QueuedExport())->onQueue("low")]);'];
+        yield 'on an appended chain item' => ['$chain = []; $chain[] = (new QueuedExport())->delay(5); Bus::chain($chain)->dispatch();'];
+        yield 'in a closure that captures the local' => ['$job = new QueuedExport(); $this->connection->afterCommit(static function () use ($job): void { Bus::dispatch($job->delay(5)); });'];
+    }
+
+    #[Test]
+    #[DataProvider('jobsWithQueueSettings')]
+    public function a_job_is_followed_through_the_calls_that_set_how_it_is_queued(string $body): void
+    {
+        $uses = "use App\Jobs\QueuedExport;\nuse Illuminate\Support\Facades\Bus;";
+
+        $this->assertSame(0, $this->unresolved($body, $uses));
+        $this->assertContains(['source' => self::DISPATCHER . '::store', 'target' => 'App\Jobs\QueuedExport::handle', 'type' => 'action-to-job'], $this->edges($body, $uses));
+    }
+
+    /**
+     * Calls on a job that do not prove the job itself is dispatched.
+     *
+     * @return Iterator<string, array{string}>
+     */
+    public static function callsThatMayNotReturnTheJob(): Iterator
+    {
+        yield 'a delay() the job declares itself' => ['$job = new ThrottledExport(); dispatch($job->delay(5));'];
+        yield 'the same on the new' => ['dispatch((new ThrottledExport())->delay(5));'];
+        yield 'a chain, which adds jobs' => ['$job = new QueuedExport(); dispatch($job->chain([$this->next]));'];
+        yield 'a class that does not load' => ['$job = new ImportJob(); dispatch($job->delay(5));'];
+        yield 'a local captured by reference' => ['$job = new QueuedExport(); $send = function () use (&$job): void { dispatch($job->delay(5)); };'];
+        yield 'a captured local the closure writes' => ['$job = new QueuedExport(); $send = function () use ($job): void { $job = $this->next; dispatch($job); };'];
+    }
+
+    #[Test]
+    #[DataProvider('callsThatMayNotReturnTheJob')]
+    public function a_call_that_may_not_return_the_job_stays_unfollowable(string $body): void
+    {
+
+        $this->assertSame(1, $this->unresolved($body, "use App\Jobs\ImportJob;\nuse App\Jobs\QueuedExport;\nuse App\Jobs\ThrottledExport;"));
+    }
+
+    /**
      * Shapes where the variable is NOT provably the constructed job, and the site must survive.
      *
      * Each one is a way the value can differ at the dispatch from what the `new` suggests. Getting any
@@ -1221,7 +1270,7 @@ final class DispatchEdgeTracerTest extends TestCase
     }
 
     /**
-     * @return array{edges: list<array{source: string, target: string, type: string}>, unresolvedSites: list<array{line: int, dispatcher: string}>, families: list<array{line: int, dispatcher: string, type: string}>, ...}
+     * @return array{edges: list<array{source: string, target: string, type: string}>, unresolvedSites: list<array{line: int, dispatcher: string}>, families: list<array{line: int, dispatcher: string, type: string, class: string, method: string}>, ...}
      */
     private function traceWithHelpers(string $body, string $helpers): array
     {

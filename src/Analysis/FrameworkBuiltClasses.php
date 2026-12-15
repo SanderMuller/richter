@@ -2,12 +2,8 @@
 
 namespace SanderMuller\Richter\Analysis;
 
-use PhpParser\Node\Name;
-use PhpParser\Node\Stmt\Class_;
 use PhpParser\Node\Stmt\ClassLike;
 use PhpParser\Node\Stmt\ClassMethod;
-use PhpParser\Node\Stmt\Enum_;
-use PhpParser\Node\Stmt\Interface_;
 use PhpParser\NodeFinder;
 use SanderMuller\Richter\Changes\ChangedFileSymbols;
 use SanderMuller\Richter\Graph\CodeGraph;
@@ -25,9 +21,11 @@ use SanderMuller\Richter\Support\AppNamespace;
  * and it declares no class anything builds. The check is per changed file, over that file's seeds
  * only, with the walk the selection uses, so a reached file in the same diff does not hide it.
  *
- * Any reach lifts the veto: an entry point, tested or not, or a test that imports a class on the
- * way. Code that is reached and untested runs in no test. The cost of that rule is a class that is
- * reached one way and also built unseen, such as a child model with its own unit test: the unseen
+ * Any reach lifts the veto: an entry point, tested or not, or a test that imports a class on the way
+ * and uses a member of it that is on the way ({@see ReachedMembers}). Code that is reached and
+ * untested runs in no test. That is narrower than the import axis: a test that only names the model's
+ * factory, or only uses a support file, does not lift the veto. The cost of that rule is a class that
+ * is reached one way and also built unseen, such as a child model with its own unit test: the unseen
  * way stays unselected.
  *
  * A class with an app ancestor chain that ends in no framework or package type, such as a plain
@@ -44,7 +42,7 @@ final class FrameworkBuiltClasses
      * @param  list<ChangedFileSymbols>  $changed
      * @return list<string>
      */
-    public static function reasons(array $result, array $changed, TestReferenceIndex $tests, CodeGraph $graph): array
+    public static function reasons(array $result, array $changed, TestReferenceIndex $tests, CodeGraph $graph, UntracedUses $uses): array
     {
         $files = [];
         // The entry points the selection asks the test index about. A node the per-file walk reaches
@@ -60,7 +58,7 @@ final class FrameworkBuiltClasses
 
             $seeds = self::seedsOf($file, $result['seeds'] ?? [], $graph);
 
-            if ($seeds !== [] && ! self::isReached($file->fqcn, $seeds, $entryPoints, $tests, $graph, $groups) && self::frameworkCanBuild($file->fqcn) && ! self::appBuilds($file->fqcn, $graph)) {
+            if ($seeds !== [] && ! self::isReached($file, $seeds, $entryPoints, $tests, $graph, $groups, $uses) && self::frameworkCanBuild($file->fqcn) && ! self::appBuilds($file->fqcn, $graph)) {
                 $files[] = $file->file;
             }
         }
@@ -89,18 +87,18 @@ final class FrameworkBuiltClasses
     }
 
     /**
-     * Whether the file's own change reaches an entry point, tested or not, or a test imports a class
-     * on the way. Reached code with no test runs in no test, so it needs no veto. Only code that
-     * nothing reaches can run where richter does not look.
+     * Whether the file's own change reaches an entry point, tested or not, or a test imports a class on
+     * the way and uses a member of it that is on the way. Reached code with no test runs in no test, so
+     * it needs no veto. Only code that nothing reaches can run where richter does not look.
      *
      * @param  list<string>  $seeds
      * @param  array<string, int>  $entryPoints
      */
-    private static function isReached(string $fqcn, array $seeds, array $entryPoints, TestReferenceIndex $tests, CodeGraph $graph, MiddlewareGroupFindings $groups): bool
+    private static function isReached(ChangedFileSymbols $file, array $seeds, array $entryPoints, TestReferenceIndex $tests, CodeGraph $graph, MiddlewareGroupFindings $groups, UntracedUses $uses): bool
     {
         $callers = $graph->callersOf($seeds, self::MAX_DEPTH, ImpactAnalyzer::SELECTION_EXCLUDED_EDGE_TYPES, ImpactAnalyzer::SELECTION_FREE_EDGE_TYPES);
         $nodes = [...$seeds, ...array_column($callers, 'node')];
-        $classes = [$fqcn => true];
+        $classes = [$file->fqcn => true];
 
         // A middleware that a group runs reaches the group's routes, with no edge for membership.
         if ($groups->routesRunning($nodes) !== [] || $groups->groupsRunning($nodes) !== []) {
@@ -119,7 +117,14 @@ final class FrameworkBuiltClasses
             }
         }
 
-        return array_any(array_keys($classes), static fn (string $class): bool => TestReferenceIndex::runnableOnly($tests->testsImporting($class)) !== []);
+        $reached = new ReachedMembers($nodes, $graph, [$file], $uses);
+
+        return array_any(array_keys($classes), static function (string $class) use ($tests, $reached): bool {
+            $importing = TestReferenceIndex::runnableOnly($tests->testsImporting($class));
+            $names = $reached->namesFor($class);
+
+            return ($names === null ? $importing : $tests->testsMentioning($importing, $names)) !== [];
+        });
     }
 
     private static function isEntryPointNode(string $node): bool
@@ -174,7 +179,7 @@ final class FrameworkBuiltClasses
             return true;
         }
 
-        return array_any(self::typesOf($class), static fn (string $type) => ! AppNamespace::isInApp($type) || self::frameworkCanBuild($type, [...$seen, $fqcn => true]));
+        return array_any(AppFiles::inheritsFrom($class), static fn (string $type) => ! AppNamespace::isInApp($type) || self::frameworkCanBuild($type, [...$seen, $fqcn => true]));
     }
 
     /** The class-like as the working tree declares it. */
@@ -194,22 +199,5 @@ final class FrameworkBuiltClasses
         }
 
         return null;
-    }
-
-    /** @return list<string> the parent, interfaces and traits the class-like names */
-    private static function typesOf(ClassLike $class): array
-    {
-        $names = match (true) {
-            $class instanceof Class_ => [...($class->extends instanceof Name ? [$class->extends] : []), ...$class->implements],
-            $class instanceof Interface_ => $class->extends,
-            $class instanceof Enum_ => $class->implements,
-            default => [],
-        };
-
-        foreach ($class->getTraitUses() as $use) {
-            array_push($names, ...$use->traits);
-        }
-
-        return array_values(array_map(AppFiles::resolveName(...), $names));
     }
 }

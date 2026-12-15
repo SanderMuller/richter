@@ -9,7 +9,7 @@ use SanderMuller\Richter\Support\AppNamespace;
 use Throwable;
 
 /**
- * Which model each factory under `database/factories` builds, for {@see ModelFactoryTracer}.
+ * Which model each factory under `database/factories` builds.
  *
  * @internal
  */
@@ -81,6 +81,47 @@ final class FactoryModels
             return self::isFactoryModel($model) ? ['factory' => $factory, 'model' => $model] : null;
         }
 
+        $model = self::namedModelOf($factory);
+
+        return $model === null ? null : ['factory' => $factory, 'model' => $model];
+    }
+
+    /**
+     * The model a factory class builds, for a test that names the factory and never the model
+     * (`PostFactory::new()`). A factory that loads answers as Laravel does: its `$model` property, a
+     * parent's included, or else the model-name resolver. One that does not load, or that gives no app
+     * model, is matched by the default naming in reverse, as in {@see builtBy()}. Null when neither gives an app model.
+     */
+    public static function modelOf(string $factory): ?string
+    {
+        return self::loadedModelOf($factory) ?? self::namedModelOf($factory);
+    }
+
+    private static function loadedModelOf(string $factory): ?string
+    {
+        try {
+            if (! class_exists(Factory::class) || ! is_subclass_of($factory, Factory::class)) {
+                return null;
+            }
+
+            $reflection = new ReflectionClass($factory);
+
+            if ($reflection->isAbstract()) {
+                return null;
+            }
+
+            $instance = $reflection->newInstanceWithoutConstructor();
+            $model = $instance instanceof Factory ? ltrim($instance->modelName(), '\\') : null;
+
+            return $model !== null && AppNamespace::isInApp($model) && is_subclass_of($model, self::MODEL) ? $model : null;
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /** The model the default naming gives a factory, when that model names the factory back. */
+    private static function namedModelOf(string $factory): ?string
+    {
         $prefix = 'Database\\Factories\\';
 
         if (! str_starts_with($factory, $prefix) || ! str_ends_with($factory, 'Factory')) {
@@ -92,7 +133,7 @@ final class FactoryModels
 
         foreach (["{$root}Models\\{$name}", "{$root}{$name}"] as $model) {
             if (in_array($factory, self::factoryNamesOf($model), strict: true)) {
-                return ['factory' => $factory, 'model' => $model];
+                return $model;
             }
         }
 

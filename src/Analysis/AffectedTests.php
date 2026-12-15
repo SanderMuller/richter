@@ -18,17 +18,18 @@ use SanderMuller\Richter\Support\SupportedPlatform;
 use SanderMuller\Richter\Tracers\McpServerTracer;
 
 /**
- * Inverts the test-reference mapping into a test selection: which test files exercise the surface
- * a diff can reach? Selection runs on two axes — tests referencing any reached entry point, and
- * tests importing any changed class or any class that REACHES it (a unit test never touches an
- * entry point) — plus the tests a changed file outside every analysis lane reaches
- * ({@see UnreadFileImpact}). It fails safe: whenever the analysis cannot vouch for completeness (an
- * UNRESOLVED file, a coarse low-confidence seed, an unfollowable dispatch, an uncheckable entry
- * point, references that live only in non-runnable support files, a changed file nothing can map,
- * an MCP server that was only half read), the verdict is "not determinable — run the full suite",
- * never a silently smaller set. An UNRESOLVED class that only tests can reach is the one exception
- * ({@see WireOnlyClasses}). Over-selection is the acceptable error; under-selection is the one
- * this tool exists to prevent.
+ * Inverts the test-reference mapping into a test selection: which test files exercise the surface a
+ * diff can reach? Selection runs on two axes — tests referencing any reached entry point, and tests
+ * importing any changed class or any class that REACHES it (a unit test never touches an entry point),
+ * when they use a member that changed or reaches the change ({@see ImportAxis}) — plus the tests that
+ * call a changed method by a name only it has ({@see ChangedMethodNames}), and the tests a changed file
+ * outside every analysis lane reaches ({@see UnreadFileImpact}). It fails safe: whenever the analysis
+ * cannot vouch for completeness (an UNRESOLVED file, a coarse low-confidence seed, an unfollowable
+ * dispatch, an uncheckable entry point, references that live only in non-runnable support files, a
+ * changed file nothing can map, an MCP server that was only half read), the verdict is "not
+ * determinable — run the full suite", never a silently smaller set. An UNRESOLVED class that only tests
+ * can reach is the one exception ({@see WireOnlyClasses}). Over-selection is the acceptable error;
+ * under-selection is the one this tool exists to prevent.
  *
  * A caller can narrow the diff itself ({@see ChangedPathFilter}). The changed and untracked files outside
  * its paths are dropped before the analysis, so the verdict then speaks for the files under them only.
@@ -492,10 +493,12 @@ final class AffectedTests
             $reasons[] = 'the graph contains job dispatches that could not be followed: ' . self::renderSites($blockingSites);
         }
 
+        $uses = new UntracedUses($graph, base_path());
+
         // Both shapes the `$graph` param documents read unreferenced without it — under-selection.
         if ($graph instanceof CodeGraph) {
             $tests->useGraph($graph);
-            $reasons = [...$reasons, ...UnreadMcpServers::reasons($graph, $result, $changed, self::classOfNode(...)), ...FrameworkBuiltClasses::reasons($result, $changed, $tests, $graph)];
+            $reasons = [...$reasons, ...UnreadMcpServers::reasons($graph, $result, $changed, self::classOfNode(...)), ...FrameworkBuiltClasses::reasons($result, $changed, $tests, $graph, $uses)];
         }
 
         $selected = [...$changedTests, ...array_keys($unread['selected'])];
@@ -566,20 +569,24 @@ final class AffectedTests
         // The import axis is broad but DIRECTIONAL — every changed class, every class that reaches
         // the change, and a rename's vanished old FQCN — because a unit test of an intermediate
         // caller never references an entry point. {@see classesToMatch()} says why the downstream
-        // direction is not here. Imports are a weak signal though, so unlike the entry-point axis,
-        // non-runnable files (fixtures import app classes too) simply filter out without blocking
-        // determination.
+        // direction is not here. A test that builds the class through its factory, or uses a support
+        // file that names it, counts too. Where the change is to known members, a class counts for
+        // the tests that use one of them ({@see ImportAxis}).
         $classesConsidered = self::classesToMatch($result, $changed, array_map(Fqcn::fromPath(...), array_keys($unread['readers'])));
+        // Which members reach the change is only known when the graph shows every way to it. With a
+        // reason against that, every import counts: a user may still run this selection.
+        $reachedMembers = new ReachedMembers([...$result['seeds'] ?? [], ...array_column($result['selectionCallers'] ?? [], 'node')], $reasons === [] ? $graph : null, $changed, $uses);
+        $selected = [...$selected, ...ImportAxis::testsOf($classesConsidered, $tests, $provenance, $reachedMembers)];
 
-        foreach ($classesConsidered as $class => $origin) {
-            $importing = TestReferenceIndex::runnableOnly($tests->testsImporting($class));
-            $provenance->importing($importing, $class, $origin);
-            $selected = [...$selected, ...$importing];
-        }
+        // A test can hold an instance of a changed class without importing it: a factory builds a
+        // subclass, a relation loads the model. A test that calls a changed method by a name only that
+        // method has runs the change ({@see ChangedMethodNames}).
+        $methodsConsidered = ChangedMethodNames::distinct($changed, $graph);
+        $selected = [...$selected, ...ChangedMethodNames::testsCalling($methodsConsidered, $tests, $provenance)];
 
-        $provenance->considered(count($entryPointsConsidered), count($classesConsidered));
+        $provenance->considered(count($entryPointsConsidered), count($classesConsidered), count($methodsConsidered));
 
-        // Both axes and the seeded set are unioned first, so a file reached two ways is counted once
+        // All axes and the seeded set are unioned first, so a file reached two ways is counted once
         // — then the exclusion runs over the whole selection at once, which is where the count of
         // what it removed comes from.
         $selected = array_values(array_unique($selected));
@@ -616,9 +623,9 @@ final class AffectedTests
     }
 
     /**
-     * The app classes whose importers count as affected, each mapped to why it qualified — `changed`
-     * for a class the diff touched, `caller` for one that reaches the change. The origin is what
-     * lets `--explain` name the relation instead of only the class.
+     * The app classes whose importers can count ({@see ImportAxis} asks which member they use), each
+     * mapped to why it qualified — `changed` for a class the diff touched, `caller` for one that reaches
+     * the change. The origin is what lets `--explain` name the relation instead of only the class.
      *
      * The axis is UPWARD ONLY, and that is a decision rather than an omission. A test importing a
      * class the change CALLS exercises that class: the callee did not change, and the test never

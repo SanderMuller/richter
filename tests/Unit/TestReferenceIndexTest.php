@@ -199,6 +199,44 @@ final class TestReferenceIndexTest extends TestCase
     }
 
     #[Test]
+    public function a_method_call_counts_only_on_something_other_than_the_test_itself(): void
+    {
+        // `$this->`, `self::`, `static::` and `parent::` name the test case, so a call there cannot
+        // be the app method of the same name.
+        $index = new TestReferenceIndex();
+        $index->addSource('<?php $post->publish();', 'tests/Feature/InstanceTest.php');
+        $index->addSource('<?php $post?->publish();', 'tests/Feature/NullsafeTest.php');
+        $index->addSource('<?php $this->makePost()->publish();', 'tests/Feature/ChainedTest.php');
+        $index->addSource('<?php Publisher::publish();', 'tests/Feature/StaticTest.php');
+        $index->addSource('<?php $this->publish(); $this?->publish();', 'tests/Feature/OwnMethodTest.php');
+        $index->addSource('<?php self::publish(); static::publish(); parent::publish();', 'tests/Feature/OwnStaticTest.php');
+        $index->addSource('<?php $post->publish();');
+
+        $this->assertSame([
+            'tests/Feature/ChainedTest.php',
+            'tests/Feature/InstanceTest.php',
+            'tests/Feature/NullsafeTest.php',
+            'tests/Feature/StaticTest.php',
+        ], $index->testsCalling('publish'));
+        $this->assertSame([], $index->testsCalling('archive'));
+    }
+
+    #[Test]
+    public function a_test_that_names_a_factory_class_counts_for_the_model_it_builds(): void
+    {
+        // `PostFactory` does not load here, so the default naming pairs it with `Post`. A name under
+        // `Database\Factories\` that is no factory of a model counts for nothing.
+        $index = new TestReferenceIndex();
+        $index->addSource("<?php\nuse Database\\Factories\\PostFactory;\nPostFactory::new()->create();\n", 'tests/Feature/FactoryOnlyTest.php');
+        $index->addSource("<?php\n\\Database\\Factories\\PostFactory::new();\n", 'tests/Feature/QualifiedTest.php');
+        $index->addSource("<?php\nuse Database\\Factories\\Concerns\\HasPublishedState;\n", 'tests/Feature/ConcernTest.php');
+        $index->addSource("<?php\nuse Database\\Factories\\TagFactory;\n", 'tests/Feature/NoModelTest.php');
+
+        $this->assertSame(['tests/Feature/FactoryOnlyTest.php', 'tests/Feature/QualifiedTest.php'], $index->testsNamingFactoryOf('App\Models\Post'));
+        $this->assertSame([], $index->testsNamingFactoryOf('App\Models\Comment'));
+    }
+
+    #[Test]
     public function a_route_url_helper_no_test_calls_references_nothing(): void
     {
         $index = $this->index('<?php $this->get($user->profileUrl());');

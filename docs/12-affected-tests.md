@@ -12,7 +12,7 @@ php artisan richter:affected-tests --diff-path=app        # select from the chan
 php artisan test $(php artisan richter:affected-tests --plain)   # simple form: coarse but safe
 ```
 
-It selects the test files that reference any entry point the diff reaches, plus the tests that import any changed class or any class that reaches the change, plus any test file the diff itself touched. That last one needs no graph reasoning and gets none, since `tests/` is outside every tree the analysis reads. It diffs the same way [`detect-changes`](05-detect-changes.md#which-diff-is-analysed) does, so staged and unstaged edits are included. Selection is reference-based recall, not proof of coverage.
+It selects the test files that reference any entry point the diff reaches, plus the tests that import a changed class or a class that reaches the change and use a member that changed or reaches it, plus the tests that call a changed method by a name only that method has, plus any test file the diff itself touched. That last one needs no graph reasoning and gets none, since `tests/` is outside every tree the analysis reads. It diffs the same way [`detect-changes`](05-detect-changes.md#which-diff-is-analysed) does, so staged and unstaged edits are included. Selection is reference-based recall, not proof of coverage.
 
 ## The exit-code contract
 
@@ -37,11 +37,26 @@ else php artisan test; fi   # exit 2: not determinable, run the full suite
 
 ## How tests are selected
 
-The command inverts the test-reference index into a selection: the test files that reference any entry point the diff reaches, plus the tests that import any changed class or any class that **reaches** the change (a unit test of an intermediate caller never touches an entry point). That axis runs upward only, and [not downward](#why-the-import-axis-runs-one-way). A test naming a Livewire component by string (`Livewire::test('admin.dashboard')`, the `livewire()` helper) counts as referencing `App\Livewire\Admin\Dashboard` via the default naming convention.
+The command inverts the test-reference index into a selection: the test files that reference any entry point the diff reaches, plus the tests that import a changed class, or a class that **reaches** the change, and [use a member that changed or reaches it](#a-class-counts-for-the-tests-that-use-the-change) (a unit test of an intermediate caller never touches an entry point). That axis runs upward only, and [not downward](#why-the-import-axis-runs-one-way). A test naming a Livewire component by string (`Livewire::test('admin.dashboard')`, the `livewire()` helper) counts as referencing `App\Livewire\Admin\Dashboard` via the default naming convention.
 
 A `schedule::` entry resolves through the command it runs, and a route matched by neither its name nor a literal URI resolves through the class handling it, so a test importing a Livewire component or a Filament page selects the route driven by it.
 
 A test can drive a route through an app method that returns its URL, such as `$post->editUrl()` returning `route('posts.edit', $this)`. A method counts when it returns `route()`, `Uri::route()`, `URL::route()` or a signed route with a literal name. A test that calls it by name references that route, the same as a test that names the route. The match is by method name alone, so a name that any other app method also declares is not used: a shared name such as `url()` would match calls that have nothing to do with the route.
+
+Two other ways of naming a class count as an import:
+
+- A test that names a model factory class counts for the model the factory builds, as Laravel resolves it: the factory's `$model` property (a parent factory's included) or the model-name resolver. So `PaperbackFactory::new()->create()` counts as an import of `Book`, although the test never names `Book`. The test is selected when it also [uses the change](#a-class-counts-for-the-tests-that-use-the-change).
+- A support file under `tests/` that imports the class, or names such a factory, stands for the tests that use it. A trait that builds the test data counts as an import for each test that `use`s it, under the same condition. These are the same tests that an entry point named only in a support file selects. A support file whose users cannot be listed, such as a trait a Pest `uses()->in()` call binds, adds nothing and blocks nothing: imports are a weak signal.
+
+A base test class that imports a class and uses a member that changed or reaches the change therefore selects every test that extends it. That makes the selection larger, never smaller.
+
+A test can also hold an instance of a changed class without importing the class: a factory builds a subclass (`DraftPost::factory()->create()`), a relation loads the model, or a helper of the test returns it. A test that calls a changed method by name on such an instance runs the change, so it is selected too. The match is by method name alone, so a name counts only when it can mean one method:
+
+- Every class in the graph with a member of that name is the changed class or a class in its family: one that extends or implements it, that it extends or implements, that uses it as a trait, or that it uses as a trait.
+- No parent, interface or trait from outside the app declares the name. A method that overrides a framework method, such as `toArray()` on a model, is not used, because a test calls it on every model.
+- A call on `$this`, `self::`, `static::` or `parent::` does not count. In a test file these name the test case, not an app class.
+
+A method the diff added is not matched: a test that exists before the diff cannot call it, and a test the diff changed is selected anyway. A removed method is matched, because a test that still calls it breaks. The axis reads test files only; a call in a support file under `tests/` is not followed to the tests that use it. The match can select a test that calls the name on an object that is not in the changed class's family. That error makes the selection larger, never smaller.
 
 A test that calls `route($page)` takes the name from a variable, usually a data provider. In such a file, every string literal that equals a registered route name references that route.
 
@@ -80,9 +95,37 @@ Two config keys let you state where such code runs. `tests.subprocess_scripts` l
 
 A changed class with `#[TypeScript]` that no PHP outside `tests/` names has no graph node, but it does not block determination. The tests that name it, the tests that use a support file that names it, and the tests that run `typescript:transform` are selected. Any other mention of the class, even in a comment, keeps it UNRESOLVED. So does a support file whose users cannot be listed, and application code that runs `typescript:transform`.
 
+## A class counts for the tests that use the change
+
+A class can have many methods, and a diff often changes one of them, or changes code that one of them calls. Most tests that import such a class never run that method. So a test that imports a changed class, or a caller of the change, is selected only when it also uses a member of that class that changed or reaches the change: it writes the name of that member anywhere except as a variable (a call, a property read, a string, a comment), or uses a support file under `tests/` that does. When a support file holds the name and its users cannot be listed, every test that imports the class counts. A class that takes members from a changed trait or parent is read as a changed class.
+
+```php
+// Post::summary() changed, and only Digest::build() calls it.
+new Post()->summary();   // selected
+new Post()->slug();      // not selected by this import
+new Digest()->build();   // selected
+new Digest()->title();   // not selected by this import
+```
+
+Every import of the class still counts when a member that changed or reaches the change can run without its name:
+
+- The member is not a public method, or is a constant, a property or an enum case.
+- PHP or a package calls it: a type outside the app declares it (`JsonSerializable` included), it has an attribute, or it has a name that Laravel calls by convention, such as `boot()`, `handle()`, an accessor or a model event.
+- It is a relation, which an eager load and a factory also run.
+- The class name ends in `Controller`, or the class is built on a type outside the app other than an Eloquent model.
+- The class itself is linked to the change, such as a model whose observer calls it.
+- The class cannot be loaded, or is in the selection only because it names a changed file that richter does not read.
+- A view or a method of the application uses its name, and the graph shows no call from there to a method of that name. An example is `$post->summary()` in a Blade view or on an untyped variable. A test that runs such a place names neither the member nor the place. The check goes by name alone. So for a class that only calls the change, richter checks just the names that one class has, and just the calls on a value. For a changed class it checks every name, and also static calls and quoted words.
+
+Every import of a changed class also counts when the diff does more to the class than change or add methods: it removes a method, changes a constant or a property, or adds the class.
+
+Every import counts as well when the selection is not determinable. Richter then does not know every way to the change, so it cannot say that a test misses it.
+
+A test that calls a method by a dynamic name (`$digest->{$method}()`) counts too. So does a test that imports one of the classes and calls a reached method of another class, when only that class has a method of that name: it can get the object from a relation. A test that runs the change in a way that shows none of these names is not selected by its import. For example, a package can look for a method of a model by name, with no type that declares it.
+
 ## Why the import axis runs one way
 
-The axis selects tests importing a changed class, or a class that **reaches** the change. It does not select tests importing a class the change **calls**. The two look symmetric and are not.
+The axis selects tests importing a changed class, or a class that **reaches** the change, when they [use the change](#a-class-counts-for-the-tests-that-use-the-change). It does not select tests importing a class the change **calls**. The two look symmetric and are not.
 
 A class that calls the changed code runs it. A test of that caller exercises the change even though it references no entry point, which is the whole reason this axis exists beside the entry-point one.
 
@@ -92,14 +135,17 @@ The downstream direction used to be included. It pulled in the change's dependen
 
 | A test that… | Selected by |
 |---|---|
-| imports the changed class | the changed-class half of this axis |
-| imports a class that calls the change | the caller half of this axis |
+| imports the changed class, and uses a member that changed | the changed-class half of this axis |
+| imports the changed class, and uses no member that changed | nothing, on purpose |
+| imports a class that calls the change, and uses a member that does | the caller half of this axis |
+| imports a class that calls the change, and uses no member that does | nothing, on purpose |
 | drives an endpoint reaching the change | the entry-point axis |
+| calls a changed method by a name only it has | the [method-name axis](#how-tests-are-selected) |
 | imports a class the change calls | nothing, on purpose |
 
 The caller half skips three kinds of edge: `model-relationship`, `model-to-policy` and `relation-to-model`. A model that only relates to the changed model, or that a changed policy governs, does not run the change. Through the related models of one central model, a single change otherwise selected most of a real suite.
 
-Loading a relation does run some of the related model's code: its casts, accessors and mutators, boot hooks and observers. Those are linked to each relation method that loads the model, so a change to a cast class or an accessor still selects the code, and the tests, that load the relation. A change to any other model method selects only the code that calls it, on both axes. A call the tracers cannot type, such as one in a collection callback or in a Blade view, is then not selected through the relation.
+Loading a relation does run some of the related model's code: its casts, accessors and mutators, boot hooks and the `retrieved` method of its observers. Those are linked to each relation method that loads the model, so a change to a cast class or an accessor still selects the code, and the tests, that load the relation. A change to any other model method selects only the code that calls it, on both axes. A call the tracers cannot type, such as one on an untyped parameter or in a Blade view, is then not selected through the relation.
 
 The caller half walks up to six hops, like the report. A hop that only says where code lives does not count: a method to its class, a class's method to the trait or parent that runs it, and a model's casts to a cast class. An entry point that the report reaches within six hops only through a relation is not selected, even when a longer path without the relation exists.
 
@@ -107,16 +153,20 @@ A middleware that a middleware group runs is connected to no route in the graph.
 
 A test that builds a model through its factory runs the factory's code, and that code is not in `app/`. The caller half follows `factory` links from `X::factory` to what the factory runs: the members its `definition()` and `configure()` call, the factories of the models it creates for its attributes, and the code that runs when those models are built: casts, boot hooks, mutators and the create and save handlers of their observers. A test that imports `X` is then selected. A state method is not followed. These links do not count toward the impacted number or the risk level.
 
+A model event handler that another class registers, such as `Post::saved(...)` in a service provider's `boot()`, runs each time the model is saved. The caller half follows `model-event` links from the code the handler calls to the model, to its factory node, and, for a handler registered in a loop over model classes, to the subclasses of the closure's parameter type. A test that imports `Post`, or builds one through a factory, is then selected. The [coverage page](16-coverage.md) lists what counts as a registration.
+
+A test can also save the model through an action and name only the action. The caller half follows `model-write` links from a handler, an observer method or a boot hook to each method that writes the model: `$post->saveOrFail()`, `Post::create()`, `$user->posts()->create()`, `$post->delete()`. The value must have a type that richter can read, and a bulk write (`Post::query()->update()`) is left out, because Eloquent fires no event for it. So is a write that fires none, such as `saveQuietly()`.
+
 One consequence worth naming: for a controller change, the callers are `route::` nodes rather than app classes, so this axis contributes nothing and the entry-point axis carries the selection alone. That is correct, and it is why a controller diff selects so few tests by import.
 
 ## Classes the framework builds
 
 Laravel and packages run some app code that no app code calls. A query on a parent model returns child models, and a package builds an action that a provider registers by class name, such as `Fortify::createUsersUsing(CreateNewUser::class)`. No edge leads to that code, so richter cannot find the tests that run it.
 
-So a changed class makes the selection not determinable when both are true:
+So a changed class makes the selection not determinable when all three are true:
 
 - the class, or an app class it extends, extends, implements or uses a type from outside the app;
-- the change in this file reaches no entry point, tested or not, and no test imports a class it reaches.
+- the change in this file reaches no entry point, tested or not, and no test imports a class it reaches and uses a member that is on the way. A test that only names a factory or uses a support file does not count;
 - no app code outside the class builds it, with `new` or with a static call to a method the class declares, such as a named constructor.
 
 The reason names each such file. Any reach lifts it, because code that is reached and untested runs in no test. So a child model with its own unit test is selected through that test only, and a test that loads it through its parent is still missed. A class with no type from outside the app, such as a plain service, is not checked: code that nothing reaches there is taken as unused, and the selection stays determinable.
@@ -152,12 +202,17 @@ genuinely needs a dynamic dispatch keeps running its full suite, correctly.
 
 **A factory call clears its site when its return type is declared.** In
 `dispatch(SendInvoice::forOrder($order))`, PHP enforces the declared return type, so the dispatched
-job is that type or a subtype. Richter links the dispatcher to every dispatch target under the type and
-lists no site. The call can be `SomeClass::make()`, `$this->make()`, `self::make()`,
+job is that type or a subtype. Richter reads the `return` statements of the called method, and of the
+methods it calls, and links the dispatcher to the jobs they build: `return new SendInvoice($order)`
+links that job alone. When a `return` does not say which job it gives, richter links every dispatch
+target under the declared type. It then lists no site, unless one of those classes is no known dispatch
+target. The call can be `SomeClass::make()`, `$this->make()`, `self::make()`,
 `static::make()` or `SomeEnum::Case->job()`, written in the dispatch or bound once to a local above
 it. The declared type must name one app class, nullable or not. A union, a builtin, a vendor type
 such as `ShouldQueue`, or a missing type keeps the site. So does a type with no known dispatch target
-under it. To clear a factory site, declare the factory's return type.
+under it. To clear a factory site, declare the factory's return type. Richter does not see that a
+method replaces a job it takes by reference, so `$this->swap($job); return $job;` links only the job
+that `$job` held before.
 
 Seven shapes look unfollowable and are not counted, because none of them hides anything:
 
@@ -188,6 +243,13 @@ Seven shapes look unfollowable and are not counted, because none of them hides a
   a reference alias, a by-reference capture, a parameter of the same name, or a dynamic write anywhere
   in the method all leave the site listed, because the value reaching the dispatch is then no longer
   provable.
+
+  A call that sets how the job is queued is read through, on the local or on the `new`:
+  `dispatch($job->delay(5))` and `dispatch((new SomeJob(...))->onQueue('low'))` both dispatch the job,
+  because `onQueue()`, `onConnection()`, `onGroup()`, `allOnQueue()`, `allOnConnection()`, `delay()`,
+  `withoutDelay()`, `afterCommit()` and `beforeCommit()` return it. A job that declares one of these
+  itself keeps the site, and so does `chain()`. A closure that captures the local by value holds the same
+  job, so a dispatch inside it resolves too.
 - A batch of mapped jobs. `Bus::batch($items->map(fn ($i) => new SendInvoice($i))->all())` proves its
   own contents: `map()` returns one item per input item, so the callable's return type is the item
   type whatever the source collection held, and the graph already carries the edge from the `new`
@@ -388,11 +450,11 @@ tests/Feature/PostTest.php IS in the selection.
   - it imports App\Services\PostPublisher (a caller of the change)
 ```
 
-A test reached from a changed support file, factory, config file or seeder names that file: `it uses the changed support file tests/Support/BuildsPosts.php`.
+A test reached from a changed support file, factory, config file or seeder names that file: `it uses the changed support file tests/Support/BuildsPosts.php`. A test that reaches a class through a factory class or a support file says so: `it builds App\Models\Post through a factory class (a caller of the change)`, `it uses tests/Support/BuildsPosts.php, which imports App\Models\Post (a caller of the change)`. A test that calls a changed method by name names the method: `it calls App\Models\Post::publish() by name (a changed method)`.
 
 Every reason is listed, not the first one that matched — the useful question is usually whether *one* of the reasons is the weak one. An import reason says whether the class changed or merely calls the change, because those warrant different amounts of trust.
 
-The answer for a file that is not selected is deliberately bounded. There are four, and no fifth:
+The answer for a file that is not selected is deliberately bounded. There are five, and no sixth:
 
 ```text
 tests/Browser/PostTest.php is NOT in the selection.
@@ -411,9 +473,16 @@ tests/Feature/PriceTest.php is NOT in the selection.
 ```
 
 ```text
+tests/Unit/DigestTest.php is NOT in the selection.
+  - it imports or builds App\Services\Digest (a caller of the change), but uses no member that reaches
+    the change: build
+```
+
+```text
 tests/Feature/OrderTest.php is NOT in the selection.
   - no axis matched it: the diff did not change it, it references none of the 2 reached entry
-    point(s), and it imports none of the 7 class(es) the change involves.
+    point(s), it imports none of the 7 class(es) the change involves, and it calls none of the 1
+    changed method(s) by name.
 ```
 
 The third answer is for a changed file that tests reach by name, such as a fixture or a config file, when another file that names it makes the selection not determinable. It names that file: one the analysis cannot place, or a support file under `tests/` whose tests cannot be listed or that no test is seen to use.
@@ -422,7 +491,7 @@ The third answer also covers a test that the changed file reaches through an app
 
 A config file can withdraw the selection because nothing names one of its changed keys. The test that names another changed key then gets the third answer too, with the line `nothing names the changed key pricing.basic.limit, so its readers cannot be listed`.
 
-Past those four the honest answer is that the command does not know, and a diagnostic that guesses is worse than one that stops. A file the run never saw — including one that does not exist — gets the last answer, which is accurate.
+Past those five the honest answer is that the command does not know, and a diagnostic that guesses is worse than one that stops. A file the run never saw — including one that does not exist — gets the last answer, which is accurate.
 
 `--explain` takes `--json` for the same document as a sparse object: a key that does not apply is absent, never null. It cannot be combined with `--plain`, for the reason `--json` cannot: that output feeds `php artisan test $(…)`, where an extra line arrives as a file argument.
 

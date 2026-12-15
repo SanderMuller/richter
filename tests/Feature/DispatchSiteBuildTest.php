@@ -134,6 +134,7 @@ final class DispatchSiteBuildTest extends TestCase
     #[Test]
     public function a_factory_typed_as_an_abstract_job_fans_out_to_every_concrete_subtype(): void
     {
+        // The enum that builds the job is not in this project, so its body says nothing.
         $this->withExportJobs();
 
         $build = $this->buildWith('app/Services/Importer.php', <<<'PHP'
@@ -176,6 +177,100 @@ final class DispatchSiteBuildTest extends TestCase
     }
 
     #[Test]
+    public function a_factory_whose_body_names_the_job_links_that_job_only(): void
+    {
+        $this->withExportJobs();
+
+        $build = $this->buildWith('app/Services/Importer.php', <<<'PHP'
+            <?php declare(strict_types=1);
+
+            namespace App\Services;
+
+            use App\Jobs\Exports\CsvExportJob;
+            use App\Jobs\Exports\ExportJob;
+
+            final class Importer
+            {
+                public function run(): void
+                {
+                    $job = $this->make();
+                    dispatch($job);
+                }
+
+                private function make(): ExportJob
+                {
+                    return new CsvExportJob([]);
+                }
+            }
+            PHP);
+
+        $this->assertSame([], $build['unresolvedDispatchSites']);
+        $this->assertSame(['App\Jobs\Exports\CsvExportJob::handle'], $this->jobTargetsOf($build['edges'], 'App\Services\Importer::run'));
+    }
+
+    #[Test]
+    public function two_factories_with_the_same_declared_type_each_give_their_own_job(): void
+    {
+        $this->withExportJobs();
+        $build = $this->buildWith('app/Services/Importer.php', <<<'PHP'
+            <?php
+            namespace App\Services;
+            use App\Jobs\Exports\CsvExportJob;
+            use App\Jobs\Exports\ExportJob;
+            use App\Jobs\Exports\PdfExportJob;
+            final class Importer
+            {
+                public function a(): void { dispatch($this->csv()); }
+                public function b(): void { dispatch($this->pdf()); }
+                private function csv(): ExportJob { return new CsvExportJob([]); }
+                private function pdf(): ExportJob { return new PdfExportJob([]); }
+            }
+            PHP);
+        $this->assertSame(['App\Jobs\Exports\CsvExportJob::handle'], $this->jobTargetsOf($build['edges'], 'App\Services\Importer::a'));
+        $this->assertSame(['App\Jobs\Exports\PdfExportJob::handle'], $this->jobTargetsOf($build['edges'], 'App\Services\Importer::b'));
+    }
+
+    #[Test]
+    public function a_static_factory_is_read_on_the_class_it_names_and_not_on_the_dispatcher(): void
+    {
+        $this->withExportJobs();
+        $build = $this->buildWith('app/Services/Importer.php', <<<'PHP'
+            <?php
+            namespace App\Services;
+            use App\Jobs\Exports\CsvExportJob;
+            use App\Jobs\Exports\ExportJob;
+            use App\Jobs\Exports\PdfExportJob;
+            final class Importer
+            {
+                public function a(): void { dispatch(CsvExportJob::forRows([])); }
+                private function forRows(): ExportJob { return new PdfExportJob([]); }
+            }
+            PHP);
+        $this->assertSame(['App\Jobs\Exports\CsvExportJob::handle'], $this->jobTargetsOf($build['edges'], 'App\Services\Importer::a'));
+    }
+
+    #[Test]
+    public function a_factory_of_an_enum_case_is_read_on_the_enum_and_not_on_the_dispatcher(): void
+    {
+        $this->withExportJobs();
+        mkdir("{$this->projectRoot}/app/Enums", recursive: true);
+        copy(__DIR__ . '/../Fixtures/project/app/Enums/ExportFormat.php', "{$this->projectRoot}/app/Enums/ExportFormat.php");
+        $build = $this->buildWith('app/Services/Importer.php', <<<'PHP'
+            <?php
+            namespace App\Services;
+            use App\Enums\ExportFormat;
+            use App\Jobs\Exports\CsvExportJob;
+            use App\Jobs\Exports\ExportJob;
+            final class Importer
+            {
+                public function a(): void { dispatch(ExportFormat::Pdf->job([])); }
+                private function job(): ExportJob { return new CsvExportJob([]); }
+            }
+            PHP);
+        $this->assertContains('App\Jobs\Exports\PdfExportJob::handle', $this->jobTargetsOf($build['edges'], 'App\Services\Importer::a'));
+    }
+
+    #[Test]
     public function a_factory_typed_as_a_type_the_build_never_scanned_keeps_its_site(): void
     {
         // No export jobs in this project: the declared type is real, but its subtypes are unknown.
@@ -203,7 +298,14 @@ final class DispatchSiteBuildTest extends TestCase
     {
         // Bound in the container to a class outside app/, so no scanned class implements it.
         mkdir("{$this->projectRoot}/app/Contracts", recursive: true);
-        file_put_contents("{$this->projectRoot}/app/Contracts/Exportable.php", "<?php\nnamespace App\\Contracts;\ninterface Exportable\n{\n    public function handle(): void;\n}\n");
+        file_put_contents("{$this->projectRoot}/app/Contracts/Exportable.php", <<<'PHP'
+            <?php
+            namespace App\Contracts;
+            interface Exportable
+            {
+                public function handle(): void;
+            }
+            PHP);
 
         $build = $this->buildWith('app/Services/Importer.php', <<<'PHP'
             <?php declare(strict_types=1);
@@ -266,8 +368,25 @@ final class DispatchSiteBuildTest extends TestCase
     {
         mkdir("{$this->projectRoot}/app/Contracts", recursive: true);
         mkdir("{$this->projectRoot}/app/Enums", recursive: true);
-        file_put_contents("{$this->projectRoot}/app/Contracts/Exportable.php", "<?php\nnamespace App\\Contracts;\ninterface Exportable\n{\n    public function handle(): void;\n}\n");
-        file_put_contents("{$this->projectRoot}/app/Enums/Cleanup.php", "<?php\nnamespace App\\Enums;\nuse App\\Contracts\\Exportable;\nenum Cleanup implements Exportable\n{\n    case Daily;\n\n    public function handle(): void {}\n}\n");
+        file_put_contents("{$this->projectRoot}/app/Contracts/Exportable.php", <<<'PHP'
+            <?php
+            namespace App\Contracts;
+            interface Exportable
+            {
+                public function handle(): void;
+            }
+            PHP);
+        file_put_contents("{$this->projectRoot}/app/Enums/Cleanup.php", <<<'PHP'
+            <?php
+            namespace App\Enums;
+            use App\Contracts\Exportable;
+            enum Cleanup implements Exportable
+            {
+                case Daily;
+
+                public function handle(): void {}
+            }
+            PHP);
 
         $build = $this->buildWith('app/Services/Importer.php', <<<'PHP'
             <?php declare(strict_types=1);
@@ -350,9 +469,24 @@ final class DispatchSiteBuildTest extends TestCase
         mkdir("{$this->projectRoot}/app/Contracts", recursive: true);
         mkdir("{$this->projectRoot}/app/Jobs", recursive: true);
         mkdir("{$this->projectRoot}/app/Models", recursive: true);
-        file_put_contents("{$this->projectRoot}/app/Contracts/Exportable.php", "<?php\nnamespace App\\Contracts;\ninterface Exportable {}\n");
-        file_put_contents("{$this->projectRoot}/app/Jobs/SyncJob.php", "<?php\nnamespace App\\Jobs;\nfinal class SyncJob implements \\App\\Contracts\\Exportable\n{\n    public function handle(): void {}\n}\n");
-        file_put_contents("{$this->projectRoot}/app/Models/Post.php", "<?php\nnamespace App\\Models;\nfinal class Post implements \\App\\Contracts\\Exportable {}\n");
+        file_put_contents("{$this->projectRoot}/app/Contracts/Exportable.php", <<<'PHP'
+            <?php
+            namespace App\Contracts;
+            interface Exportable {}
+            PHP);
+        file_put_contents("{$this->projectRoot}/app/Jobs/SyncJob.php", <<<'PHP'
+            <?php
+            namespace App\Jobs;
+            final class SyncJob implements \App\Contracts\Exportable
+            {
+                public function handle(): void {}
+            }
+            PHP);
+        file_put_contents("{$this->projectRoot}/app/Models/Post.php", <<<'PHP'
+            <?php
+            namespace App\Models;
+            final class Post implements \App\Contracts\Exportable {}
+            PHP);
 
         $build = $this->buildWith('app/Services/Importer.php', <<<'PHP'
             <?php declare(strict_types=1);
@@ -383,7 +517,14 @@ final class DispatchSiteBuildTest extends TestCase
     public function a_named_constructor_whose_family_is_restored_keeps_its_edge(): void
     {
         $this->withExportJobs();
-        file_put_contents("{$this->projectRoot}/app/Services/Copier.php", "<?php\nnamespace App\\Services;\nfinal class Copier\n{\n    public function make(): object { return new class extends \\App\\Jobs\\Exports\\CsvExportJob {}; }\n}\n");
+        file_put_contents("{$this->projectRoot}/app/Services/Copier.php", <<<'PHP'
+            <?php
+            namespace App\Services;
+            final class Copier
+            {
+                public function make(): object { return new class extends \App\Jobs\Exports\CsvExportJob {}; }
+            }
+            PHP);
 
         $build = $this->buildWith('app/Services/Importer.php', <<<'PHP'
             <?php declare(strict_types=1);

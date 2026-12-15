@@ -2,14 +2,9 @@
 
 namespace SanderMuller\Richter\Tests\Feature;
 
-use Illuminate\Contracts\Process\ProcessResult;
-use Illuminate\Process\PendingProcess;
-use Illuminate\Support\Facades\Artisan;
-use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Route;
 use PHPUnit\Framework\Attributes\Test;
-use SanderMuller\Richter\Tests\Support\FakesGit;
+use SanderMuller\Richter\Tests\Support\SelectsForWrittenCode;
 use SanderMuller\Richter\Tests\TestCase;
 
 /**
@@ -19,70 +14,7 @@ use SanderMuller\Richter\Tests\TestCase;
  */
 final class FrameworkBuiltClassSelectionTest extends TestCase
 {
-    use FakesGit;
-
-    /** @var list<string> */
-    private array $written = [];
-
-    protected function tearDown(): void
-    {
-        foreach (array_reverse($this->written) as $file) {
-            File::delete(base_path($file));
-        }
-
-        foreach (['app/Actions', 'app/Services', 'app/Http/Requests', 'app/Collections', 'app/Support'] as $dir) {
-            File::deleteDirectory(base_path($dir));
-        }
-
-        parent::tearDown();
-    }
-
-    private function write(string $file, string $source): void
-    {
-        File::ensureDirectoryExists(dirname(base_path($file)));
-        File::put(base_path($file), $source);
-        $this->written[] = $file;
-    }
-
-    /** @param  array<string, array{0: string, 1: string}>  $changes  file => [base, head]; each pair differs in one line */
-    private function change(array $changes): void
-    {
-        $diff = '';
-
-        foreach ($changes as $file => [$base, $head]) {
-            $this->write($file, $head);
-            $baseLines = explode("\n", $base);
-            $headLines = explode("\n", $head);
-            $line = 0;
-
-            while ($baseLines[$line] === $headLines[$line]) {
-                ++$line;
-            }
-
-            $number = $line + 1;
-            $diff .= "diff --git a/{$file} b/{$file}\n--- a/{$file}\n+++ b/{$file}\n@@ -{$number},1 +{$number},1 @@\n-{$baseLines[$line]}\n+{$headLines[$line]}\n";
-        }
-
-        $bases = array_map(static fn (array $pair): string => $pair[0], $changes);
-
-        $this->fakeGit([
-            '*merge-base*' => Process::result("abc123\n"),
-            '*show-prefix*' => Process::result(),
-            '*show*' => static function (PendingProcess $process) use ($bases): ProcessResult {
-                $command = is_array($process->command) ? implode(' ', $process->command) : (string) $process->command;
-
-                foreach ($bases as $file => $base) {
-                    if (str_contains($command, $file)) {
-                        return Process::result($base);
-                    }
-                }
-
-                return Process::result(errorOutput: 'bad object', exitCode: 128);
-            },
-            '*status*' => Process::result(''),
-            '*diff*' => Process::result($diff),
-        ]);
-    }
+    use SelectsForWrittenCode;
 
     /** @param  list<array{0: string, 1: string, 2: string}>  $routes  uri, action source, name */
     private function routes(array $routes): void
@@ -95,24 +27,6 @@ final class FrameworkBuiltClassSelectionTest extends TestCase
         }
 
         $this->write('routes/web.php', $web);
-    }
-
-    /** @return array{exit: int, tests: list<string>, reasons: list<string>} */
-    private function select(): array
-    {
-        $this->withoutMockingConsoleOutput();
-        $exit = Artisan::call('richter:affected-tests', ['--base' => 'some-base', '--json' => true, '--no-cache' => true]);
-        $output = Artisan::output();
-        $document = json_decode(substr($output, (int) strpos($output, '{')), associative: true);
-        $this->assertIsArray($document);
-        $this->assertIsArray($document['tests'] ?? null);
-        $this->assertIsArray($document['reasons'] ?? null);
-
-        return [
-            'exit' => $exit,
-            'tests' => array_values(array_filter($document['tests'], is_string(...))),
-            'reasons' => array_values(array_filter($document['reasons'], is_string(...))),
-        ];
     }
 
     /** A garage page that loads its vehicles, some of which are cars. */
@@ -280,5 +194,24 @@ final class FrameworkBuiltClassSelectionTest extends TestCase
         require_once base_path('app/Collections/TagCollection.php');
 
         $this->assertSame(2, $this->select()['exit']);
+    }
+
+    #[Test]
+    public function a_test_that_imports_a_caller_and_runs_none_of_the_calls_does_not_lift_the_veto(): void
+    {
+        $this->write('app/Services/LabelPrinter.php', "<?php\nnamespace App\\Services;\n\nuse App\\Support\\Badge;\n\nfinal class LabelPrinter\n{\n    public function printBadge(Badge \$badge): string\n    {\n        return \$badge->toResponse(null);\n    }\n\n    public function name(): string\n    {\n        return 'printer';\n    }\n}\n");
+        $this->write('tests/Unit/LabelPrinterTest.php', "<?php\nuse App\\Services\\LabelPrinter;\nit('has a name', fn () => expect(new LabelPrinter()->name())->toBe('printer'));\n");
+        require_once base_path('app/Services/LabelPrinter.php');
+        $badge = static fn (string $text): string => "<?php\nnamespace App\\Support;\n\nuse Illuminate\\Contracts\\Support\\Responsable;\n\nfinal class Badge implements Responsable\n{\n    public function toResponse(\$request): string\n    {\n        return '{$text}';\n    }\n}\n";
+        $this->change(['app/Support/Badge.php' => [$badge('old'), $badge('new')]]);
+
+        // Still selected: with the veto in place, every import of a caller counts.
+        $result = $this->select();
+        $this->assertSame(2, $result['exit']);
+        $this->assertSame(['tests/Unit/LabelPrinterTest.php'], $result['tests']);
+
+        $this->write('tests/Unit/LabelPrinterTest.php', "<?php\nuse App\\Services\\LabelPrinter;\nit('prints', fn () => expect(new LabelPrinter()->printBadge(mock()))->toBe('new'));\n");
+
+        $this->assertSame(['exit' => 0, 'tests' => ['tests/Unit/LabelPrinterTest.php'], 'reasons' => []], $this->select());
     }
 }

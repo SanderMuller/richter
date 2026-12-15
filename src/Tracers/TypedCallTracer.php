@@ -1,0 +1,136 @@
+<?php declare(strict_types=1);
+
+namespace SanderMuller\Richter\Tracers;
+
+use PhpParser\Node\Stmt\ClassLike;
+use PhpParser\Node\Stmt\Use_;
+use SanderMuller\Richter\Graph\CodeGraphBuilder;
+use SanderMuller\Richter\Graph\InstanceCallResolution;
+use SanderMuller\Richter\Support\AppFiles;
+use SanderMuller\Richter\Support\ImportedNames;
+use SanderMuller\Richter\Support\RelationIndex;
+use SanderMuller\Richter\Support\Types\ClassTypeIndex;
+use SanderMuller\Richter\Support\Types\ReceiverType;
+use SanderMuller\Richter\Support\Types\ReturnedClasses;
+use SanderMuller\Richter\Support\Types\TypeReader;
+use SanderMuller\Richter\Support\Types\TypeResolver;
+use SanderMuller\Richter\Support\Types\TypeTerm;
+
+/**
+ * A call on a value whose class the code states somewhere else than at the call: a typed parameter or
+ * property, a local, a `foreach` value, an enum case, the result of another call.
+ * {@see InstanceCallEdgeTracer} draws the two shapes that need no type (`$this->x()`, `new Foo()->x()`).
+ * Without this lane a method that is only called on a typed value reads as called by nothing.
+ *
+ * The types come from what is written, never from a guess: declarations, docblocks, `instanceof`, a
+ * relation's `hasMany(Comment::class)`, and the `@return` docblocks of Laravel's own query methods.
+ * A value the code binds twice, or types as a union, can be either class, and each gets its edge.
+ *
+ * Emits `instance-call` to `Class::method`, which {@see InstanceCallResolution} keeps when the app
+ * declares the method, and `loads-relation` when the method is a relation. A scope called on a query
+ * links the scope method.
+ *
+ * A call that saves or deletes a model runs the handlers of its model events, with no call to trace.
+ * {@see ModelWrites} turns each such call into edges.
+ *
+ * Cross-file, so it accumulates via {@see collect()} across the consolidated AST pass in
+ * {@see CodeGraphBuilder} and answers after it.
+ *
+ * @internal
+ */
+final class TypedCallTracer
+{
+    private readonly ClassTypeIndex $classes;
+
+    /** @var array<string, list<array{on: TypeTerm, method: string, onThis: bool}>> calling member => its calls */
+    private array $calls = [];
+
+    public function __construct()
+    {
+        $this->classes = new ClassTypeIndex();
+    }
+
+    /**
+     * @param  list<ClassLike>  $classLikes  every class-like in one file, any depth
+     * @param  list<Use_>  $uses  the file's imports, for the names in its docblocks
+     */
+    public function collect(array $classLikes, array $uses): void
+    {
+        $aliases = ImportedNames::aliases($uses);
+
+        foreach ($classLikes as $node) {
+            $fqcn = $node->namespacedName?->toString();
+
+            if ($fqcn === null) {
+                continue;
+            }
+
+            $reader = new TypeReader($aliases, (string) $node->namespacedName?->slice(0, -1)?->toString());
+            $this->classes->collect($node, $fqcn, $reader);
+
+            foreach ($node->getMethods() as $method) {
+                $body = TypedCallCollector::read($method, $fqcn, $reader);
+
+                if ($body->calls !== []) {
+                    $this->calls["{$fqcn}::{$method->name->toString()}"] = $body->calls;
+                }
+
+                // Only a method that declares an app type can give a dispatch its job.
+                if ($method->stmts !== null && $reader->native($method->returnType) !== []) {
+                    $this->classes->collectReturned($fqcn, $method->name->toString(), $body->returned());
+                }
+            }
+        }
+    }
+
+    /** What the collected methods really return, for a dispatch of a method's result. */
+    public function returnedClasses(RelationIndex $relations, ClassHierarchyTracer $hierarchy): ReturnedClasses
+    {
+        return new ReturnedClasses($this->classes, new TypeResolver($this->classes, $relations), $hierarchy);
+    }
+
+    /** @return list<array{source: string, target: string, type: string}> */
+    public function edges(RelationIndex $relations): array
+    {
+        $resolver = new TypeResolver($this->classes, $relations);
+        $edges = [];
+
+        foreach ($this->calls as $source => $calls) {
+            foreach ($calls as $call) {
+                foreach ($resolver->typesOf($call['on']) as $type) {
+                    $edges[] = $call['onThis'] ? null : $this->callEdge($source, $type, $call['method'], $relations);
+                    $edges[] = ModelWrites::marker($source, $type, $call['method']);
+                }
+            }
+        }
+
+        return AppFiles::dedupeEdges(array_values(array_filter($edges, is_array(...))), byType: true);
+    }
+
+    /** @return array{source: string, target: string, type: string}|null */
+    private function callEdge(string $source, ReceiverType $type, string $method, RelationIndex $relations): ?array
+    {
+        if ($type->kind === ReceiverType::MANY) {
+            return null;
+        }
+
+        if ($type->kind !== ReceiverType::OBJECT) {
+            $scope = $relations->scopeOf($type->class, $method);
+
+            return $scope === null ? null : ['source' => $source, 'target' => $scope, 'type' => 'instance-call'];
+        }
+
+        $relation = $relations->relationOf($type->class, $method);
+
+        if ($relation !== null) {
+            return ['source' => $source, 'target' => "{$relation['owner']}::{$method}", 'type' => 'loads-relation'];
+        }
+
+        $target = "{$type->class}::{$method}";
+
+        // Recursion is not reach, as in InstanceCallEdgeTracer.
+        return $target === $source || $this->classes->returnOf($type->class, $method) === null
+            ? null
+            : ['source' => $source, 'target' => $target, 'type' => 'instance-call'];
+    }
+}

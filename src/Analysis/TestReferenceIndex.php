@@ -64,6 +64,8 @@ final class TestReferenceIndex
 
     private readonly SelectionOnlyTests $selectionOnly;
 
+    private readonly MemberMentions $mentions;
+
     /** @param  string|null  $projectRoot  where an include by `base_path()` is read ({@see InertIncludes}) */
     public function __construct(?string $projectRoot = null)
     {
@@ -71,6 +73,7 @@ final class TestReferenceIndex
         $this->helperCalls = new TestHelperCalls();
         $this->selectionOnly = new SelectionOnlyTests();
         $this->factories = new FactoryReferences();
+        $this->mentions = new MemberMentions($this->supportUsers, $projectRoot);
     }
 
     /**
@@ -181,6 +184,7 @@ final class TestReferenceIndex
             $this->supportUsers->add($source, $file);
             $this->factories->add($source, $file);
             $this->selectionOnly->add($source, $file);
+            $this->mentions->add($source, $file);
         }
     }
 
@@ -359,6 +363,48 @@ final class TestReferenceIndex
     }
 
     /**
+     * The test files that name a factory class which builds this model, such as a test that calls
+     * `PostFactory::new()` and never names `Post`.
+     *
+     * @internal richter's own analyzers call it; it can change in a minor release
+     *
+     * @return list<string>
+     */
+    public function testsNamingFactoryOf(string $model): array
+    {
+        return $this->factories->testsNamingFactoryOf($model);
+    }
+
+    /**
+     * The test files that call a method of this name on something other than the test itself, such
+     * as `$post->publish()`. For test selection only: {@see ChangedMethodNames} decides which names
+     * can mean one method.
+     *
+     * @internal richter's own analyzers call it; it can change in a minor release
+     *
+     * @return list<string>
+     */
+    public function testsCalling(string $method): array
+    {
+        return $this->helperCalls->testsCalling($method);
+    }
+
+    /**
+     * The tests of the list that use one of these member names, themselves or through a support file
+     * ({@see MemberMentions}). For test selection only.
+     *
+     * @internal richter's own analyzers call it; it can change in a minor release
+     *
+     * @param  list<string>  $tests
+     * @param  non-empty-list<string>  $names
+     * @return list<string>
+     */
+    public function testsMentioning(array $tests, array $names): array
+    {
+        return $this->mentions->among($tests, $names);
+    }
+
+    /**
      * The test files importing an `App\` class — always determinable (imports are a pure text
      * scan), so no tri-state. This is `affected-tests`' second selection axis: a unit test that
      * exercises a changed class directly never references an entry point.
@@ -480,6 +526,7 @@ final class TestReferenceIndex
      * Only a conventionally-named test file counts as a reference. Shared with
      * {@see AffectedTests}, which filters the same way and for the same reason: a helper, trait or
      * fixture under tests/ imports app classes too, and it proves nothing about behaviour.
+     * {@see ImportAxis} counts such a file for the tests that use it.
      *
      * @param  list<string>  $files
      * @return list<string>

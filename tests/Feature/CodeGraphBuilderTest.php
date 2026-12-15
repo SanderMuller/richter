@@ -282,9 +282,14 @@ final class CodeGraphBuilderTest extends TestCase
     }
 
     #[Test]
-    public function a_relation_links_to_the_observer_of_the_model_it_loads(): void
+    public function a_method_that_writes_a_model_links_to_the_observer_methods_the_write_runs(): void
     {
-        $this->assertSame('hydrates', $this->directCallersOf('App\\Observers\\CommentObserver')['App\\Models\\Post::comments'] ?? null);
+        $this->assertSame('model-write', $this->directCallersOf('App\\Observers\\CommentObserver::forceDeleting')['App\\Models\\Comment::archive'] ?? null);
+        $this->assertArrayNotHasKey('App\\Models\\Comment::archive', $this->directCallersOf('App\\Observers\\CommentObserver::saving'));
+        // Loading the relation saves nothing, and the marker that says `archive()` writes `Comment` is
+        // taken out of the graph.
+        $this->assertArrayNotHasKey('App\\Models\\Post::comments', $this->directCallersOf('App\\Observers\\CommentObserver'));
+        $this->assertArrayNotHasKey('App\\Models\\Comment::archive', $this->directCallersOf('App\\Models\\Comment'));
     }
 
     #[Test]

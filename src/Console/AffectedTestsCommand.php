@@ -248,7 +248,7 @@ final class AffectedTestsCommand extends Command
      * "run the full suite" from an undeterminable run, and asking why one file was picked must never
      * change what the command says about the whole diff.
      *
-     * @param  array{test: string, selected: bool, determinable: bool, reasons?: list<array{axis: string, node?: string, class?: string, origin?: string, file?: string, via?: string}>, notSelected?: string, excludedBy?: string, withheld?: list<array{file: string, via: string, blockers: list<array{file: string, cause: string}>, reader?: string}>, entryPointsConsidered: int, classesConsidered: int}  $explanation
+     * @param  array{test: string, selected: bool, determinable: bool, reasons?: list<array{axis: string, node?: string, class?: string, origin?: string, file?: string, via?: string}>, notSelected?: string, excludedBy?: string, withheld?: list<array{file: string, via: string, blockers: list<array{file: string, cause: string}>, reader?: string}>, unusedImports?: list<array{class: string, origin: string, members: list<string>}>, entryPointsConsidered: int, classesConsidered: int, methodsConsidered: int}  $explanation
      * @param  array{determinable: bool, reasons: list<string>, ...}  $selection
      */
     private function explain(bool $json, array $explanation, array $selection, bool $diffPathsGiven): int
@@ -294,12 +294,18 @@ final class AffectedTestsCommand extends Command
             }
         }
 
+        foreach ($explanation['unusedImports'] ?? [] as $import) {
+            [$kind, $members] = $import['origin'] === 'changed' ? ['a changed class', 'changed or reaches the change'] : ['a caller of the change', 'reaches the change'];
+            $this->line("  - it imports or builds {$import['class']} ({$kind}), but uses no member that {$members}: " . implode(', ', $import['members']));
+        }
+
         if (($explanation['notSelected'] ?? null) === 'no-axis-matched') {
             $this->line(sprintf(
-                '  - no axis matched it: %s did not change it, it references none of the %d reached entry point(s), and it imports none of the %d class(es) the change involves.',
+                '  - no axis matched it: %s did not change it, it references none of the %d reached entry point(s), it imports none of the %d class(es) the change involves, and it calls none of the %d changed method(s) by name.',
                 $diffPathsGiven ? 'the diff under --diff-path' : 'the diff',
                 $explanation['entryPointsConsidered'],
                 $explanation['classesConsidered'],
+                $explanation['methodsConsidered'],
             ));
         }
 
@@ -328,6 +334,12 @@ final class AffectedTestsCommand extends Command
             return $node === null ? 'it references a reached entry point' : "it references entry point {$node}";
         }
 
+        if ($reason['axis'] === SelectionProvenance::AXIS_METHOD_CALL) {
+            $node = $reason['node'] ?? 'a changed method';
+
+            return "it calls {$node}() by name (a changed method)";
+        }
+
         if ($reason['axis'] === SelectionProvenance::AXIS_UNREAD_FILE) {
             $file = $reason['file'] ?? 'a changed file';
 
@@ -350,7 +362,18 @@ final class AffectedTestsCommand extends Command
             default => 'a caller of the change',
         };
 
-        return $class === null ? "it imports {$kind}" : "it imports {$class} ({$kind})";
+        if ($class === null) {
+            return "it imports {$kind}";
+        }
+
+        $support = $reason['file'] ?? 'a support file';
+
+        return match ($reason['via'] ?? '') {
+            'factory' => "it builds {$class} through a factory class ({$kind})",
+            'support' => "it uses {$support}, which imports {$class} ({$kind})",
+            'support-factory' => "it uses {$support}, which builds {$class} through a factory class ({$kind})",
+            default => "it imports {$class} ({$kind})",
+        };
     }
 
     /**

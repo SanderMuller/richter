@@ -7,6 +7,7 @@ use PhpParser\NodeFinder;
 use PHPUnit\Framework\Attributes\Test;
 use SanderMuller\Richter\Support\AppFiles;
 use SanderMuller\Richter\Support\HydrationSurface;
+use SanderMuller\Richter\Support\ModelObservers;
 use SanderMuller\Richter\Tests\TestCase;
 
 final class HydrationSurfaceTest extends TestCase
@@ -108,33 +109,23 @@ final class HydrationSurfaceTest extends TestCase
     }
 
     #[Test]
-    public function a_relation_links_to_each_observer_of_the_model_it_returns(): void
+    public function a_relation_links_to_the_retrieved_handler_of_the_observers_of_the_model_it_loads(): void
     {
-        $edges = HydrationSurface::observerEdges([], [
-            ['source' => 'App\\Models\\Comment', 'target' => 'App\\Observers\\CommentObserver', 'type' => 'model-to-observer'],
+        // Loading fires `retrieved` only. A save through the relation is linked from the method that saves.
+        $inheritance = [
+            'App\\Models\\Comment' => ['parent' => 'App\\Models\\Entry', 'declared' => []],
+            'App\\Observers\\CommentObserver' => ['parent' => 'App\\Observers\\EntryObserver', 'declared' => ['saved']],
+            'App\\Observers\\EntryObserver' => ['parent' => null, 'declared' => ['retrieved', 'deleted']],
+        ];
+        $edges = [
+            ['source' => 'App\\Models\\Entry', 'target' => 'App\\Observers\\CommentObserver', 'type' => 'model-to-observer'],
             ['source' => 'App\\Models\\Post::comments', 'target' => 'App\\Models\\Comment', 'type' => 'relation-to-model'],
             ['source' => 'App\\Models\\Comment::post', 'target' => 'App\\Models\\Post', 'type' => 'relation-to-model'],
-        ]);
+        ];
 
         $this->assertSame([
-            ['source' => 'App\\Models\\Post::comments', 'target' => 'App\\Observers\\CommentObserver', 'type' => 'hydrates'],
-        ], $edges);
-    }
-
-    #[Test]
-    public function a_relation_links_to_the_observer_of_a_parent_model(): void
-    {
-        $edges = HydrationSurface::observerEdges(
-            ['App\\Models\\Comment' => ['parent' => 'App\\Models\\Entry', 'declared' => []]],
-            [
-                ['source' => 'App\\Models\\Entry', 'target' => 'App\\Observers\\EntryObserver', 'type' => 'model-to-observer'],
-                ['source' => 'App\\Models\\Post::comments', 'target' => 'App\\Models\\Comment', 'type' => 'relation-to-model'],
-            ],
-        );
-
-        $this->assertSame([
-            ['source' => 'App\\Models\\Post::comments', 'target' => 'App\\Observers\\EntryObserver', 'type' => 'hydrates'],
-        ], $edges);
+            ['source' => 'App\\Models\\Post::comments', 'target' => 'App\\Observers\\EntryObserver::retrieved', 'type' => 'hydrates'],
+        ], HydrationSurface::observerEdges(new ModelObservers($edges, $inheritance), $edges));
     }
 
     #[Test]

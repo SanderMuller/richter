@@ -2,6 +2,7 @@
 
 namespace SanderMuller\Richter\Tests\Feature;
 
+use Composer\InstalledVersions;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\File;
 use PHPUnit\Framework\Attributes\Test;
@@ -37,10 +38,7 @@ final class GraphCacheFingerprintTest extends TestCase
 
     protected function tearDown(): void
     {
-        File::delete($this->project . '/app/Alpha.php');
-        File::delete($this->project . '/app/Beta.php');
-        @rmdir($this->project . '/app');
-        @rmdir($this->project);
+        File::deleteDirectory($this->project);
         parent::tearDown();
     }
 
@@ -57,6 +55,27 @@ final class GraphCacheFingerprintTest extends TestCase
         // A fresh instance content-hashes from scratch; the stat-cached value must equal it exactly.
         $cold = new GraphCache(new CodeGraphBuilder())->fingerprint($this->project);
         $this->assertSame($first, $cold, 'the stat cache must not change the fingerprint value');
+    }
+
+    /** The graph follows calls through the docblocks of the installed version, and `vendor/` is not hashed. */
+    #[Test]
+    public function the_laravel_version_is_an_input(): void
+    {
+        $record = new GraphCache(new CodeGraphBuilder())->inputRecord($this->project);
+
+        $this->assertStringContainsString('"laravel":"' . InstalledVersions::getVersion('laravel/framework') . '"', $record['nonFile']['config']);
+    }
+
+    /** The graph holds what each model factory runs. */
+    #[Test]
+    public function a_model_factory_is_an_input(): void
+    {
+        File::ensureDirectoryExists($this->project . '/database/factories');
+        File::put($this->project . '/database/factories/AlphaFactory.php', "<?php\n");
+
+        $record = new GraphCache(new CodeGraphBuilder())->inputRecord($this->project);
+
+        $this->assertArrayHasKey('database/factories/AlphaFactory.php', $record['files']);
     }
 
     #[Test]

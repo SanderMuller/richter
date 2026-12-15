@@ -130,10 +130,8 @@ final class StaticAndInheritedEdgesTest extends TestCase
     public function a_method_no_static_call_names_stays_unread_by_default(): void
     {
         // `ReportRegistry::sweep()` is called from nowhere, so the default scope never reads its
-        // body and the service it calls is reachable from nothing.
-        $callers = array_column(new ImpactAnalyzer($this->graph())->impact(self::SWEEP_SERVICE . '::run')['callers'], 'node');
-
-        $this->assertNotContains(self::REGISTRY . '::sweep', $callers);
+        // body. The typed-call lane still links the call it makes on a local.
+        $this->assertNotContains(self::SWEEP_SERVICE . '::run', $this->walkedFrom($this->graph(), self::REGISTRY . '::sweep'));
     }
 
     #[Test]
@@ -142,9 +140,8 @@ final class StaticAndInheritedEdgesTest extends TestCase
         config()->set('richter.second_hop', 'class');
 
         $graph = new CodeGraphBuilder()->build($this->acmeProjectPath());
-        $callers = array_column(new ImpactAnalyzer($graph)->impact(self::SWEEP_SERVICE . '::run')['callers'], 'node');
 
-        $this->assertContains(self::REGISTRY . '::sweep', $callers);
+        $this->assertContains(self::SWEEP_SERVICE . '::run', $this->walkedFrom($graph, self::REGISTRY . '::sweep'));
     }
 
     #[Test]
@@ -155,9 +152,8 @@ final class StaticAndInheritedEdgesTest extends TestCase
         config()->set('richter.second_hop', 'class');
 
         $graph = new CodeGraphBuilder()->build($this->acmeProjectPath());
-        $callers = array_column(new ImpactAnalyzer($graph)->impact(self::SETTINGS_PARENT . '::assemble')['callers'], 'node');
 
-        $this->assertContains(self::REGISTRY . '::boot', $callers);
+        $this->assertContains(self::SETTINGS_SUBCLASS . '::assemble', $this->walkedFrom($graph, self::REGISTRY . '::boot'));
     }
 
     #[Test]
@@ -166,9 +162,22 @@ final class StaticAndInheritedEdgesTest extends TestCase
         config()->set('richter.second_hop', false);
 
         $graph = new CodeGraphBuilder()->build($this->acmeProjectPath());
-        $callers = array_column(new ImpactAnalyzer($graph)->impact(self::SETTINGS_PARENT . '::assemble')['callers'], 'node');
 
-        $this->assertNotContains(self::REGISTRY . '::boot', $callers);
+        $this->assertSame([], $this->walkedFrom($graph, self::REGISTRY . '::boot'));
+    }
+
+    /**
+     * The calls that the second-hop walk read in a method's body. The walk types them
+     * `service`. An edge of another type comes from another lane and is left out.
+     *
+     * @return list<string>
+     */
+    private function walkedFrom(CodeGraph $graph, string $member): array
+    {
+        return array_values(array_column(array_filter(
+            $graph->toArray()['edges'],
+            static fn (array $edge): bool => $edge['source'] === $member && $edge['type'] === 'service',
+        ), 'target'));
     }
 
     /** Built once per process: the build runs Brain plus every tracer over the fixture tree. */

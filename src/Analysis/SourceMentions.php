@@ -32,6 +32,28 @@ final class SourceMentions
     public static function in(string $projectRoot, array $patterns, array $also = []): array
     {
         $found = array_fill_keys(array_keys($patterns), []);
+
+        foreach ($patterns === [] ? [] : self::files($projectRoot, $also) as $relative) {
+            $source = (string) file_get_contents("{$projectRoot}/{$relative}");
+
+            foreach ($patterns as $id => $pattern) {
+                if (preg_match($pattern, $source) === 1) {
+                    $found[$id][] = $relative;
+                }
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * Every PHP file the application and its tests are made of.
+     *
+     * @param  list<string>  $also  {@see in()}
+     * @return list<string> project-relative paths
+     */
+    public static function files(string $projectRoot, array $also = []): array
+    {
         $directories = [];
         $files = [];
 
@@ -51,10 +73,6 @@ final class SourceMentions
             }
         }
 
-        if ($patterns === []) {
-            return $found;
-        }
-
         if ($directories !== []) {
             $finder = Finder::create()->files()->in(array_map(static fn (string $directory): string => "{$projectRoot}/{$directory}", $directories))->name('*.php')->sortByName();
 
@@ -63,21 +81,7 @@ final class SourceMentions
             }
         }
 
-        foreach (array_unique($files) as $relative) {
-            // Generated manifests, not source.
-            if (str_starts_with($relative, 'bootstrap/cache/')) {
-                continue;
-            }
-
-            $source = (string) file_get_contents("{$projectRoot}/{$relative}");
-
-            foreach ($patterns as $id => $pattern) {
-                if (preg_match($pattern, $source) === 1) {
-                    $found[$id][] = $relative;
-                }
-            }
-        }
-
-        return $found;
+        // Generated manifests, not source.
+        return array_values(array_filter(array_unique($files), static fn (string $file): bool => ! str_starts_with($file, 'bootstrap/cache/')));
     }
 }

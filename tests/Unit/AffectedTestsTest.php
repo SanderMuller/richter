@@ -3,6 +3,7 @@
 namespace SanderMuller\Richter\Tests\Unit;
 
 use App\Models\Post;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Route;
 use PHPUnit\Framework\Attributes\Test;
 use SanderMuller\Richter\Analysis\AffectedTests;
@@ -516,6 +517,88 @@ final class AffectedTestsTest extends TestCase
 
         $this->assertTrue($selection['determinable']);
         $this->assertSame([], $selection['tests']);
+    }
+
+    #[Test]
+    public function a_support_trait_that_imports_a_reached_class_selects_the_tests_that_use_it(): void
+    {
+        // The trait builds the object and its users never name the class. A trait a Pest directory
+        // call binds has users the scan cannot list: it adds nothing and blocks nothing.
+        $index = new TestReferenceIndex();
+        $index->addSource("<?php\nnamespace Tests\\Support;\nuse App\\Services\\X;\ntrait BuildsX\n{\n    protected function x(): X { return new X(); }\n}\n", 'tests/Support/BuildsX.php');
+        $index->addSource("<?php\nnamespace Tests\\Feature;\nfinal class UsesXTest extends \\Tests\\TestCase\n{\n    use \\Tests\\Support\\BuildsX;\n}\n", 'tests/Feature/UsesXTest.php');
+        $index->addSource("<?php\nnamespace Tests\\Feature;\nfinal class OtherTest extends \\Tests\\TestCase\n{\n}\n", 'tests/Feature/OtherTest.php');
+        $index->addSource("<?php\nnamespace Tests\\Support;\nuse App\\Services\\X;\ntrait AppliesX {}\n", 'tests/Support/AppliesX.php');
+        $index->addSource("<?php\nuses(Tests\\Support\\AppliesX::class)->in('Feature');\n", 'tests/Pest.php');
+
+        $selection = AffectedTests::select($this->detectResult([]), [$this->changed('app/Services/X.php', 'App\Services\X')], $index, unresolvedDispatchSites: [], provenance: $provenance);
+
+        $this->assertTrue($selection['determinable']);
+        $this->assertSame(['tests/Feature/UsesXTest.php'], $selection['tests']);
+        $this->assertSame(
+            [['axis' => 'import', 'class' => 'App\Services\X', 'origin' => 'changed', 'via' => 'support', 'file' => 'tests/Support/BuildsX.php']],
+            $provenance->explain('tests/Feature/UsesXTest.php', true)['reasons'] ?? null,
+        );
+    }
+
+    #[Test]
+    public function a_test_that_builds_a_reached_model_through_a_factory_class_is_selected(): void
+    {
+        // Neither test names `Post`: one calls the factory itself, one uses a trait that does.
+        $index = new TestReferenceIndex();
+        $index->addSource("<?php\nuse Database\\Factories\\PostFactory;\nPostFactory::new()->create();\n", 'tests/Feature/FactoryOnlyTest.php');
+        $index->addSource("<?php\nnamespace Tests\\Support;\nuse Database\\Factories\\PostFactory;\ntrait BuildsPosts\n{\n    protected function post(): void { PostFactory::new()->create(); }\n}\n", 'tests/Support/BuildsPosts.php');
+        $index->addSource("<?php\nnamespace Tests\\Feature;\nfinal class UsesPostsTest extends \\Tests\\TestCase\n{\n    use \\Tests\\Support\\BuildsPosts;\n}\n", 'tests/Feature/UsesPostsTest.php');
+
+        $selection = AffectedTests::select($this->detectResult([]), [$this->changed('app/Models/Post.php', 'App\Models\Post')], $index, unresolvedDispatchSites: [], provenance: $provenance);
+
+        $this->assertTrue($selection['determinable']);
+        $this->assertSame(['tests/Feature/FactoryOnlyTest.php', 'tests/Feature/UsesPostsTest.php'], $selection['tests']);
+        $this->assertSame(
+            [['axis' => 'import', 'class' => 'App\Models\Post', 'origin' => 'changed', 'via' => 'factory']],
+            $provenance->explain('tests/Feature/FactoryOnlyTest.php', true)['reasons'] ?? null,
+        );
+        $this->assertSame(
+            [['axis' => 'import', 'class' => 'App\Models\Post', 'origin' => 'changed', 'via' => 'support-factory', 'file' => 'tests/Support/BuildsPosts.php']],
+            $provenance->explain('tests/Feature/UsesPostsTest.php', true)['reasons'] ?? null,
+        );
+    }
+
+    #[Test]
+    public function a_test_that_reaches_the_class_by_its_factory_or_a_support_file_has_to_use_a_changed_member(): void
+    {
+        $root = sys_get_temp_dir() . '/richter-reach-' . bin2hex(random_bytes(6));
+        $files = [
+            'tests/Feature/FactoryLinkTest.php' => "<?php\nuse Database\\Factories\\PostFactory;\nPostFactory::new()->create()->editUrl();\n",
+            'tests/Feature/FactoryTitleTest.php' => "<?php\nuse Database\\Factories\\PostFactory;\nPostFactory::new()->create()->title;\n",
+            'tests/Support/BuildsPosts.php' => "<?php\nnamespace Tests\\Support;\nuse App\\Models\\Post;\ntrait BuildsPosts { protected function post(): Post { return new Post(); } }\n",
+            'tests/Feature/UsesPostsTest.php' => "<?php\nfinal class UsesPostsTest extends \\Tests\\TestCase\n{\n    use \\Tests\\Support\\BuildsPosts;\n    public function test_link(): void { \$this->post()->editUrl(); }\n}\n",
+            'tests/Feature/UsesPostTitleTest.php' => "<?php\nfinal class UsesPostTitleTest extends \\Tests\\TestCase\n{\n    use \\Tests\\Support\\BuildsPosts;\n    public function test_title(): void { \$this->post()->title; }\n}\n",
+        ];
+
+        foreach ($files as $file => $source) {
+            File::ensureDirectoryExists(dirname("{$root}/{$file}"));
+            File::put("{$root}/{$file}", $source);
+        }
+
+        $change = new ChangedFileSymbols('app/Models/Post.php', Post::class, [
+            new MemberChange('editUrl', MemberChange::KIND_METHOD, MemberChange::CHANGE_MODIFIED, resolvable: true),
+        ], cosmeticOnly: false);
+
+        // `Comment::editUrl` makes the name mean two methods, so a call of the name alone selects no test.
+        $graph = new CodeGraph([
+            ['source' => Post::class, 'target' => 'App\Models\Post::editUrl', 'type' => 'declares'],
+            ['source' => 'App\Models\Comment', 'target' => 'App\Models\Comment::editUrl', 'type' => 'declares'],
+        ], hasUnparseableFiles: false);
+
+        try {
+            $selection = AffectedTests::select($this->detectResult([]), [$change], TestReferenceIndex::fromTests("{$root}/tests", $root), unresolvedDispatchSites: [], graph: $graph);
+        } finally {
+            File::deleteDirectory($root);
+        }
+
+        $this->assertTrue($selection['determinable']);
+        $this->assertSame(['tests/Feature/FactoryLinkTest.php', 'tests/Feature/UsesPostsTest.php'], $selection['tests']);
     }
 
     #[Test]
@@ -1312,5 +1395,31 @@ final class AffectedTestsTest extends TestCase
         );
 
         $this->assertSame(['tests/Feature/ErrorLogTest.php'], $selection['tests']);
+    }
+
+    #[Test]
+    public function a_test_that_calls_a_changed_method_by_name_is_selected_without_importing_its_class(): void
+    {
+        // The test gets the model from a helper of its own, so it names no class the import axis
+        // looks for. The call runs the changed method all the same.
+        $index = new TestReferenceIndex();
+        $index->addSource("<?php\n\$post = \$this->makePost();\n\$this->assertStringEndsWith('/edit', \$post->editUrl());\n", 'tests/Feature/PostLinkTest.php');
+        $index->addSource("<?php\n\$this->editUrl();\n", 'tests/Feature/OwnHelperTest.php');
+        $index->addSource("<?php\n\$post->editUrl();\n", 'tests/Support/BuildsPosts.php');
+
+        $change = new ChangedFileSymbols('app/Models/Post.php', Post::class, [
+            new MemberChange('editUrl', MemberChange::KIND_METHOD, MemberChange::CHANGE_MODIFIED, resolvable: true),
+        ], cosmeticOnly: false);
+        $graph = new CodeGraph([['source' => Post::class, 'target' => 'App\Models\Post::editUrl', 'type' => 'declares']], hasUnparseableFiles: false);
+
+        $selection = AffectedTests::select($this->detectResult([]), [$change], $index, unresolvedDispatchSites: [], graph: $graph, provenance: $provenance);
+        $withoutGraph = AffectedTests::select($this->detectResult([]), [$change], $index, unresolvedDispatchSites: []);
+
+        $this->assertTrue($selection['determinable']);
+        $this->assertSame(['tests/Feature/PostLinkTest.php'], $selection['tests']);
+        $this->assertSame([['axis' => 'method-call', 'node' => 'App\Models\Post::editUrl']], $provenance->explain('tests/Feature/PostLinkTest.php', true)['reasons'] ?? null);
+        $this->assertSame(1, $provenance->explain('tests/Feature/OwnHelperTest.php', true)['methodsConsidered']);
+        // No name can be shown to be distinct without the graph.
+        $this->assertSame([], $withoutGraph['tests']);
     }
 }

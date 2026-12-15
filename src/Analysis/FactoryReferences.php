@@ -2,6 +2,8 @@
 
 namespace SanderMuller\Richter\Analysis;
 
+use SanderMuller\Richter\Tracers\FactoryModels;
+
 /**
  * Which test files name a model factory class, by import or by qualified name.
  *
@@ -20,8 +22,12 @@ final class FactoryReferences
     /** @var array<string, list<string>> factory FQCN => the test files naming it */
     private array $tests = [];
 
+    /** @var array<string, list<string>>|null model FQCN => the test files naming a factory that builds it, built on first ask */
+    private ?array $byModel = null;
+
     public function add(string $source, string $file): void
     {
+        $this->byModel = null;
         $named = [];
 
         if (preg_match_all('/(?<![\w$\\\\])\\\\?(Database\\\\Factories\\\\(?:[A-Za-z_]\w*\\\\)*[A-Za-z_]\w*)/', $source, $matches) > 0) {
@@ -46,5 +52,27 @@ final class FactoryReferences
     public function testsNaming(string $factory): array
     {
         return $this->tests[ltrim($factory, '\\')] ?? [];
+    }
+
+    /**
+     * The test files that name a factory class which builds this model ({@see FactoryModels::modelOf()}).
+     *
+     * @return list<string>
+     */
+    public function testsNamingFactoryOf(string $model): array
+    {
+        if ($this->byModel === null) {
+            $this->byModel = [];
+
+            foreach ($this->tests as $factory => $files) {
+                $built = FactoryModels::modelOf($factory);
+
+                if ($built !== null) {
+                    $this->byModel[$built] = [...$this->byModel[$built] ?? [], ...$files];
+                }
+            }
+        }
+
+        return array_values(array_unique($this->byModel[ltrim($model, '\\')] ?? []));
     }
 }

@@ -84,6 +84,11 @@ App\Jobs\ProcessPostJob	declares	App\Jobs\ProcessPostJob::__construct
 App\Jobs\ProcessPostJob	declares	App\Jobs\ProcessPostJob::handle
 App\Jobs\ProcessPostJob::handle	loads-relation	App\Models\Post::reviews
 App\Jobs\ProcessPostJob::handle	model	App\Models\Post::reviews
+App\Jobs\QueuedExport	declares	App\Jobs\QueuedExport::__construct
+App\Jobs\QueuedExport	declares	App\Jobs\QueuedExport::handle
+App\Jobs\ThrottledExport	declares	App\Jobs\ThrottledExport::delay
+App\Jobs\ThrottledExport::delay	constructs	App\Jobs\QueuedExport::__construct
+App\Jobs\ThrottledExport::delay	action-to-job	App\Jobs\QueuedExport::handle
 App\Listeners\SendPostNotification	declares	App\Listeners\SendPostNotification::handle
 App\Listeners\SendPostNotification::handle	model	App\Models\PostContainer::query
 App\Livewire\NotificationSettings	declares	App\Livewire\NotificationSettings::save
@@ -98,6 +103,7 @@ App\Models\Comment	declares	App\Models\Comment::scopeRecent
 App\Models\Comment	declares	App\Models\Comment::touch
 App\Models\Comment	model-to-observer	App\Observers\CommentObserver
 App\Models\Comment::__construct	hook	App\Models\Comment::casts
+App\Models\Comment::archive	model-write	App\Observers\CommentObserver::forceDeleting
 App\Models\Comment::casts	casts	App\Casts\Markdown
 App\Models\Comment::factory	factory	App\Models\Comment::casts
 App\Models\Comment::factory	factory	App\Models\Post::factory
@@ -128,7 +134,6 @@ App\Models\Post::booted	static-call	App\Models\Post::addGlobalScope
 App\Models\Post::booted	constructs	App\Models\Scopes\PublishedScope::__construct
 App\Models\Post::comments	relation-to-model	App\Models\Comment
 App\Models\Post::comments	hydrates	App\Models\Comment::casts
-App\Models\Post::comments	hydrates	App\Observers\CommentObserver
 App\Models\Post::factory	factory	App\Jobs\Exports\CsvExportJob::forRows
 App\Models\Post::factory	factory	App\Models\Concerns\WithAudits::auditChannel
 App\Models\Post::factory	factory	App\Models\Post::booted
@@ -147,7 +152,6 @@ App\Models\Review	declares	App\Models\Review::answers
 App\Models\Review	declares	App\Models\Review::auditName
 App\Models\Review::answers	relation-to-model	App\Models\Comment
 App\Models\Review::answers	hydrates	App\Models\Comment::casts
-App\Models\Review::answers	hydrates	App\Observers\CommentObserver
 App\Models\Review::auditName	inherits	App\Models\Concerns\WithAudits::auditName
 App\Models\Scopes\PublishedScope	declares	App\Models\Scopes\PublishedScope::__construct
 App\Models\Scopes\PublishedScope::__construct	hook	App\Models\Scopes\PublishedScope::apply
@@ -170,6 +174,7 @@ App\Services\CommentSummariser	declares	App\Services\CommentSummariser::recentCo
 App\Services\CommentSummariser	declares	App\Services\CommentSummariser::summarise
 App\Services\CommentSummariser::archiveAll	instance-call	App\Models\Comment::archive
 App\Services\CommentSummariser::archiveAll	loads-relation	App\Models\Post::comments
+App\Services\CommentSummariser::archiveAll	model-write	App\Observers\CommentObserver::saving
 App\Services\CommentSummariser::latest	loads-relation	App\Models\Comment::post
 App\Services\CommentSummariser::preload	references-constant	App\Models\Post::REVIEWS
 App\Services\CommentSummariser::preload	loads-relation	App\Models\Post::reviews

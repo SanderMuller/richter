@@ -6,8 +6,9 @@ use SanderMuller\Richter\Tracers\RouteUrlHelpers;
 
 /**
  * The app methods each test calls by name (`->editUrl(`, `::editUrl(`), so a test that calls a
- * route URL helper ({@see RouteUrlHelpers}) is read as naming the route the helper returns. A regex
- * scan, like the rest of {@see TestReferenceIndex}.
+ * route URL helper ({@see RouteUrlHelpers}) is read as naming the route the helper returns, and a
+ * test that calls a changed method is selected ({@see ChangedMethodNames}). A regex scan, like the
+ * rest of {@see TestReferenceIndex}.
  *
  * @internal
  */
@@ -18,6 +19,9 @@ final class TestHelperCalls
 
     /** @var array<string, true> methods a source without a file calls */
     private array $calledWithoutFile = [];
+
+    /** @var array<string, array<string, true>> method name => test files calling it on something other than the test itself */
+    private array $appCallers = [];
 
     public function add(string $source, ?string $file): void
     {
@@ -32,6 +36,28 @@ final class TestHelperCalls
                 $this->callers[$method][$file] = true;
             }
         }
+
+        // In a test file, `$this->` and `self::`, `static::` or `parent::` name the test case, never an
+        // app class, so those calls cannot be the app method of the same name.
+        if ($file !== null && preg_match_all('/(?:(?<!\$this)(?<!\$this\?)->|(?<!\bself)(?<!\bstatic)(?<!\bparent)::)\s*(\w+)\s*\(/i', $source, $matches) > 0) {
+            foreach ($matches[1] as $method) {
+                $this->appCallers[$method][$file] = true;
+            }
+        }
+    }
+
+    /**
+     * The test files that call a method of this name on something other than the test itself. For
+     * test selection only ({@see ChangedMethodNames}).
+     *
+     * @return list<string>
+     */
+    public function testsCalling(string $method): array
+    {
+        $files = array_map(strval(...), array_keys($this->appCallers[$method] ?? []));
+        sort($files);
+
+        return $files;
     }
 
     /**

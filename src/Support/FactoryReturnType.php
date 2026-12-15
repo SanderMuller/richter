@@ -24,8 +24,10 @@ use Throwable;
  * `dispatch(SomeJob::forRows($rows))`, `$job = $this->resolve(); dispatch($job);` and
  * `dispatch(SomeEnum::Case->job())` hide the job behind a call. The declared return type bounds the
  * dispatched object: PHP enforces it when the call returns, so the object IS an instance of that type
- * or of a subtype. The caller fans the type out to every dispatch target the application declares under it, which is the
- * same Class-Hierarchy-Analysis reading the graph applies to any call on an abstract type.
+ * or of a subtype. {@see DispatchFamilies} reads the body of the called method for the jobs it really
+ * builds. Where the body does not say, it fans the type out to every dispatch target the application
+ * declares under it, which is the same Class-Hierarchy-Analysis reading the graph applies to any call
+ * on an abstract type.
  *
  * Three receivers are read, and only these, because each one names the class whose method runs:
  *
@@ -66,15 +68,40 @@ final class FactoryReturnType
      *
      * @param  array<string, array{pos: int, call: MethodCall|StaticCall}>  $boundCalls
      * @param  array<string, ClassMethod>  $ownMethods
+     * @return array{type: string, class: string, method: string}|null the declared type, and the method called with the class it is called on
      */
-    public static function ofDispatched(?Expr $value, array $boundCalls, ?string $scope, array $ownMethods): ?string
+    public static function ofDispatched(?Expr $value, array $boundCalls, ?string $scope, array $ownMethods): ?array
     {
         if ($value instanceof Variable && is_string($value->name)) {
             $bound = $boundCalls[$value->name] ?? null;
             $value = $bound !== null && $bound['pos'] >= 0 && $value->getStartFilePos() > $bound['pos'] ? $bound['call'] : null;
         }
 
-        return self::of($value, $scope, $ownMethods);
+        $type = self::of($value, $scope, $ownMethods);
+        $called = $type === null ? null : self::calledMethod($value, $scope);
+
+        return $called === null ? null : ['type' => $type, ...$called];
+    }
+
+    /**
+     * The method that a call with a known return type runs, and the class it is called on.
+     *
+     * @return array{class: string, method: string}|null
+     */
+    private static function calledMethod(?Expr $call, ?string $scope): ?array
+    {
+        if ((! $call instanceof MethodCall && ! $call instanceof StaticCall) || ! $call->name instanceof Identifier) {
+            return null;
+        }
+
+        $written = match (true) {
+            $call instanceof StaticCall => $call->class,
+            $call->var instanceof ClassConstFetch => $call->var->class,
+            default => null,
+        };
+        $class = $written instanceof Name ? AppFiles::receiverClass($written, $scope) : $scope;
+
+        return $class === null ? null : ['class' => $class, 'method' => $call->name->toString()];
     }
 
     /**
@@ -114,7 +141,7 @@ final class FactoryReturnType
 
         // `SomeEnum::Case->method()`: an enum case is an instance of the enum, so its class is known.
         if ($call->var instanceof ClassConstFetch && $call->var->class instanceof Name && $call->var->name instanceof Identifier) {
-            $class = self::receiverClass($call->var->class, $scope);
+            $class = AppFiles::receiverClass($call->var->class, $scope);
 
             return $class !== null && self::isEnumCase($class, $call->var->name->toString()) ? self::reflected($class, $method, $class) : null;
         }
@@ -142,7 +169,7 @@ final class FactoryReturnType
             return $scope === null ? null : self::ofOwnMethod($scope, $method, $ownMethods);
         }
 
-        $class = self::receiverClass($call->class, $scope);
+        $class = AppFiles::receiverClass($call->class, $scope);
 
         // `static` in the declaration is the called class, which is the receiver written here.
         return $class === null ? null : self::reflected($class, $method, $class);
@@ -159,21 +186,6 @@ final class FactoryReturnType
 
         // Inherited: `static` binds to the traced class, so it is the type even though a parent declares it.
         return self::reflected($scope, $method, $scope);
-    }
-
-    private static function receiverClass(Name $name, ?string $scope): ?string
-    {
-        $written = $name->toLowerString();
-
-        if ($written === 'parent') {
-            return null;
-        }
-
-        if ($written === 'self' || $written === 'static') {
-            return $scope;
-        }
-
-        return AppFiles::resolveName($name);
     }
 
     /**

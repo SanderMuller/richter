@@ -140,19 +140,25 @@ final class InstanceCallEdgeTracerTest extends TestCase
     }
 
     #[Test]
-    public function a_first_class_callable_draws_nothing(): void
+    public function a_first_class_callable_links_like_the_closure_that_calls_it(): void
     {
-        // `$this->build(...)` makes a closure. It does not call the method, so an edge here would
-        // report a caller that never runs.
+        // `$this->load(...)` makes a closure that calls the method, as `fn () => $this->load()` does, so
+        // both draw the same edge.
         $edges = $this->edges(<<<'PHP'
             class Reporter
             {
-                public function run(): callable { return $this->build(...); }
-                public function build(): string { return 'x'; }
+                public function viaCallable(): mixed { return cache()->remember('k', 60, $this->load(...)); }
+                public function viaClosure(): mixed { return cache()->remember('k', 60, fn () => $this->load()); }
+                public function viaNew(): callable { return new Formatter()->format(...); }
+                public function load(): string { return 'x'; }
             }
             PHP);
 
-        $this->assertSame([], $edges);
+        $this->assertSame([
+            ['source' => 'App\Services\Reporter::viaCallable', 'target' => 'App\Services\Reporter::load', 'type' => 'instance-call'],
+            ['source' => 'App\Services\Reporter::viaClosure', 'target' => 'App\Services\Reporter::load', 'type' => 'instance-call'],
+            ['source' => 'App\Services\Reporter::viaNew', 'target' => 'App\Services\Formatter::format', 'type' => 'instance-call'],
+        ], $edges);
     }
 
     #[Test]

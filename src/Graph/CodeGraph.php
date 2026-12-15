@@ -23,9 +23,11 @@ final class CodeGraph
      * built only from these reached its end by TYPE STRUCTURE alone, never by a call — which is what
      * {@see bfs()}'s hierarchy gate keys on.
      *
+     * @internal richter's own analyzers read it; it can change in a minor release
+     *
      * @var list<string>
      */
-    private const array STRUCTURAL_EDGE_TYPES = ['implements', 'declares', 'inherits', 'uses-trait', 'override'];
+    public const array STRUCTURAL_EDGE_TYPES = ['implements', 'declares', 'inherits', 'uses-trait', 'override'];
 
     /**
      * The two edges Class-Hierarchy Analysis draws between one member and its counterpart elsewhere
@@ -606,6 +608,18 @@ final class CodeGraph
         }
 
         return $via;
+    }
+
+    /**
+     * Every edge out of one node, with no walk.
+     *
+     * @internal richter's own analyzers call it; it can change in a minor release
+     *
+     * @return list<array{node: string, via: string}>
+     */
+    public function edgesFrom(string $node): array
+    {
+        return $this->downstream[$node] ?? [];
     }
 
     /**
