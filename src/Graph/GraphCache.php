@@ -207,8 +207,11 @@ final class GraphCache
      * a child of a changed class is not selected. The same version links a model's factory node to the
      * methods that a package trait calls back: a 38 entry lacks those edges, so a test that creates the
      * model through the factory of another model is not selected.
+     *
+     * 39 → 40: app code that saves a model links to those package callbacks too. A 39 entry lacks the
+     * edges, so a test that only runs such code is not selected.
      */
-    private const int FORMAT_VERSION = 39;
+    private const int FORMAT_VERSION = 40;
 
     private ?CodeGraph $memoized = null;
 

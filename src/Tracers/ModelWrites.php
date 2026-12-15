@@ -9,7 +9,8 @@ use SanderMuller\Richter\Support\Types\ReceiverType;
 
 /**
  * The code that runs when a method saves, deletes or restores a model: the handlers another class
- * registers on the model ({@see ModelEventTracer}), the model's own boot hooks, and its observers.
+ * registers on the model ({@see ModelEventTracer}), the model's own boot hooks, the methods a booted
+ * package trait calls back ({@see ModelFactoryTracer::packageCallbacks()}), and its observers.
  * `$post->saveOrFail()` names none of them, so a change to a handler reached no method that saves a
  * post, and no test that only runs such a method.
  *
@@ -92,7 +93,7 @@ final class ModelWrites
     }
 
     /**
-     * Each writer to the registered handlers and the boot hooks of the model it writes.
+     * Each writer to the registered handlers, the boot hooks and the package callbacks of the model it writes.
      *
      * @param  list<array{source: string, target: string, type: string}>  $edges  the edges that hold the markers
      * @param  list<array{source: string, target: string, type: string}>  $modelEventEdges  {@see ModelEventTracer::edges()}
@@ -111,7 +112,10 @@ final class ModelWrites
 
         foreach (self::markersIn($edges) as $marker) {
             $model = $marker['target'];
-            $hooks[$model] ??= array_filter($surface->surfaceOf($model), static fn (string $node): bool => preg_match('/::boot\w*$/', $node) === 1);
+            $hooks[$model] ??= [
+                ...array_filter($surface->surfaceOf($model), static fn (string $node): bool => preg_match('/::boot\w*$/', $node) === 1),
+                ...ModelFactoryTracer::packageCallbacks($model),
+            ];
 
             foreach ([...$runs[$model] ?? [], ...$hooks[$model]] as $target) {
                 $writes[] = ['source' => $marker['source'], 'target' => $target, 'type' => self::EDGE_TYPE];

@@ -80,7 +80,7 @@ final readonly class ModelFactoryTracer
                 }
             }
 
-            foreach ([...array_filter($surface->surfaceOf($model), $this->runsOnCreate(...)), ...$this->packageCallbacks($model)] as $target) {
+            foreach ([...array_filter($surface->surfaceOf($model), $this->runsOnCreate(...)), ...self::packageCallbacks($model)] as $target) {
                 $edges[] = ['source' => $source, 'target' => $target, 'type' => self::EDGE_TYPE];
             }
         }
@@ -102,10 +102,11 @@ final readonly class ModelFactoryTracer
      * boots with the model. Such a trait (an audit log, a search index, a slug) observes the model and
      * calls these methods when it is saved, and no app code names them. Eloquent's own traits are left
      * out: what they run on a save is in the hydration surface, and `SoftDeletes` runs nothing then.
+     * {@see ModelWrites} links app code that saves the model to the same methods.
      *
      * @return list<string>
      */
-    private function packageCallbacks(string $model): array
+    public static function packageCallbacks(string $model): array
     {
         $callbacks = [];
 

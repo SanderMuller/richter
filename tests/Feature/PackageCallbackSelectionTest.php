@@ -101,6 +101,34 @@ final class PackageCallbackSelectionTest extends TestCase
     }
 
     #[Test]
+    public function a_test_that_only_runs_an_action_that_saves_the_model_is_selected(): void
+    {
+        $this->write('app/Wharves/LaunchBarge.php', <<<'PHP'
+            <?php
+            namespace App\Wharves;
+
+            final class LaunchBarge
+            {
+                public function execute(): void
+                {
+                    $barge = Barge::make(['name' => 'a']);
+                    $barge->saveOrFail();
+                }
+
+                public function draft(): Barge
+                {
+                    return Barge::make(['name' => 'a']);
+                }
+            }
+            PHP);
+        $this->writeTest('LaunchBargeTest', 'LaunchBarge', 'new LaunchBarge()->execute()');
+        $this->writeTest('DraftBargeTest', 'LaunchBarge', 'new LaunchBarge()->draft()');
+        $this->changeStamps('describeStamp');
+
+        $this->assertSame(['tests/Feature/BargeTest.php', 'tests/Feature/CrateTest.php', 'tests/Feature/LabelTest.php', 'tests/Feature/LaunchBargeTest.php'], $this->select()['tests']);
+    }
+
+    #[Test]
     public function a_method_of_the_same_trait_that_the_package_does_not_declare_is_no_callback(): void
     {
         $this->changeStamps('stampColour');
