@@ -5,6 +5,19 @@ All notable changes to `sandermuller/richter` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.91.2 - 2026-12-15
+
+## Changed
+
+- The impact report now counts code that saves a model when a package callback on that model changes.
+- The first run after the update rebuilds the cached graph.
+
+## Fixed
+
+- `richter:affected-tests` no longer misses tests that save a model without a factory when a package callback, such as `transformAudit()`, changes.
+
+**Full Changelog**: https://github.com/SanderMuller/richter/compare/v0.91.1...v0.91.2
+
 ## v0.91.1 - 2026-12-15
 
 ## Changed
