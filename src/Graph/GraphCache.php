@@ -204,7 +204,9 @@ final class GraphCache
      * a 37 entry links every job under its declared type.
      *
      * 38 → 39: the payload carries `parentClasses`, which a 38 entry lacks, so a test that imports only
-     * a child of a changed class is not selected.
+     * a child of a changed class is not selected. The same version links a model's factory node to the
+     * methods that a package trait calls back: a 38 entry lacks those edges, so a test that creates the
+     * model through the factory of another model is not selected.
      */
     private const int FORMAT_VERSION = 39;
 

@@ -80,7 +80,7 @@ final readonly class ModelFactoryTracer
                 }
             }
 
-            foreach (array_filter($surface->surfaceOf($model), $this->runsOnCreate(...)) as $target) {
+            foreach ([...array_filter($surface->surfaceOf($model), $this->runsOnCreate(...)), ...$this->packageCallbacks($model)] as $target) {
                 $edges[] = ['source' => $source, 'target' => $target, 'type' => self::EDGE_TYPE];
             }
         }
@@ -95,6 +95,39 @@ final readonly class ModelFactoryTracer
     private function runsOnCreate(string $node): bool
     {
         return preg_match(self::READ_ONLY_HOOK, $node) !== 1;
+    }
+
+    /**
+     * The app's own version of each method that a package trait on the model declares, where the trait
+     * boots with the model. Such a trait (an audit log, a search index, a slug) observes the model and
+     * calls these methods when it is saved, and no app code names them. Eloquent's own traits are left
+     * out: what they run on a save is in the hydration surface, and `SoftDeletes` runs nothing then.
+     *
+     * @return list<string>
+     */
+    private function packageCallbacks(string $model): array
+    {
+        $callbacks = [];
+
+        try {
+            foreach (class_uses_recursive($model) as $trait) {
+                if (! trait_exists($trait) || AppNamespace::isInApp($trait) || str_starts_with($trait, 'Illuminate\\Database\\') || ! method_exists($trait, 'boot' . class_basename($trait))) {
+                    continue;
+                }
+
+                foreach (new ReflectionClass($trait)->getMethods() as $method) {
+                    $callback = self::declaringMember($model, $method->getName());
+
+                    if ($callback !== null) {
+                        $callbacks[] = $callback;
+                    }
+                }
+            }
+        } catch (Throwable) {
+            return [];
+        }
+
+        return $callbacks;
     }
 
     /**
