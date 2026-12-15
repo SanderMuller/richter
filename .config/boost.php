@@ -44,6 +44,14 @@ return BoostConfig::configure()
         'release-automation',
         'voice',
     ])
+    // `.claude/agents/` holds versions of these subagents tuned to richter. Claude Code loads
+    // one file per name, so the shipped ones must not sync next to them.
+    ->withExcludedSkills([
+        'sandermuller/boost-skills:github-researcher',
+        'sandermuller/boost-skills:silent-failure-hunter',
+        'sandermuller/boost-skills:tech-lead-reviewer',
+        'sandermuller/boost-skills:test-coverage-auditor',
+    ])
     ->withRemoteSkills([
         RemoteSkillSource::githubPath('cloudflare/security-audit-skill', 'c1c8a8c1471069fb0e188eeaff69b8e8db6564a8', [
             'security-audit' => 'skills/security-audit',
