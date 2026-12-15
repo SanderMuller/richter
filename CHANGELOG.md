@@ -5,6 +5,33 @@ All notable changes to `sandermuller/richter` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.91.0 - 2026-12-15
+
+## Added
+
+- `richter:affected-tests` now selects tests that reach a class through a factory class or a support file.
+- Tests that call a changed method by a name only it has are now selected without an import.
+- The graph now follows calls on typed values, such as `$post->archive()` on a parameter, property or local.
+- Methods that save, delete or restore a model now link to the hooks, observers and event handlers that run.
+- Event handlers that a service provider registers, such as `Post::saved(...)`, are now linked to the model.
+- `--explain` now names the members a test does not use. Its JSON adds `methodsConsidered`, `unusedImports` and the `method-call` axis.
+
+## Changed
+
+- `richter:affected-tests` now selects a test that imports a changed or reaching class only when it uses a member that changed or reaches the change. Selections get smaller.
+  Every import still counts when that member can run without its name, or when the selection is not determinable.
+  A test that runs the change without showing a name richter can match is not selected. See [A class counts for the tests that use the change](https://sandermuller.github.io/richter/affected-tests#a-class-counts-for-the-tests-that-use-the-change).
+- A relation now links to the code that runs when it loads a model, not to the whole related model.
+- A dispatched factory call now links to the jobs its `return` statements build, not to every job under the declared type.
+- The first run after the update rebuilds the cached graph.
+
+## Fixed
+
+- A job queued through a fluent call, such as `dispatch($job->delay(5))`, no longer makes the selection not determinable.
+- A change in `database/factories`, or to the installed Laravel version, now rebuilds the cached graph.
+
+**Full Changelog**: https://github.com/SanderMuller/richter/compare/v0.90.1...v0.91.0
+
 ## v0.90.1 - 2026-12-11
 
 ## Fixed
