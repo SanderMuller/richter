@@ -20,6 +20,7 @@ use SanderMuller\Richter\Support\FrameworkHooks;
 use SanderMuller\Richter\Support\HydrationSurface;
 use SanderMuller\Richter\Support\ModelObservers;
 use SanderMuller\Richter\Support\ParameterDispatches;
+use SanderMuller\Richter\Support\ParentClasses;
 use SanderMuller\Richter\Support\ProviderBindings;
 use SanderMuller\Richter\Support\RelationIndex;
 use SanderMuller\Richter\Support\RichterConfig;
@@ -291,6 +292,7 @@ final class CodeGraphBuilder
             $tracerBranch['unresolvedDispatchSites'],
             NodeMetadata::withFallbackFiles($edges, $metadata, $projectRoot),
             $tracerBranch['routeUrlHelpers'],
+            ParentClasses::in($tracerBranch['inheritance']),
         );
 
         $this->emitPhase($onProgress, 'rewrites-and-members', $phaseStart);

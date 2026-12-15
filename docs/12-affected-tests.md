@@ -101,6 +101,8 @@ A class can have many methods, and a diff often changes one of them, or changes 
 
 A test uses a member when it writes the name anywhere except as a variable (a call, a property read, a string, a comment), or uses a support file under `tests/` that does. When a support file holds the name and its users cannot be listed, every test that imports the class counts. A class that takes members from a changed trait or parent is read as a changed class.
 
+The same rule holds for each class that extends a changed class or a caller, at any depth, because a child runs the members it inherits. A test that builds an `Article`, which extends `Post`, runs `Post::booted()` and names only `Article`. A handler that another class registers with `Post::saved(...)` does not count for a child, because Eloquent fires the event under the name of `Article`.
+
 ```php
 // Post::summary() changed, and only Digest::build() calls it.
 new Post()->summary();   // selected
@@ -141,6 +143,7 @@ The downstream direction used to be included. It pulled in the change's dependen
 | imports the changed class, and uses no member that changed | nothing, on purpose |
 | imports a class that calls the change, and uses a member that does | the caller half of this axis |
 | imports a class that calls the change, and uses no member that does | nothing, on purpose |
+| imports a class that extends one of those | the same half, with the same rule |
 | drives an endpoint reaching the change | the entry-point axis |
 | calls a changed method by a name only it has | the [method-name axis](#how-tests-are-selected) |
 | imports a class the change calls | nothing, on purpose |
@@ -454,7 +457,7 @@ tests/Feature/PostTest.php IS in the selection.
 
 A test reached from a changed support file, factory, config file or seeder names that file: `it uses the changed support file tests/Support/BuildsPosts.php`. A test that reaches a class through a factory class or a support file says so: `it builds App\Models\Post through a factory class (a caller of the change)`, `it uses tests/Support/BuildsPosts.php, which imports App\Models\Post (a caller of the change)`. A test that calls a changed method by name names the method: `it calls App\Models\Post::publish() by name (a changed method)`.
 
-Every reason is listed, not the first one that matched — the useful question is usually whether *one* of the reasons is the weak one. An import reason says whether the class changed or merely calls the change, because those warrant different amounts of trust.
+Every reason is listed, not the first one that matched — the useful question is usually whether *one* of the reasons is the weak one. An import reason says whether the class changed, calls the change or extends a class that does either, because those warrant different amounts of trust.
 
 The answer for a file that is not selected is deliberately bounded. There are five, and no sixth:
 

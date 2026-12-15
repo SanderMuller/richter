@@ -202,8 +202,11 @@ final class GraphCache
      * an observer: a 37 entry lacks the calls on typed values, and links a relation to each observer.
      * A dispatched factory call links the jobs that the called method returns ({@see ReturnedClasses}):
      * a 37 entry links every job under its declared type.
+     *
+     * 38 → 39: the payload carries `parentClasses`, which a 38 entry lacks, so a test that imports only
+     * a child of a changed class is not selected.
      */
-    private const int FORMAT_VERSION = 38;
+    private const int FORMAT_VERSION = 39;
 
     private ?CodeGraph $memoized = null;
 

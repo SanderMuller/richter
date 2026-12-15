@@ -4,6 +4,7 @@ namespace SanderMuller\Richter\Graph;
 
 use Illuminate\Support\Str;
 use SanderMuller\Richter\Analysis\ImpactAnalyzer;
+use SanderMuller\Richter\Support\ParentClasses;
 use SanderMuller\Richter\Tracers\RouteUrlHelpers;
 
 /**
@@ -82,8 +83,9 @@ final class CodeGraph
      * @param  array<string, MetadataShape>  $nodeMetadata  sparse per-node annotation, keyed by node id
      * @param  array<string, list<string>>  $routeUrlHelpers  app method name => the route names it
      *   returns the URL of, for a test that calls the method instead of naming the route
+     * @param  array<string, string>  $parentClasses  app class => the app class it extends
      */
-    public function __construct(array $edges, private readonly bool $hasUnparseableFiles, private readonly array $unresolvedDispatchSites = [], private readonly array $nodeMetadata = [], private readonly array $routeUrlHelpers = [])
+    public function __construct(array $edges, private readonly bool $hasUnparseableFiles, private readonly array $unresolvedDispatchSites = [], private readonly array $nodeMetadata = [], private readonly array $routeUrlHelpers = [], private readonly array $parentClasses = [])
     {
         // Canonical order before building adjacency: a fresh build receives edges build-ordered,
         // a cache-revived graph receives them regrouped by source ({@see toArray()}). Without a
@@ -107,6 +109,18 @@ final class CodeGraph
     public function routeUrlHelpers(): array
     {
         return $this->routeUrlHelpers;
+    }
+
+    /**
+     * App class => the app class it extends ({@see ParentClasses}).
+     *
+     * @internal richter's own analyzers read it; it can change in a minor release
+     *
+     * @return array<string, string>
+     */
+    public function parentClasses(): array
+    {
+        return $this->parentClasses;
     }
 
     public function hasUnresolvedDispatches(): bool
@@ -210,7 +224,7 @@ final class CodeGraph
      * The graph as plain constructor input, for on-disk caching. Every edge lives in the downstream
      * adjacency (nodes only exist through edges), so deriving from it loses nothing.
      *
-     * @return array{edges: list<array{source: string, target: string, type: string}>, hasUnparseableFiles: bool, unresolvedDispatchSites: list<array{file: string, line: int, dispatcher: string}>, nodeMetadata: array<string, MetadataShape>, routeUrlHelpers: array<string, list<string>>}
+     * @return array{edges: list<array{source: string, target: string, type: string}>, hasUnparseableFiles: bool, unresolvedDispatchSites: list<array{file: string, line: int, dispatcher: string}>, nodeMetadata: array<string, MetadataShape>, routeUrlHelpers: array<string, list<string>>, parentClasses: array<string, string>}
      */
     public function toArray(): array
     {
@@ -228,13 +242,14 @@ final class CodeGraph
             'unresolvedDispatchSites' => $this->unresolvedDispatchSites,
             'nodeMetadata' => $this->nodeMetadata,
             'routeUrlHelpers' => $this->routeUrlHelpers,
+            'parentClasses' => $this->parentClasses,
         ];
     }
 
-    /** @param  array{edges: list<array{source: string, target: string, type: string}>, hasUnparseableFiles: bool, unresolvedDispatchSites: list<array{file: string, line: int, dispatcher: string}>, nodeMetadata?: array<string, MetadataShape>, routeUrlHelpers?: array<string, list<string>>}  $data */
+    /** @param  array{edges: list<array{source: string, target: string, type: string}>, hasUnparseableFiles: bool, unresolvedDispatchSites: list<array{file: string, line: int, dispatcher: string}>, nodeMetadata?: array<string, MetadataShape>, routeUrlHelpers?: array<string, list<string>>, parentClasses?: array<string, string>}  $data */
     public static function fromArray(array $data): self
     {
-        return new self($data['edges'], $data['hasUnparseableFiles'], $data['unresolvedDispatchSites'], $data['nodeMetadata'] ?? [], $data['routeUrlHelpers'] ?? []);
+        return new self($data['edges'], $data['hasUnparseableFiles'], $data['unresolvedDispatchSites'], $data['nodeMetadata'] ?? [], $data['routeUrlHelpers'] ?? [], $data['parentClasses'] ?? []);
     }
 
     /**

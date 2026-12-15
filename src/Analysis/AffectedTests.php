@@ -571,11 +571,13 @@ final class AffectedTests
         // caller never references an entry point. {@see classesToMatch()} says why the downstream
         // direction is not here. A test that builds the class through its factory, or uses a support
         // file that names it, counts too. Where the change is to known members, a class counts for
-        // the tests that use one of them ({@see ImportAxis}).
+        // the tests that use one of them ({@see ImportAxis}). A class that extends one of these runs
+        // what it inherits, so it counts the same way.
         $classesConsidered = self::classesToMatch($result, $changed, array_map(Fqcn::fromPath(...), array_keys($unread['readers'])));
         // Which members reach the change is only known when the graph shows every way to it. With a
         // reason against that, every import counts: a user may still run this selection.
         $reachedMembers = new ReachedMembers([...$result['seeds'] ?? [], ...array_column($result['selectionCallers'] ?? [], 'node')], $reasons === [] ? $graph : null, $changed, $uses);
+        $classesConsidered += $reachedMembers->childrenOf($classesConsidered, $graph?->parentClasses() ?? []);
         $selected = [...$selected, ...ImportAxis::testsOf($classesConsidered, $tests, $provenance, $reachedMembers)];
 
         // A test can hold an instance of a changed class without importing it: a factory builds a

@@ -15,6 +15,8 @@ use SanderMuller\Richter\Graph\CodeGraph;
 use SanderMuller\Richter\Support\AppNamespace;
 use SanderMuller\Richter\Support\ClassLineage;
 use SanderMuller\Richter\Support\LoadableClass;
+use SanderMuller\Richter\Support\ParentClasses;
+use SanderMuller\Richter\Tracers\ModelEventTracer;
 use Throwable;
 
 /**
@@ -117,7 +119,7 @@ final class ReachedMembers
             }
 
             $appTypes = array_values(array_filter($lineage, AppNamespace::isInApp(...)));
-            $names = array_any($appTypes, fn (string $type): bool => isset($this->changedAsWhole[$type]) || $this->isLinkedItself($type, $this->graph))
+            $names = array_any($appTypes, fn (string $type): bool => isset($this->changedAsWhole[$type]) || $this->isLinkedItself($type, $class, $this->graph))
                 ? null
                 : $this->namesOf($class, $this->withTraitAliases($this->membersOf($appTypes, $this->graph), $appTypes), $packageTypes);
 
@@ -134,6 +136,29 @@ final class ReachedMembers
             // A class that cannot be inspected keeps every test that imports it.
             return null;
         }
+    }
+
+    /**
+     * The classes below the given ones, which run the members they inherit. A test can build a child
+     * and never name its parent. The graph links a child to an inherited member only where the
+     * application calls that member on the child, and nothing in it calls `booted()` or `casts()`.
+     *
+     * A class that only a model event handler links to the change hands nothing down: Eloquent fires
+     * an event under the name of the model's own class, so a handler registered on the parent does not
+     * run for a child. {@see ModelEventTracer} links each child that a registration does cover.
+     *
+     * @param  array<string, 'changed'|'caller'|'reader'>  $classes
+     * @param  array<string, string>  $parents  {@see CodeGraph::parentClasses()}
+     * @return array<string, 'child'>
+     */
+    public function childrenOf(array $classes, array $parents): array
+    {
+        $inherited = array_filter(
+            array_keys($classes),
+            fn (string $class): bool => $classes[$class] !== 'caller' || ! $this->graph instanceof CodeGraph || ! $this->isLinkedByEventsOnly($class, $this->graph),
+        );
+
+        return array_fill_keys(ParentClasses::descendantsOf(array_values($inherited), $parents), 'child');
     }
 
     /**
@@ -183,16 +208,26 @@ final class ReachedMembers
     }
 
     /**
-     * Whether the class node reaches the change by more than the members it holds, such as a model by
-     * its observer. A structural edge only says where a member lives, and the member is read itself.
+     * Whether the node of the type reaches the change by more than the members it holds, such as a
+     * model by its observer. A structural edge only says where a member lives, and the member is read
+     * itself. A model event handler of a parent is not a link of the class ({@see childrenOf()}).
      */
-    private function isLinkedItself(string $type, CodeGraph $graph): bool
+    private function isLinkedItself(string $type, string $class, CodeGraph $graph): bool
     {
-        return array_any(
-            $graph->edgesFrom($type),
-            fn (array $edge): bool => isset($this->nodes[$edge['node']])
-                && ! in_array($edge['via'], [...CodeGraph::STRUCTURAL_EDGE_TYPES, ...ImpactAnalyzer::SELECTION_EXCLUDED_EDGE_TYPES], strict: true),
-        );
+        return array_diff($this->linksOf($type, $graph), CodeGraph::STRUCTURAL_EDGE_TYPES, $type === $class ? [] : [ModelEventTracer::EDGE_TYPE]) !== [];
+    }
+
+    private function isLinkedByEventsOnly(string $class, CodeGraph $graph): bool
+    {
+        return ! isset($this->members[$class]) && array_unique($this->linksOf($class, $graph)) === [ModelEventTracer::EDGE_TYPE];
+    }
+
+    /** @return list<string> the types of the edges from the class node to the nodes that reach the change */
+    private function linksOf(string $class, CodeGraph $graph): array
+    {
+        $reached = array_filter($graph->edgesFrom($class), fn (array $edge): bool => isset($this->nodes[$edge['node']]));
+
+        return array_values(array_diff(array_column($reached, 'via'), ImpactAnalyzer::SELECTION_EXCLUDED_EDGE_TYPES));
     }
 
     /**

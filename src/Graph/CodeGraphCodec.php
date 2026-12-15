@@ -2,6 +2,7 @@
 
 namespace SanderMuller\Richter\Graph;
 
+use SanderMuller\Richter\Support\ParentClasses;
 use SanderMuller\Richter\Tracers\RouteUrlHelpers;
 
 /**
@@ -16,6 +17,8 @@ use SanderMuller\Richter\Tracers\RouteUrlHelpers;
  * - `hasUnparseableFiles` defaulted to `false` reads as "every file parsed" and drops the S1 taint.
  * - `unresolvedDispatchSites` coalesced to `[]` reads as "no unfollowable dispatch" and drops the S2
  *   taint. Either one lets a test selection report determinable when it is not.
+ * - `parentClasses` coalesced to `[]` reads as "no class has a child" and drops the tests that import
+ *   only a child of a changed class.
  *
  * `nodeMetadata` is the one named exception, and only inside a record. A record that is a map keeps
  * the fields that shape-check and loses the rest: metadata annotates reports and never feeds the
@@ -66,7 +69,13 @@ final class CodeGraphCodec
             return ReadOutcome::refused('url-helpers-rejected', "the route URL helper map in {$file} is not one this version can revive");
         }
 
-        return ReadOutcome::of(new CodeGraph($edges, $unparseable, $dispatchSites, $metadata, $routeUrlHelpers));
+        $parentClasses = ParentClasses::fromPayload($data['parentClasses'] ?? null);
+
+        if ($parentClasses === null) {
+            return ReadOutcome::refused('parent-classes-rejected', "the parent class map in {$file} is not one this version can revive");
+        }
+
+        return ReadOutcome::of(new CodeGraph($edges, $unparseable, $dispatchSites, $metadata, $routeUrlHelpers, $parentClasses));
     }
 
     /**

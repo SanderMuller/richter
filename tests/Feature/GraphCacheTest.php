@@ -76,6 +76,7 @@ final class GraphCacheTest extends TestCase
             'unresolvedDispatchSites' => [],
             'nodeMetadata' => $nodeMetadata,
             'routeUrlHelpers' => [],
+            'parentClasses' => [],
         ], JSON_THROW_ON_ERROR));
     }
 
@@ -479,6 +480,7 @@ final class GraphCacheTest extends TestCase
             'unresolvedDispatchSites' => [],
             'nodeMetadata' => [],
             'routeUrlHelpers' => [],
+            'parentClasses' => [],
         ], $graph->toArray());
     }
 

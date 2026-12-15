@@ -295,7 +295,11 @@ final class AffectedTestsCommand extends Command
         }
 
         foreach ($explanation['unusedImports'] ?? [] as $import) {
-            [$kind, $members] = $import['origin'] === 'changed' ? ['a changed class', 'changed or reaches the change'] : ['a caller of the change', 'reaches the change'];
+            [$kind, $members] = match ($import['origin']) {
+                'changed' => ['a changed class', 'changed or reaches the change'],
+                'child' => ['it extends a class the change involves', 'changed or reaches the change'],
+                default => ['a caller of the change', 'reaches the change'],
+            };
             $this->line("  - it imports or builds {$import['class']} ({$kind}), but uses no member that {$members}: " . implode(', ', $import['members']));
         }
 
@@ -359,6 +363,7 @@ final class AffectedTestsCommand extends Command
         $kind = match ($reason['origin'] ?? '') {
             'changed' => 'a changed class',
             'reader' => 'it names a changed file no analysis reads',
+            'child' => 'it extends a class the change involves',
             default => 'a caller of the change',
         };
 

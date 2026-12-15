@@ -24,6 +24,7 @@ final class CodeGraphCodecTest extends TestCase
             unresolvedDispatchSites: [['file' => 'app/Services/Importer.php', 'line' => 12, 'dispatcher' => 'App\Services\Importer::run']],
             nodeMetadata: ['route::GET::/posts' => ['file' => 'routes/web.php', 'line' => 3]],
             routeUrlHelpers: ['editUrl' => ['posts.edit']],
+            parentClasses: ['App\Models\SubPost' => 'App\Models\Post'],
         );
 
         $stored = json_decode(json_encode($graph->toArray(), JSON_THROW_ON_ERROR), associative: true);
@@ -51,6 +52,9 @@ final class CodeGraphCodecTest extends TestCase
         yield 'a node metadata record that is not a map' => ['nodeMetadata', ['route::GET::/posts' => 'routes/web.php'], 'metadata-rejected'];
         yield 'route URL helpers absent' => ['routeUrlHelpers', null, 'url-helpers-rejected'];
         yield 'a route URL helper with a string for its routes' => ['routeUrlHelpers', ['editUrl' => 'posts.edit'], 'url-helpers-rejected'];
+        yield 'parent classes absent' => ['parentClasses', null, 'parent-classes-rejected'];
+        yield 'a parent class that is not a string' => ['parentClasses', ['App\Models\SubPost' => 1], 'parent-classes-rejected'];
+        yield 'parent classes as a list' => ['parentClasses', ['App\Models\Post'], 'parent-classes-rejected'];
     }
 
     #[Test]
@@ -94,6 +98,7 @@ final class CodeGraphCodecTest extends TestCase
             'unresolvedDispatchSites' => [],
             'nodeMetadata' => [],
             'routeUrlHelpers' => [],
+            'parentClasses' => [],
         ];
     }
 }

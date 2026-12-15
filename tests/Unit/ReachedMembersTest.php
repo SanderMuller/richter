@@ -244,8 +244,16 @@ final class ReachedMembersTest extends TestCase
     #[Test]
     public function a_parent_that_is_linked_to_the_change_makes_every_import_count(): void
     {
-        $edges = [['source' => 'App\Kiosks\Ticket', 'target' => 'App\Kiosks\Counter::sell', 'type' => 'model-event']];
+        $edges = [['source' => 'App\Kiosks\Ticket', 'target' => 'App\Kiosks\Counter::sell', 'type' => 'model-to-observer']];
         $this->assertNull($this->namesFor('SeasonTicket', ['SeasonTicket::renew', 'Counter::sell'], $edges));
+    }
+
+    #[Test]
+    public function a_model_event_handler_of_a_parent_is_no_link_of_the_child(): void
+    {
+        // Eloquent names an event after the class of the model, so a `Ticket::saved(...)` handler does not run for a `SeasonTicket`.
+        $edges = [['source' => 'App\Kiosks\Ticket', 'target' => 'App\Kiosks\Counter::sell', 'type' => 'model-event']];
+        $this->assertSame(['renew'], $this->namesFor('SeasonTicket', ['SeasonTicket::renew', 'Counter::sell'], $edges));
     }
 
     #[Test]
