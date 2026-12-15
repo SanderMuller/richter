@@ -97,7 +97,9 @@ A changed class with `#[TypeScript]` that no PHP outside `tests/` names has no g
 
 ## A class counts for the tests that use the change
 
-A class can have many methods, and a diff often changes one of them, or changes code that one of them calls. Most tests that import such a class never run that method. So a test that imports a changed class, or a caller of the change, is selected only when it also uses a member of that class that changed or reaches the change: it writes the name of that member anywhere except as a variable (a call, a property read, a string, a comment), or uses a support file under `tests/` that does. When a support file holds the name and its users cannot be listed, every test that imports the class counts. A class that takes members from a changed trait or parent is read as a changed class.
+A class can have many methods, and a diff often changes one of them, or changes code that one of them calls. Most tests that import such a class never run that method. So a test that imports a changed class, or a caller of the change, is selected only when it also uses a member of that class that changed or reaches the change.
+
+A test uses a member when it writes the name anywhere except as a variable (a call, a property read, a string, a comment), or uses a support file under `tests/` that does. When a support file holds the name and its users cannot be listed, every test that imports the class counts. A class that takes members from a changed trait or parent is read as a changed class.
 
 ```php
 // Post::summary() changed, and only Digest::build() calls it.
@@ -115,7 +117,7 @@ Every import of the class still counts when a member that changed or reaches the
 - The class name ends in `Controller`, or the class is built on a type outside the app other than an Eloquent model.
 - The class itself is linked to the change, such as a model whose observer calls it.
 - The class cannot be loaded, or is in the selection only because it names a changed file that richter does not read.
-- A view or a method of the application uses its name, and the graph shows no call from there to a method of that name. An example is `$post->summary()` in a Blade view or on an untyped variable. A test that runs such a place names neither the member nor the place. The check goes by name alone. So for a class that only calls the change, richter checks just the names that one class has, and just the calls on a value. For a changed class it checks every name, and also static calls and quoted words.
+- A view or a method of the application uses its name, and the graph shows no call from there to a method of that name, such as `$post->summary()` in a Blade view or on an untyped variable. The check goes by name alone. So for a class that only calls the change, richter checks just the names that one class has, and just the calls on a value. For a changed class it checks every name, and also static calls and quoted words.
 
 Every import of a changed class also counts when the diff does more to the class than change or add methods: it removes a method, changes a constant or a property, or adds the class.
 
