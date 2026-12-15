@@ -5,6 +5,21 @@ All notable changes to `sandermuller/richter` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.91.1 - 2026-12-15
+
+## Changed
+
+- Some selections get slightly larger, because of the two fixes below. See [A class counts for the tests that use the change](https://sandermuller.github.io/richter/affected-tests#a-class-counts-for-the-tests-that-use-the-change).
+- `--explain` now says when a test is selected because it uses a class that extends one the change involves.
+- The first run after the update rebuilds the cached graph.
+
+## Fixed
+
+- `richter:affected-tests` no longer misses tests that use only a child of a changed class. Before, a change to a member that runs without its name, such as `booted()` or `casts()` on a parent model, left them out.
+- `richter:affected-tests` no longer misses tests that run a package callback through a factory. Before, a change to a method such as `transformAudit()` or `toSearchableArray()` left out tests that create the model only through another model's factory.
+
+**Full Changelog**: https://github.com/SanderMuller/richter/compare/v0.91.0...v0.91.1
+
 ## v0.91.0 - 2026-12-15
 
 ## Added
