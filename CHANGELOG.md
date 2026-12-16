@@ -5,6 +5,20 @@ All notable changes to `sandermuller/richter` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.91.3 - 2026-12-16
+
+## Changed
+
+- A selection can now be not determinable (exit 2) because of the first fix below. See [Dispatches richter cannot follow](https://sandermuller.github.io/richter/unfollowable-dispatches).
+- The first run after the update rebuilds the cached graph.
+
+## Fixed
+
+- `richter:affected-tests` now reports a job it cannot see in `Queue::push($job)`, `$this->dispatchSync($job)`, or `$bus->dispatch($job)` on a typed bus. Before, it missed the tests of that job without a warning.
+- A class that calls its own `dispatch()` method no longer makes the selection not determinable.
+
+**Full Changelog**: https://github.com/SanderMuller/richter/compare/v0.91.2...v0.91.3
+
 ## v0.91.2 - 2026-12-15
 
 ## Changed
