@@ -4,6 +4,7 @@ namespace SanderMuller\Richter\Tests\Feature;
 
 use Illuminate\Support\Arr;
 use Laravel\Mcp\Server\Tool;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 use SanderMuller\Richter\Analysis\SelectionProvenance;
 use SanderMuller\Richter\Mcp\Tools\AffectedTestsTool;
@@ -27,6 +28,7 @@ final class DocumentedContractTest extends TestCase
     ];
 
     #[Test]
+    #[Group('requires-mcp')]
     public function the_detect_changes_table_has_one_row_per_json_key(): void
     {
         $documented = array_keys($this->tableRows('07-output-formats.md'));
@@ -37,6 +39,7 @@ final class DocumentedContractTest extends TestCase
     }
 
     #[Test]
+    #[Group('requires-mcp')]
     public function every_other_json_key_is_on_the_page_of_its_command(): void
     {
         $keysByPage = [
