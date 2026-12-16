@@ -2,13 +2,13 @@
 
 `richter:detect-changes` is advisory by default (exit 0), and that is how it is meant to be run. The report tells a reviewer where to look; it does not know whether your change is correct, and a risk level is a coarse signal rather than a verdict. Posting the report on the pull request gets you most of the value with none of the false stops.
 
-Gate only when a specific failure keeps reaching production and you want the build to stop for it. Two opt-in flags do that:
+Gate only when a specific failure keeps reaching production and you want the build to stop for it. Three opt-in flags do that:
 
 - `--fail-on=<low|medium|high>` exits non-zero when the reported risk is at least that level (see [Risk levels](08-risk-levels.md)).
 - `--fail-on-hazard=<1|2|3>` exits non-zero when any [hazard](08-risk-levels.md#hazards) reaches that tier, whatever the level. Blocking a removed guard and blocking a missing test are different policies, so they get a flag each.
-- `--fail-on-unresolved` exits non-zero when any changed file is **UNRESOLVED** (changed code the graph cannot place). It works independently of both.
+- `--fail-on-unresolved` exits non-zero when any changed file is **UNRESOLVED** (changed code the graph cannot place). It works independently of the other two.
 
-Either flag also fails an un-assessable diff (a broken or invalid base ref) rather than letting it pass as "no impact". Add `--json` and stdout carries a `gate` object alongside the report.
+Each flag also fails an un-assessable diff (a broken or invalid base ref) rather than letting it pass as "no impact". Add `--json` and stdout carries a `gate` object alongside the report.
 
 Before turning any of them on, know what you are signing up for.
 

@@ -43,9 +43,9 @@ A symbol that matches nothing is a lead rather than a dead end. The report names
 With `--json`, stdout is a single document:
 
 ```text
-{target, callers, dependencies, entryPoints, associationEntryPoints, entryPointPaths,
- entryPointLocations, entryPointSecurity, entryPointGates, entryPointAuthGates,
- entryPointTestReferences}
+{target, callers, dependencies, entryPoints, associationEntryPoints,
+ associationEntryPointsVia, entryPointPaths, entryPointLocations, entryPointSecurity,
+ entryPointGates, entryPointAuthGates, entryPointRuntimeGuards, entryPointTestReferences}
 ```
 
 The entry-point keys share `detect-changes`' vocabulary and shapes, so a consumer parses both reports identically. Each `callers`/`dependencies` hop is `{depth, node, via, file?, line?}`; an `entryPointPaths` hop carries no `depth`. On failure, stdout is `{"error": "…"}`.

@@ -21,7 +21,7 @@ It fails safe, and the exit code is the contract:
 | Exit | Meaning |
 |---|---|
 | `0` | Selection determined (possibly empty). |
-| `2` | **Not determinable: run the full suite.** The tests the run did name are still printed, under a heading that calls them a floor rather than the selection, and `--plain` stdout stays empty so a shell fallback still runs everything. Any UNRESOLVED file, low-confidence seed, an unparseable app file, an unfollowable dispatch *that a possible dispatch target in the change's reach could hide*, an uncheckable entry point, [a changed file no analysis reads](#changed-files-no-analysis-reads), an [MCP server richter only half read](#mcp-servers), an untracked relevant file `git diff` cannot see, or a [`--diff-path`](#limiting-the-diff-to-some-paths) that names no file or directory trips this. The reasons are printed (text), carried in `reasons` (JSON), or written to stderr as one `! <reason>` line each (`--plain`), so a wrapper can show why the full suite runs without a second call. An unfollowable dispatch names each site as `file:line (Dispatcher::method)` so it can be restructured rather than only lived with, though [some shapes cannot be](#unfollowable-dispatches); a low-confidence seed names each member it could not pin as `file (Class::member, kind)`, and the kind is the part that says what to do, a `property` or a `class declaration` has no member node by design, so the verdict is right and there is nothing to restructure. |
+| `2` | **Not determinable: run the full suite.** The tests the run did name are still printed, under a heading that calls them a floor rather than the selection, and `--plain` stdout stays empty so a shell fallback still runs everything. Any UNRESOLVED file, low-confidence seed, an unparseable app file, an unfollowable dispatch *that a possible dispatch target in the change's reach could hide*, an uncheckable entry point, [a changed file no analysis reads](#changed-files-no-analysis-reads), an [MCP server richter only half read](#mcp-servers), an untracked relevant file `git diff` cannot see, or a [`--diff-path`](#limiting-the-diff-to-some-paths) that names no file or directory trips this. The reasons are printed (text), carried in `reasons` (JSON), or written to stderr as one `! <reason>` line each (`--plain`), so a wrapper can show why the full suite runs without a second call. An unfollowable dispatch names each site as `file:line (Dispatcher::method)` so it can be restructured rather than only lived with, though [some shapes cannot be](#unfollowable-dispatches); a low-confidence seed names each member it could not pin as `file (Class::member, kind)`, and the kind is the part that says what to do: a `property` or a `class declaration` has no member node by design, so the verdict is right and there is nothing to restructure. |
 | `1` | Usage or unexpected error. |
 
 The simple form only ever errs toward running more: both an undetermined selection and a determined-but-empty one leave `$(…)` empty, and an argument-less runner executes the full suite.
@@ -308,7 +308,7 @@ Seven shapes look unfollowable and are not counted, because none of them hides a
   variable: the write counting that guards the shapes above cannot see an append at all, so leaning on it would accept a
   method that also mutates the array some other way.
 
-  Instead every single mention of the name in the method must be one of three things. The `= []` that starts it, the left
+  Instead every single mention of the name in the method must be one of three things: the `= []` that starts it, the left
   side of an append whose value is a `new` of a named class or an inline closure, or the read that dispatches it.
 
   A class that is no dispatch target adds no job, because Laravel fails it at dispatch before any application code runs.
@@ -498,7 +498,17 @@ A config file can withdraw the selection because nothing names one of its change
 
 Past those five the honest answer is that the command does not know, and a diagnostic that guesses is worse than one that stops. A file the run never saw — including one that does not exist — gets the last answer, which is accurate.
 
-`--explain` takes `--json` for the same document as a sparse object: a key that does not apply is absent, never null. It cannot be combined with `--plain`, for the reason `--json` cannot: that output feeds `php artisan test $(…)`, where an extra line arrives as a file argument.
+`--explain` takes `--json` for the same answer as a sparse object: a key that does not apply is absent, never null.
+
+| Key | Value |
+|---|---|
+| `test`, `selected`, `determinable` | the path, whether the selection holds it, and whether the selection is determinable |
+| `reasons` | why it is selected, as `{axis, node?, class?, origin?, file?, via?}` |
+| `notSelected` | the answer, in the order above: `excluded`, `not-a-test-file`, `withheld`, `import-not-used` or `no-axis-matched` |
+| `excludedBy`, `withheld`, `unusedImports` | the detail of the answer: the glob, the files that withdraw the selection, or the classes it imports and the members it does not use |
+| `entryPointsConsidered`, `classesConsidered`, `methodsConsidered` | the counts that the last answer prints |
+
+It cannot be combined with `--plain`, for the reason `--json` cannot: that output feeds `php artisan test $(…)`, where an extra line arrives as a file argument.
 
 When the selection is not determinable the explanation still answers, and says the selection it describes is a floor rather than the answer.
 

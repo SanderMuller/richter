@@ -80,19 +80,19 @@ none.
 | 2 | a rate limit raised | `auth` | CWE-770 |
 | 3 | `$hidden` narrowed | `model` | CWE-200 |
 | 2 | mass-assignment surface widened (`$fillable`/`$guarded`) | `model` | CWE-915 |
-| 2 | a `$casts` value changed on a surviving key | `model` |, |
+| 2 | a `$casts` value changed on a surviving key | `model` | none |
 | 2 | a validation constraint dropped | `boundary` | CWE-20 |
-| 2 | a queued job's payload (its constructor signature) changed | `boundary` |, |
-| 2 | a public or protected member removed | `contract` |, |
-| 2 | a class deleted whole | `contract` |, |
-| 2 | a resource key removed while a consumer reads it | `parity` |, |
-| 2 | a model field never mirrored to its resource | `parity` |, |
-| 2 | a form-request field removed | `parity` |, |
-| 2 | a column dropped by a migration | `migration` |, |
-| 2 | a table dropped by a migration | `migration` |, |
-| 2 | a column renamed by a migration | `migration` |, |
-| 2 | existing rows changed by a migration | `migration` |, |
-| 1 | a surviving member's signature changed | `contract` |, |
+| 2 | a queued job's payload (its constructor signature) changed | `boundary` | none |
+| 2 | a public or protected member removed | `contract` | none |
+| 2 | a class deleted whole | `contract` | none |
+| 2 | a resource key removed while a consumer reads it | `parity` | none |
+| 2 | a model field never mirrored to its resource | `parity` | none |
+| 2 | a form-request field removed | `parity` | none |
+| 2 | a column dropped by a migration | `migration` | none |
+| 2 | a table dropped by a migration | `migration` | none |
+| 2 | a column renamed by a migration | `migration` | none |
+| 2 | existing rows changed by a migration | `migration` | none |
+| 1 | a surviving member's signature changed | `contract` | none |
 
 The tiers are fixed: no config re-tiers a hazard. You can silence one with `hazards.ignore` or skip
 the lanes with `--no-hazards`, but a hazard that prints always carries the tier in the table above.
@@ -385,8 +385,8 @@ cannot pin.
 
 Two questions get answered separately, and the report prints both. The entry-point and impacted
 counts are the diff's walk. The reach class is the hazard's own, and where the member is in no chain
-the reach lane resolves it from the callers of the member's declaring class. A second query, which
-answers whether or not the walk found anything.
+the reach lane resolves it from the callers of the member's declaring class. That second query runs
+whether or not the walk found anything.
 
 So the two can disagree, and the shape looks like this:
 
@@ -416,7 +416,7 @@ prose the terminal prints, so the suffix does appear there.
 The condition the suffix reports is that **this member** sits in no chain the walk recorded. Zero
 counts, as above, is the sharpest case rather than the only one: a diff that also changes a
 resolvable controller reports entry points and impacted nodes for that controller, while a hazard on
-an unrelated service member still earns the suffix. In every case it says the same thing. The entry
+an unrelated service member still earns the suffix. In every case it says the same thing: the entry
 points the report lists are not this hazard's evidence.
 
 The class it names is the declaring class for a member (`Order::$fillable` resolves through `Order`)
@@ -427,7 +427,7 @@ to point at, so the suffix says "via its class" rather than claiming one.
 The same reading applies to a hazard graded beside a list of entry points that all look guarded. The
 hazard's reach is its declaring class's whole caller set, which is usually wider than the surfaces
 the diff itself lists, so one unguarded caller outside that list is enough to earn
-`no-guard-found`, `gated` requires every reaching entry point to show a guard.
+`no-guard-found`. `gated` requires every reaching entry point to show a guard.
 
 ## Verification, when there is no hazard
 
@@ -495,8 +495,8 @@ It does not silence the three parity lanes, which keep their own `payload_parity
 
 ## Upgrading from the threshold model
 
-`risk_thresholds` is retired and no longer read. The key is accepted and ignored for one release so an
-upgrade does not fail on it; remove it.
+`risk_thresholds` is retired and no longer read. The key is still accepted, so an upgrade does not fail
+on it; remove it.
 
 The counts it graded are still reported, under `Impact`. They no longer decide anything, so there is
 nothing left to calibrate. An absolute bar pinned to a count moved whenever richter learned to follow

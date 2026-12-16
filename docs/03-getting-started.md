@@ -20,7 +20,7 @@ Risk:   MEDIUM (advisory) — no hazard; 1 of 2 reached surfaces have no test re
 Impact: 2 entry point(s) · 7 impacted node(s)
 ```
 
-The line worth acting on is `no test reference`: a route your change reaches that no test exercises. Everything else is context for the review.
+The tag worth acting on is `[⚠ no test references this]`: a route your change reaches that no test exercises. Everything else is context for the review.
 
 Two flags carry the rest of the daily use:
 
