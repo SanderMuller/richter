@@ -83,9 +83,10 @@ Read the full documentation at **[sandermuller.github.io/richter](https://sander
 
 **Change impact**
 - [Detecting change impact](https://sandermuller.github.io/richter/detect-changes): the main command, which diff is analysed, reading the report, `--explain`
-- [Report annotations](https://sandermuller.github.io/richter/report-annotations): security exposure, Pennant gates, payload parity, middleware group membership
+- [Report annotations](https://sandermuller.github.io/richter/report-annotations): security exposure, Pennant gates, middleware group membership
 - [Output formats](https://sandermuller.github.io/richter/output-formats): `--markdown`, `--html`, and the `--json` contract
-- [Risk levels](https://sandermuller.github.io/richter/risk-levels): the hazard tiers, the reach matrix, and the ladder that decides the level
+- [Risk levels](https://sandermuller.github.io/richter/risk-levels): the hazard tiers, the reach matrix, and the steps that decide the level
+- [Hazards](https://sandermuller.github.io/richter/guard-hazards): removed guards, [destructive migrations and dropped validation](https://sandermuller.github.io/richter/data-hazards), and [parity checks](https://sandermuller.github.io/richter/parity-checks)
 - [Gating in CI](https://sandermuller.github.io/richter/ci-gating): `--fail-on`, `--fail-on-unresolved`, and a pull-request workflow
 
 **Commands**
@@ -97,16 +98,16 @@ Read the full documentation at **[sandermuller.github.io/richter](https://sander
 - [Warm the graph cache](https://sandermuller.github.io/richter/graph-cache#baking-an-entry-at-deploy-time): `richter:warm`, to bake an entry at deploy time and check it is being used
 
 **Digging deeper**
-- [Frontend changes](https://sandermuller.github.io/richter/frontend): the Wayfinder/Ziggy bridge in full
+- [Frontend changes](https://sandermuller.github.io/richter/frontend): the routes that a changed Vue or React file calls
 - [MCP server](https://sandermuller.github.io/richter/mcp-server): the read-only tools and resources an agent can call
-- [Graph cache](https://sandermuller.github.io/richter/graph-cache): the fingerprinted cache, profiling, scoped rebuilds
-- [Coverage beyond Laravel Brain](https://sandermuller.github.io/richter/coverage): the edges a route-anchored analysis misses, and the known limits
+- [Graph cache](https://sandermuller.github.io/richter/graph-cache): the stored graph, deploys, profiling
+- [Coverage beyond Laravel Brain](https://sandermuller.github.io/richter/coverage): the links that richter follows, and the ones it misses
 
 **Reference**
 - [Configuration reference](https://sandermuller.github.io/richter/configuration): every key in `config/richter.php`
 - [Using richter from your own code](https://sandermuller.github.io/richter/programmatic-use): the supported classes, for wrapping richter in your own tool
 - [Benchmarking](https://sandermuller.github.io/richter/benchmark): scoring accuracy against replayable history
-- [Troubleshooting](https://sandermuller.github.io/richter/troubleshooting): a symptom index: empty reports, UNRESOLVED files, a level that reads medium everywhere, exit 2
+- [Troubleshooting](https://sandermuller.github.io/richter/troubleshooting): empty reports, UNRESOLVED files, a level that reads medium everywhere, exit 2
 
 ## Testing
 

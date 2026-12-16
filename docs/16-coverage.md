@@ -1,107 +1,96 @@
 # Coverage beyond Laravel Brain
 
-Richter adds two things over [Laravel Brain](https://github.com/laramint/laravel-brain) alone: the tooling (CLI, MCP, and CI/PR review) and wider graph coverage. On coverage, it traces the edges a route-anchored analysis misses.
+[Laravel Brain](https://github.com/laramint/laravel-brain) follows the code from each route. Code that no route leads to directly, such as a job, a Livewire component or a class picked from a config file, then seems to have no callers. Richter reads the source files as well, and adds those links.
 
-Brain traces some of these too (view composition, resource references, queue dispatches, observers, facade resolution), but the overlap is narrower than it looks. Brain's analysis starts at routes; richter's tracers read files. For a class no route reaches, Brain draws no edges at all. Where the two agree, it is because that code happened to be route-reachable.
+This page lists what richter follows, and [what it misses](#known-limits).
 
-- queue dispatches, including unresolvable ones. A class that dispatches itself (`self::dispatch()`, `static::dispatch()`) resolves to the class declaring it, instead of to the literal name PHP leaves in the source; `static::` lands on the declaring class, the nearest one richter can prove, and `override` edges carry a subclass from there. Three shapes are refused rather than guessed, and keep the unresolved name they always had: `parent::`, whose class is not known where the edge is drawn; a file declaring more than one class-like, where `self` cannot be tied to one of them; and a trait, where `self` is the *consuming* class at runtime, so naming the trait would name a class that never dispatched. `new self()` draws nothing, since constructing the enclosing class is not dispatching it, while `new static()` keeps its edge, since late static binding can build a subclass;
-- container bindings and interface implementations;
-- config-keyed class registries: a subsystem dispatched by looking a class up in `config/x.php` (`config("calculators.{$id}")`) is reachable from nothing otherwise, so every class in it reports no callers however central it is. A literal key is resolved against the config file and links only what that key's value names, so an ordinary setting read (`config('app.timezone')`) draws nothing even when its file names classes elsewhere, and a surface behind such a read is a caller like any other. A key that cannot be enumerated (interpolated, or in a file whose array is built at runtime) falls back to every app class the file names. That fan-out carries reach without counting toward the risk level, and the surfaces behind it are listed as context rather than as callers: they are identical for every class the file names, so they cannot tell one change from another;
-- views rendered by a class no route reaches: Brain connects a controller to `view('posts.show')` by walking the body a route led it to, so a Livewire component, Filament page, mailable or action class leaves the view it renders with no caller, and every diff touching that view reads UNRESOLVED. The name is written out in the source either way and is read directly: as the `view('…')` / `View::make('…')` call, or as the `protected static string $view = '…'` declaration a page component uses when its base class does the rendering. That second form renders nothing itself, so a call-only read covers none of them, and it anchors on the class because there is no method to name. Literal names only, and only when the Blade file exists here: a package-namespaced name (`mail::message`) resolves elsewhere;
-- controllers routed by the legacy string action (`'PostController@show'` rather than `[PostController::class, 'show']`): the action arrives under-qualified, either as a bare basename or partially qualified when a `->namespace()` group applied a namespace without the root a provider adds. The partial form is FQCN-shaped enough to become a node of its own beside the real class. The route then reaches a class nothing else in the graph refers to, so the controller reports no entry surface while every code edge hangs off the class the route never reaches. Both forms are rewritten onto the class they name, provided exactly one candidate matches; an ambiguous one is left alone rather than pointed at the wrong class;
-- polymorphic overrides: a call on an abstract-class or interface method also reaches the concrete overrides in its subclasses/implementors, so a handler chosen at runtime (a config-registry driver, a factory, `app()->make($runtimeClass)`) is not left orphaned. It takes a call to open that door. A node the walk reaches only through type structure does not fan out to every implementor, and the same refusal covers the descendants that inherit an ancestor member rather than override it. The change implements an interface, the interface declares the method, and the implementors behind it are cousins of the change: they neither call it nor run it. A path that carries a call still fans out, wherever it ends;
-- static calls: `Foo::bar()`, the shape a static registry, named constructor or factory is reached through, which a `new`-oriented trace leaves with no node at all;
-- calls a class makes on itself: `$this->doTheWork()` links the two members. The receiver is the enclosing class by definition, so this needs no type inference, and a class no route reaches had no call edges at all before it. The method may be inherited rather than declared here, in which case the inherited-method lane connects it to the ancestor whose body runs. A method no app class in the chain declares is a framework method (`$this->hasMany(…)`) and draws nothing. A call on a new instance, `new Formatter()->format()`, is linked the same way, because the expression names its class. A first-class callable of either shape, such as `cache()->remember($key, $ttl, $this->load(...))`, is linked as a call: it makes a closure that calls the method, as `fn () => $this->load()` does;
-- calls on a value whose class the code states somewhere else: `$post->archive()` links `Post::archive` when `$post` is a parameter, a property, a local, a `foreach` value, an enum case or the result of another call. The type comes from a declaration, a docblock (`@param`, `@var`, `@property`, `@return`, generics such as `list<Post>` included), an `instanceof`, a relation, `new`, or a container lookup by class name. For an Eloquent or collection method, it comes from the `@return` docblock of the installed Laravel version, so `Post::query()->where(…)->firstOrFail()->archive()` is followed. The variable of a closure that a collection method calls is typed as an item of the collection. A value with two possible classes, from a union or from two assignments, links the method on each class that declares it. A value with no stated type draws nothing;
-- the code that runs when a method writes a model: `$post->saveOrFail()` links the method to the boot hooks of `Post`, to the methods a booted package trait calls back (see the factory item below), to the handlers another class registers on it, and to the observer methods for the events of that write (for example `created` and `saved` for a save, `deleting` and `deleted` for a delete, `restored` for a restore). The boot hooks are `booted()` and the methods whose name starts with `boot`; a hook of another name with a `#[Boot]` attribute is not linked. The model must have a type richter can read. A value typed as a parent model links the hooks and observers of each app subclass too. A bulk write on a query and `saveQuietly()` fire no event and link nothing;
-- inherited methods: a method a class inherits without overriding runs in the parent, so the parent is connected to the subclass its callers actually go through (the same declaring-class resolution the constant lane does). A method a trait supplies is connected the same way: `Status::sorted()` links to the `sorted()` of the trait `Status` uses, or of a trait that trait uses;
-- calls through an application facade: a facade is an app class like any other, so `Reports::generate()` otherwise stops at a member the facade does not declare, leaving the class its accessor names reachable from nothing. An accessor naming its concrete (`return ReportGenerator::class`) is read directly; one naming a container key (`return 'reports'`) is resolved through the bindings registered under `app/Providers`, so the older facade idiom reaches its class too. A key nothing there binds, or one two providers bind to different classes, draws nothing;
-- class-constant and enum-case reads: a change to a constant or enum case pins to the methods that read it (resolved to the declaring class, so an inherited constant still connects), instead of coarsely flagging the whole class;
-- policy references (`$user->can(PostPolicy::UPDATE, …)` and `@can(...)` in Blade);
-- classes the container builds for a method parameter: a parameter typed as an app form request (`StorePostRequest $request`) links the method to the request, because Laravel builds and validates it before the method runs. A contextual attribute that names an app class (`#[Give(ReportGenerator::class)]`) links the method to that class. A change to the request's `rules()` then reaches the controller action that receives it;
-- object construction: `new SomeClass(...)` inside a method links that method to `SomeClass::__construct`, so a value object, DTO or element class with no route of its own is still reached from the code that builds it. The target is the CONSTRUCTOR rather than the class on purpose: a class-level link would make every method of a widely-constructed class reach every place that builds one, while depending on a constructor is the narrower and truer claim. An unqualified name that resolves against the file's own namespace without existing (a `new DateTimeImmutable()` missing its import) is left alone rather than pointed at an invented node;
-- methods that package code calls: a method that overrides one a package parent class declares, or that implements a package interface, such as a global scope's `apply()` or a cast's `get()`. No app code calls it, so it links from its class's `__construct`, and the code that builds the object reaches it. The package side is read by reflection;
-- the app code a model factory runs. `X::factory` links to what the factory's `definition()` and `configure()` call, to the factories of the models it creates, and to the code that runs when `X` is built: its casts, boot hooks and mutators, the `creating`, `created`, `saving` and `saved` handlers of its observers, and the methods of a package trait that boots with the model where the app overrides them (an audit log's `transformAudit()`, a search index's `toSearchableArray()`). Accessors are left out, because they run only when a test reads the model. A called method is linked on the class or trait that declares it. These are read from `database/factories`, of the factory, its parents and its traits. A state method runs only when a test asks for it, so it is not read. The links feed test selection, not the impacted count;
-- model events that another class registers, most often a service provider's `boot()`: `Post::saved(fn (Post $post) => PostCache::forget($post))` links `Post`, and its factory node `Post::factory`, to `PostCache::forget()`. A change to that method then selects the tests that import or build the model:
-  - a registration is an Eloquent event (`saved`, `created` and the rest), or a static method the app declares on the model, such as a helper that registers one handler on two events. The handler is a closure, an arrow function or a first-class callable;
-  - the linked calls are a static call on an app class, and a call on `$this`, on a new instance or on the model the handler receives. A job that the handler dispatches is linked by its `handle()`, and an event that it fires by its class. A call on another value, such as `$post->author->refreshCount()`, is not linked;
-  - for a variable receiver (`$model::saved(...)` in a loop over model classes), the model is the type of the closure's first parameter, and each app subclass of it. When that type names no app model, it is each model that the registering class names with `::class`;
-  - the factory node is linked whatever the event, so a `deleted` handler can select a test that only builds the model;
-- API resource composition;
-- custom validation rules;
-- trait usage;
-- eager-load relation strings, whole paths rather than first segments: `with('comments.author')` links `Post::comments` and `Comment::author`, because the relation index says which model each segment returns. A segment on a model the index knows, naming a relation that model does not have, is reported against that model rather than against every model at once;
-- relation methods to the models they return: `Post::comments` links to `Comment`, so a change to the model a relation arrives at reaches the code that walks or eager-loads it. Brain's model-to-model edge is class to class, which stops one hop short of the member that reads the relation;
-- model casts: `casts()` returning `['body' => Markdown::class]` links to the `Markdown` cast class, which a class literal alone does not do. Enum casts are left out, because an enum cast runs no app code;
-- relation methods to the code that runs when they load a model: `Post::comments` links to the casts, accessors, mutators and boot hooks of `Comment` and of its traits and parents, and to the `retrieved` method of its observers. Test selection follows these links instead of the link to the whole model;
-- route model binding: a method with a parameter typed as an app model (`show(Post $post)`) links to the methods the router calls on that model to bind a route parameter, such as `resolveRouteBinding()` and `getRouteKeyName()`, including one a trait or a parent declares. No app code calls them, so without the link a change to one reaches no route and selects no test. The link is drawn for every method with such a parameter, not only route actions, so a change there can select more tests than it needs. A closure route, a model bound with `Route::model()` and no typed parameter, the relation a scoped binding (`{post:slug}`) reads on the parent, and `getRouteKey()`, which builds the URL, are not linked;
-- relations walked in a body: `$this->post->author` links the relation methods it walks. The receiver has to say what it is somewhere in the source: `$this`, a typed property or parameter, an own method that declares a model return type (`$this->post()->author`), `new Post`, a static that returns one model (`first`, `create`, `updateOrCreate` and the rest of that family, plus `find` with a literal id), a `@var` docblock on the statement, or a local bound to any of those. The chain ends at the first hop that does not resolve, and it also ends after a to-many hop, because `$post->comments` is a collection and what follows it belongs to the collection, not to `Comment`. A call on a model the chain loaded links that method too: `$post->author->notify()` links `User::notify`, and so does `$author->notify()` after `$author = $post->author`. The value of `foreach ($post->comments as $comment)` is a `Comment`, so `$comment->publish()` links `Comment::publish`. A scope on a relation's query builder links the scope method: `$post->comments()->published()->get()` links `Comment::scopePublished`, or a `published()` method with the `#[Scope]` attribute. The scope can follow builder calls such as `where()` and `orderBy()`, and the run ends at a call that leaves the builder, such as `get()` or `count()`;
-- view-to-view includes;
-- Livewire components a view embeds: `<livewire:post-comments>`, `@livewire('post-comments')` and `@livewire(PostComments::class)` link the view to the component class, so a change to a component member reaches the route that renders the page, and the tests that drive that route. A name resolves through Livewire's registry when the analysed project is the running app, otherwise through Livewire's naming convention under `livewire.class_namespace`. A view that picks its component at runtime (`<livewire:dynamic-component :is="$tab->component()">`, `<livewire:is>`, `@livewire($name)`) links each Livewire component that an app method the view calls names by `::class`. That match is on the method name only, so two methods with the same name link the components of both;
-- `laravel/mcp` servers: a `Mcp::web()` or `Mcp::local()` registration links the server to the `handle()` of every class in its `$tools`, `$resources` and `$prompts`, and a web registration links its `POST` route to the server, so a change behind a tool reaches both;
-- frontend endpoint references: Wayfinder imports, Ziggy calls, endpoint literals in changed TS/JS/Vue files and Blade inline scripts (opt-in, see [Frontend changes](13-frontend.md)).
+## What richter follows
+
+### Calls
+
+| Link | Example |
+|---|---|
+| Static calls, and calls on the class itself | `Foo::bar()`, `$this->publish()` |
+| Calls on a value with a known type | `$post->archive()`, where a parameter, property, docblock, relation or `new` says that `$post` is a `Post` |
+| Inherited and trait methods | `Status::sorted()`, where a trait of `Status` has `sorted()` |
+| Overrides | A call on an interface method also reaches the classes that implement it |
+| Object construction | `new SomeClass()` |
+| Facades of your own | `Reports::generate()`, to the class behind the facade |
+| Constants and enum cases | A changed constant reaches the methods that read it |
+
+### Classes that Laravel picks for you
+
+| Link | Example |
+|---|---|
+| Jobs and events | `PublishPost::dispatch()`. See [Dispatches richter cannot follow](27-unfollowable-dispatches.md) |
+| Container bindings | An interface bound to a class |
+| Class registries in config | `config("calculators.{$id}")`, to the classes in `config/calculators.php` |
+| Form requests | A controller action with a `StorePostRequest` parameter |
+| Policies | `$user->can(PostPolicy::UPDATE, $post)`, and `@can` in Blade |
+| Validation rules, API resources and casts | `casts()` with `Markdown::class` |
+| Old route actions | `'PostController@show'` |
+| MCP servers | `Mcp::web()`, to the `handle()` of each tool, resource and prompt |
+
+### Models
+
+| Link | Example |
+|---|---|
+| Relations that the code walks or eager-loads | `$post->author->name`, `with('comments.author')` |
+| Query scopes on a relation | `$post->comments()->published()` |
+| Code that runs when a model is saved or deleted | Boot hooks, observers and event handlers. See [Models in tests](25-models-in-tests.md) |
+| Route model binding | `show(Post $post)`, to `getRouteKeyName()` of `Post` |
+
+### Views and frontend
+
+| Link | Example |
+|---|---|
+| Views that a class renders | `view('posts.show')`, or the `$view` property of a Filament page |
+| Includes and Livewire components in a view | `@include`, `<livewire:post-comments>` |
+| Frontend calls to a route | Off by default. See [Frontend changes](13-frontend.md) |
 
 ## Known limits
 
-Eight limits are worth knowing before you read a report against them.
+Richter does not guess. Where the code does not say which class it uses, richter adds no link, and the report shows fewer entry points than there are.
 
-Relation traversals need a root the source types. Richter follows `$this->post->author` hop by hop, because a relation names its target in the `hasMany(Comment::class)` argument, but the value the chain starts from has to say what it is: `$this`, a typed property or parameter, an own method with a declared model return type, `new Post`, a model-returning static, a `@var` docblock on the statement, or a local bound to one of those. An untyped property, a `mixed`, a union type, and a value taken from a query builder or a collection all end the chain before it starts. This limit is for relation traversals only. A method call on such a value is linked as the typed calls above are.
+**So a short report is not proof that a change is safe.** A changed file that richter cannot place reads `UNRESOLVED`. A changed class that it can place, but that reaches nothing, reads `medium` unless a test imports it.
 
-In a relation traversal, a binding the code only sometimes makes is refused rather than assumed. An assignment inside an `if`, a loop, a `try` or a ternary clears the variable instead of typing it, because a sibling branch may bind another model and the source order cannot say which one ran. A closure keeps its bindings to itself and does not read the ones around it. `find($id)` resolves only for a literal id, since Laravel returns a collection for an array one. Each of those costs a chain rather than risking a wrong one.
+### Values without a type
 
-A class reached only through a static call has the methods those calls name read, which connects what they construct and connects an inherited method's work through the subclass. The rest of the class stays unread by default: a method nobody calls statically. Set `richter.second_hop` to `'class'` to read those too, measured at ~8.0s against the default's ~4.5s on a 4,000-file app, or to `false` to trade the reach back for the build time.
+A call on an untyped parameter, a `mixed` value or an untyped property adds no link. A type or a docblock solves it.
 
-The fourth limit is an accessor that picks at runtime. A facade's `getFacadeAccessor()` is carried over when it returns a single `::class`, and resolved against the bindings in `app/Providers` when it returns a single container key. Two `::class` returns, or a key two providers bind to different classes, name no one class. The wrong guess sends a reviewer to the wrong file, so richter draws nothing.
+For a relation such as `$post->author`, richter also stops when `$post` gets its value inside an `if`, a loop or a `try`.
 
-An MCP server is read from its source, so three shapes are marked unread instead of guessed. A URL is read when it is a string literal under literal prefixes in `routes/ai.php`; a computed URL, a computed prefix, and a registration in a route file a provider loads give the server no route node.
+### Classes that only static calls use
 
-A primitive list is read when every item is `X::class`; a spread, a string, a `boot()` override, a method that touches a list, a trait on the server, and a server class or parent outside `app/` give the server no tool edges. Each case shows in the graph as a `mcp-unread::` node under the server.
+Richter reads the methods that the static calls name, not the rest of the class. Set [`second_hop`](17-configuration.md) to `'class'` to read it all.
 
-A provider that CONFIGURES a route it does not declare is connected to nothing. A rate limiter
-registered with `RateLimiter::for('login', …)`, or any behaviour a provider attaches to routes
-declared elsewhere, decides what those routes do, and richter draws no edge from the provider to
-them, because nothing in the source names them. The provider is placed, so the change is not
-UNRESOLVED; it simply reaches no entry surface.
+### Facades that pick a class at runtime
 
-Since 0.40 that costs a level as well as reach. A changed class reaching no entry point is graded on
-whether a runnable test imports the class itself, and tests that exercise a throttled route import
-the route helpers rather than the provider, so a provider change with real behavioural tests behind
-it reads `medium`, "no test referencing them".
+A `getFacadeAccessor()` with two possible classes, or a container key that two providers bind, adds no link.
 
-The statement is true about what richter can see. The fix is coverage, not a cap: until an edge
-connects the two, a test that names the class is the only thing that changes the answer, and shaping
-tests to satisfy the tool is the wrong trade.
+### Service providers that configure something else
 
-A route file is compared for guards, not for exposure. `routes/*.php` is read route by route for the guard middleware a route lost, which
-is a hazard. What it does not do is grade the route's exposure at base against its exposure at head. Brain classifies the head graph only,
-and the base side would need a second graph build.
+A `RateLimiter::for('login', …)` decides what your login route does, but nothing in the source connects the two. A change to such a provider reaches no entry point, and reads `medium` even when you have tests for the limit.
 
-So a route that was authenticated and is now public is caught by the middleware it lost, and not by the exposure it gained. A closure
-route in a prefixed group also grades `no-known-path`, because the URI written in the file is not the URI that was registered.
+### Scheduled tasks in a console Kernel
 
-Two registrations that share a verb, a URI and an action are read as one route written twice, so a guard dropped from one of them while
-the other keeps it is missed. And a guard lost in one route file while another route file gains one, `routes/web.php` and `routes/api.php`
-in the same diff, reads as the same guard moving and is suppressed. A middleware group written in a shape richter does not read reports a
-finding rather than a comparison, and an application subclass of a framework guard middleware matches no name in a group.
+Richter knows the schedule from `routes/console.php`. From an old `app/Console/Kernel.php` it knows only the commands, so a changed cron time reaches no entry point.
 
-A migration is read for what its `up()` destroys, not for the schema it describes. A dropped column, a dropped table and a renamed column are hazards. A column ADDED is not read at all, so a column added to the schema and never added to the model is invisible: today a column reaches richter only through the model's `$fillable` or `$casts`.
+### MCP servers that build their lists in code
 
-A column name built at runtime still reports the drop, under a name richter could not read: on a destructive operation you want the noise rather than the silence. A table name built at runtime is refused instead, since the operation cannot be placed at all. Only operations written directly on the `Schema` facade are read, so a connection-scoped chain such as `Schema::connection('reporting')->drop('posts')` draws nothing. Form requests are not checked for a
-dropped column.
+Richter reads a list of tools, resources or prompts when each item is written as `FindOrderTool::class`. A spread, a string or a `boot()` override leaves the list unread. A route in another file than `routes/ai.php`, or one with a computed URL, is not read.
 
-The graph carries no model-to-request association, and matching them by name alone would produce hazards on requests that never touch the model. A squashed schema dump under `database/schema/` is not PHP and holds no `up()`, so a project that squashes has no migration file to read for the squashed range. The model owning a table is looked for under `app/Models` only, so an application that keeps its models elsewhere gets the table name as the hazard's member
-and `no-known-path` as its reach. The hazard still reports, with less reach than the graph could give it.
+### Route files
 
-An application that schedules through a legacy `app/Console/Kernel.php` gets no `schedule::` nodes at
-all. Brain models the schedule from the Laravel 11+ `routes/console.php` form; from a Console Kernel
-it yields command nodes only. So a change to the schedule itself, a cron time or a frequency, reaches
-no entry point and grades on the `Kernel` class, and every schedule-shaped answer richter can give is
-invisible on that structure. `php artisan schedule:list` still shows the schedule; the graph does not
-carry it.
+Richter compares the guards of a route, not who can reach it. It misses two cases:
 
-The last limit costs an explanation rather than reach. Where a node is reached first through type structure and later through a call, the chain the report prints for it keeps the first route, which can name an override hop the walk refuses on that route. The reached set, the impacted count and the risk level are unaffected; only the chain drawn through such a node is.
+- one of two identical route registrations loses its guard;
+- one route file loses a guard while another gains the same one. That reads as a move.
 
-The first five limits cost reach: fewer edges, so fewer entry points behind a change. None of them
-makes a change report as unaffected. A change the graph cannot place reads UNRESOLVED, and one that
-is placed but reaches nothing reads `medium`, never `low`. Reach lost to a coverage limit is reported
-as ignorance, never as safety.
+### Migrations
+
+Richter reads what a migration [drops, renames or overwrites](31-data-hazards.md#migrations). A column that you add and forget in the model raises nothing. The same holds for a squashed schema dump. A model outside `app/Models` is not connected to its table.
+
+### Filament and Nova
+
+Richter knows resources, pages and widgets. It does not know separate table actions, bulk actions or Nova fields.

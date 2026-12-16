@@ -63,20 +63,38 @@ export const sections: DocSection[] = [
             {
                 file: '06-report-annotations',
                 text: 'Report annotations',
-                blurb: 'Security exposure, Pennant gates, payload parity, and middleware group membership.',
-                index: 'security exposure, Pennant gates, payload parity, middleware group membership — payload parity grades as tier-2 hazards and security exposure sets a hazard\'s reach class; the rest is advisory',
+                blurb: 'Who can reach a route, which feature flag is in front of it, and what a middleware group runs on.',
+                index: 'security exposure per route, Pennant gates, middleware group membership — exposure sets the reach of a hazard, the rest is advisory',
             },
             {
                 file: '07-output-formats',
                 text: 'Output formats',
-                blurb: 'Markdown for pull requests, HTML for a visual report, and the semver-governed JSON contract.',
+                blurb: 'Markdown for a pull request, HTML for a visual report, and JSON for a script.',
                 index: '`--markdown`, `--html`, and the semver-governed `--json` key reference',
             },
             {
                 file: '08-risk-levels',
                 text: 'Risk levels',
                 blurb: 'The hazard tiers, the reach matrix, and the ladder that turns them into a level.',
-                index: 'the hazard tiers, the reach matrix, and the ladder that decides the level',
+                index: 'the hazard tiers, the reach matrix, and the steps that decide the level',
+            },
+            {
+                file: '30-guard-hazards',
+                text: 'Guard and rate-limit hazards',
+                blurb: 'What richter reports when an authorization check, a middleware or a rate limit goes away or moves.',
+                index: 'the checks and middleware that count as a guard, moved checks, raised rate limits, and what is not read',
+            },
+            {
+                file: '31-data-hazards',
+                text: 'Migration, validation and model hazards',
+                blurb: 'The migrations, dropped rules and model changes that destroy or expose data.',
+                index: 'destructive migrations, dropped validation rules, `$hidden`/`$fillable`/cast changes, queued constructors, removed members',
+            },
+            {
+                file: '32-parity-checks',
+                text: 'Parity checks',
+                blurb: 'Find the resource, request or frontend file that had to change too.',
+                index: 'payload parity between model, resource, request and frontend (tier-2 hazards), and reads without the fallback that sibling code uses (findings)',
             },
             {
                 file: '09-ci-gating',
@@ -174,8 +192,8 @@ export const sections: DocSection[] = [
             {
                 file: '13-frontend',
                 text: 'Frontend changes',
-                blurb: 'Bridge Wayfinder and Ziggy references to backend routes, in both directions.',
-                index: 'the opt-in Wayfinder/Ziggy bridge, in both directions',
+                blurb: 'See which routes a changed Vue or React file calls, and select their tests.',
+                index: 'the opt-in link from frontend files to routes (Wayfinder, Ziggy, URLs), and what it misses',
                 optional: true,
             },
             {
@@ -187,15 +205,15 @@ export const sections: DocSection[] = [
             {
                 file: '15-graph-cache',
                 text: 'Graph cache',
-                blurb: 'How the fingerprinted cache works, when a scoped rebuild engages, and why it refuses.',
-                index: 'the fingerprinted on-disk cache, profiling, scoped rebuilds',
+                blurb: 'Build the graph in your deploy, and check that the server uses it.',
+                index: 'the on-disk cache, `richter:warm` at deploy time, profiling, scoped rebuilds',
                 optional: true,
             },
             {
                 file: '16-coverage',
                 text: 'Coverage beyond Laravel Brain',
-                blurb: 'The edges a route-anchored analysis misses, and the known limits.',
-                index: 'the edges traced beyond a route-anchored analysis, and the known limits',
+                blurb: 'The links that richter follows through your code, and the ones it misses.',
+                index: 'the links traced beyond a route-anchored analysis, and the known limits',
             },
         ],
     },
@@ -212,7 +230,7 @@ export const sections: DocSection[] = [
             {
                 file: '17-configuration',
                 text: 'Configuration reference',
-                blurb: 'Every key in config/richter.php, with defaults and what each one changes.',
+                blurb: 'The keys most projects set, and a line for each of the others.',
                 index: 'every key in `config/richter.php`',
                 optional: true,
             },
@@ -226,8 +244,8 @@ export const sections: DocSection[] = [
             {
                 file: '19-troubleshooting',
                 text: 'Troubleshooting',
-                blurb: 'A symptom index: empty reports, UNRESOLVED files, saturated risk levels, exit 2.',
-                index: 'symptom index: empty reports, UNRESOLVED files, saturated risk, exit 2',
+                blurb: 'Find the symptom: an empty report, an UNRESOLVED file, medium everywhere, exit 2.',
+                index: 'symptom index: empty reports, UNRESOLVED files, `medium` everywhere, exit 2',
             },
         ],
     },

@@ -12,9 +12,12 @@ Measure the magnitude of impact of code changes in a Laravel codebase. For a qui
 ## Change impact
 
 - [Detecting change impact](05-detect-changes.md): the main command, which diff is analysed, reading the report, `--explain`
-- [Report annotations](06-report-annotations.md): security exposure, Pennant gates, payload parity, middleware group membership
+- [Report annotations](06-report-annotations.md): security exposure, Pennant gates, middleware group membership
 - [Output formats](07-output-formats.md): `--markdown`, `--html`, and the `--json` contract
-- [Risk levels](08-risk-levels.md): the hazard tiers, the reach matrix, and the ladder that decides the level
+- [Risk levels](08-risk-levels.md): the hazard tiers, the reach matrix, and the steps that decide the level
+- [Guard and rate-limit hazards](30-guard-hazards.md): removed and moved authorization checks, and raised rate limits
+- [Migration, validation and model hazards](31-data-hazards.md): destructive migrations, dropped rules, and columns that a model exposes
+- [Parity checks](32-parity-checks.md): the resource, request or frontend file that had to change too
 - [Gating in CI](09-ci-gating.md): `--fail-on`, `--fail-on-unresolved`, and a pull-request workflow
 
 ## Commands
@@ -38,14 +41,14 @@ Measure the magnitude of impact of code changes in a Laravel codebase. For a qui
 
 ## Digging deeper
 
-- [Frontend changes](13-frontend.md): the Wayfinder/Ziggy bridge in full
+- [Frontend changes](13-frontend.md): the routes that a changed Vue or React file calls
 - [MCP server](14-mcp-server.md): the read-only tools and resources an agent can call
-- [Graph cache](15-graph-cache.md): the fingerprinted cache, profiling, scoped rebuilds
-- [Coverage beyond Laravel Brain](16-coverage.md): the edges a route-anchored analysis misses, and the known limits
+- [Graph cache](15-graph-cache.md): the stored graph, deploys, profiling
+- [Coverage beyond Laravel Brain](16-coverage.md): the links that richter follows, and the ones it misses
 
 ## Reference
 
 - [Configuration reference](17-configuration.md): every key in `config/richter.php`
 - [Using richter from your own code](22-programmatic-use.md): the supported programmatic entry points, and what `@internal` means
 - [Benchmarking](18-benchmark.md): scoring accuracy against replayable history
-- [Troubleshooting](19-troubleshooting.md): a symptom index: empty reports, UNRESOLVED files, saturated risk levels, exit 2
+- [Troubleshooting](19-troubleshooting.md): a symptom index: empty reports, UNRESOLVED files, `medium` everywhere, exit 2

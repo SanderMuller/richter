@@ -37,9 +37,9 @@ A service provider can register a handler on a model:
 Post::saved(fn (Post $post) => PostCache::forget($post));
 ```
 
-The handler runs each time a post is saved. So a change to `PostCache::forget()` selects the tests that import `Post` or build one through a factory. For a handler registered in a loop over model classes, the subclasses of the closure's parameter type count too.
+A static method of `Post` that registers the handler counts too. The handler runs each time a post is saved. So a change to `PostCache::forget()` selects the tests that import `Post` or build one through a factory. For a handler registered in a loop over model classes, the subclasses of the closure's parameter type count too.
 
-A handler on `Post` does not count for a child such as `Article`, because Eloquent fires the event under the name of `Article`. [Coverage](16-coverage.md) lists what counts as a registration.
+A handler on `Post` does not count for a child such as `Article`, because Eloquent fires the event under the name of `Article`.
 
 ## Tests that save through other code
 

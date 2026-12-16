@@ -1,51 +1,77 @@
 # Configuration reference
 
-Publish the config file with:
+Richter works without a config file. Publish one when a report misses a part of your application, or shows something that you want to silence:
 
 ```bash
 php artisan vendor:publish --tag=richter-config
 ```
 
-`config/richter.php`:
+Most projects set only these:
+
+```php
+'default_base' => 'origin/develop',
+'entry_point_roots' => [/* the defaults */ 'Jobs', 'Listeners', /* … */ 'Services/Importers'],
+'frontend' => ['roots' => ['resources/js']],
+'tests' => ['unrunnable_paths' => ['tests/Browser/*']],
+```
+
+The comments in `config/richter.php` explain each key in full.
+
+## Your application
 
 | Key | Default | Purpose |
 |---|---|---|
-| `default_base` | `origin/main` | Git ref `richter:detect-changes` diffs against when `--base` is omitted. |
-| `root_namespace` | `null` (derived) | The root namespace of the classes under `app/`. `null` reads it from the PSR-4 entry in your `composer.json` that maps to `app/`: `App\` on a conventional app, and the fallback when no single entry does. Set it explicitly (e.g. `'Acme\\'`) when two or more PSR-4 roots map to `app/`. Every command warns on stderr when the root it used matches no `app/` mapping in `composer.json` (or when two-plus roots map there and only one is traced), and the `--markdown` report carries the same note inside the document, since stderr never reaches a posted comment. |
-| `editor` | `phpstorm` (via `CODE_EDITOR` / `DEBUGBAR_EDITOR` / `IGNITION_EDITOR`) | Editor for the clickable `file:line` links in the `--html` report; reuses debugbar's/Ignition's env chain. One of `phpstorm`, `idea`, `vscode`(+`-insiders`/`-remote`/`ium`), `sublime`, `textmate`, `emacs`, `macvim`, `atom`, `nova`, `netbeans`, `xdebug`, or `null` to keep the references plain text. |
-| `dispatch_helpers` | `[]` | Project-custom global job-dispatch helper functions (e.g. `dispatch_with_retries`) the dispatch tracer should follow. |
-| `feature_gate_methods` | `[]` | `FQCN::method` allowlist of project wrappers around Pennant (e.g. `App\Enums\FeatureToggle::isActive`); an `EnumCase->method()` call then annotates the change as flag-gated, alongside the built-in `Feature` facade / `@feature` support. |
-| `risk_thresholds` | `[]` | **Deprecated and no longer read.** The level is decided by the hazard a change carries and by whether anything would catch a regression in what it reaches, not by how many nodes it touches. The key is still accepted so that an upgrade does not fail on it, and nothing reads it; remove it. See [Risk levels](08-risk-levels.md). |
-| `hazards` | `{enabled: true, ignore: []}` | The [change-hazard lanes](08-risk-levels.md#hazards): an authorization guard removed, `$hidden` narrowed, a mass-assignment surface widened, a validation constraint dropped, a queued payload changed, a public member removed, a class deleted whole, a column a migration drops. Every predicate is exact: a lane that cannot read both sides of a comparison in full reports nothing. `ignore` suppresses one hazard by the member it sits on (`App\Http\Controllers\PostController::update`), a model's config member (`App\Models\Post::$fillable`), an inline-validated field (`App\Http\Controllers\PostController::store::subtitle`), or a migration's table and column (`posts.subtitle`), with the table on its own (`posts`) silencing every hazard on it. Disable for one run with `--no-hazards`, which changes the level and not only the section. The tiers themselves are not configurable. |
-| `payload_parity` | `{enabled: true, mirror_threshold: 1.0, ignore: []}` | Tier-2 hazard lanes flagging payload-parity breaks in three directions: a model field added but never mirrored into its resource, a resource `toArray()` key removed while a frontend consumer of its routes still reads it, and a form-request `rules()` field removed while a consumer still sends it. The same switch and `ignore` entries cover the frontend-side finding lane: a field a changed frontend file stops sending that the route's validation still requires. `mirror_threshold` is the exact-mirror fraction (`1.0`, no-guess by default); `ignore` suppresses a model field (`App\Models\X::field`), a resource key (`App\Http\Resources\XResource::key`), a request field (`App\Http\Requests\XRequest::field`), or a whole resource or request (its FQCN, every direction). Disable for one run with `--no-payload-parity`, or globally by setting `enabled` to `false`. See [payload parity](06-report-annotations.md#payload-parity). |
-| `sibling_read_parity` | `{enabled: true, ignore: []}` | Advisory FINDINGS (never `risk`, `--fail-on` or `affected-tests`) naming a changed method that reads a nullable scalar column raw where base-tree code beside it (the declaring class, or a sibling in a changed directory) resolves the same value through a fallback. `ignore` silences one pair (`App\Models\Order::external_id`) or every property of a type (`App\Models\Order`). Set `enabled` to `false` to switch the lane off. See [sibling-read parity](06-report-annotations.md#sibling-read-parity). |
-| `task_slice` | `{hub_paths: [], hub_path_prefixes: []}` | Which files this project calls hubs. An entry surface reached only through one is folded in the reports and excluded from `entryPointKeepSet.kept` and from `richter:task-slice`'s `kept`. `hub_paths` matches an exact project-relative path, `hub_path_prefixes` a directory prefix as written — a project that means a directory writes the trailing slash. BOTH EMPTY MEANS OFF: every surface is kept and nothing folds. Richter ships no default, because no measurement produced a rule for hub-ness. A surface whose own file is in the diff is kept regardless, and so is one nothing explains. Never an input to `risk`, `--fail-on`, the gate or `affected-tests` selection. See [task slice](20-task-slice.md). |
-| `second_hop` | `true` | How much of a statically-called class the walk reads. A class reached only through `Foo::bar()` is placed in the graph but its bodies are never read by Brain's route-anchored analysis, so what it constructs stays invisible, and an inherited method's work never connects through the subclass. `true` reads the methods those static calls name (~4.5s on a 4,000-file app); `false` trades that reach for the build time; `'class'` reads every traceable method of those classes, including the ones nothing calls statically (~8.0s on the same app). Those three values are the whole set, and each scope has one spelling: `'methods'` is rejected rather than treated as a synonym for `true`. Switching the value rebuilds the [graph cache](15-graph-cache.md). |
-| `entry_point_roots` | `Jobs`, `Listeners`, `Console/Commands`, `Filament`, `Helpers`, `Http/Middleware`, `Livewire`, `Observers` | Directories under `app/` whose classes Richter **traces** beyond Brain's route-anchored graph: it walks their methods and draws the edges those bodies imply, so a change in one is placeable instead of UNRESOLVED. It does not **promote** them. Whether a reached class counts as an entry surface in its own right is a fixed vocabulary (`route::`/`command::`/`schedule::` nodes, plus the `Jobs`, `Listeners`, `Console\Commands`, `Livewire`, `Filament`, `Nova`, `Observers` and `Http\Middleware` namespaces), and no config key adds to it. Listing `Calculators` here makes its classes reachable and countable, never entry points of their own. `richter:impact`, `richter:trace` and `richter:detect-changes` note on stderr when an `app/` directory holds classes and *none* of them reach the graph, the shape a subsystem takes when its dispatch is one richter cannot follow and its directory is not listed here. Measured, not diffed against this list: partial presence is normal, so only total absence is reported, and only from five classes up. |
-| `frontend.roots` | `[]` (off) | Frontend roots whose changed TS/JS/Vue files are scanned for Wayfinder/Ziggy endpoint references (see [Frontend changes](13-frontend.md)). |
-| `frontend.generated_paths` | `actions`, `routes`, `wayfinder`, `ziggy.js` | Wayfinder's generated trees and Ziggy's generated route map under each frontend root, excluded from scanning as regeneration churn. Each entry matches a directory, an exact file, or a `*`-glob (crosses `/`). `.d.ts` files are always excluded, regardless of this list. |
-| `frontend.pages_path` | `resources/js/Pages` | Where Inertia page components live; a changed member rendering a page is noted under Findings with the resolved file. |
-| `frontend.test_paths` | `[]` (the frontend roots) | Directories scanned for frontend spec files whose endpoint references feed `richter:affected-tests`' advisory `frontendTests` list. |
-| `frontend.http_callees` | `[]` | Extra JS/TS callees, beyond the built-in `route`/`fetch`/`axios`/`useFetch`/`$http`/`$`/`window`/`page`/`cy`, whose call-argument string literals count as backend endpoints. Matched on the callee's leading identifier, e.g. `myHttpClient` for `myHttpClient.post(...)`. |
-| `tests.unrunnable_paths` | `[]` (nothing excluded) | Globs, relative to the project root, whose tests the runner `richter:affected-tests` feeds cannot execute at all — Dusk cases needing `php artisan dusk`, anything needing a browser or a separate binary. `*` crosses `/`, so `tests/Browser/*` covers the whole tree. NOT phpunit's `<exclude>` entries: one testsuite may exclude a directory that another runs, and excluding that here would drop tests that do run. Applied to the SELECTION only — an excluded test keeps its `[test-referenced]` annotation and still feeds the [risk level](08-risk-levels.md). See [Tests the runner cannot execute](29-tune-selection.md#tests-the-runner-cannot-execute). |
-| `tests.inert_paths` | `[]` (the built-in list only) | More globs for changed files that cannot change a PHP test's result, added to the built-in list of prose, CI, static-analysis, editor and frontend files. Most files need no entry: a file outside the directories Laravel loads is already inert when no code names it. Use this for a path richter treats as loaded and you know is not. Never list a file a test can read or load. See [Files that change no test](29-tune-selection.md#files-that-change-no-test). |
-| `tests.subprocess_scripts` | `[]` | Globs of the scripts under `tests/` that a test starts as a separate PHP process. A listed script's users are the files that name its file name, so its top-level code no longer blocks the selection. List one only when every file that starts it names it. A script listed by its full path that no file names reaches no test. See [Support files](29-tune-selection.md#support-files-with-top-level-code). |
-| `tests.harmless_top_level_paths` | `[]` | Globs of the support files under `tests/` whose top-level code reaches only the tests that load them or use what they declare. A listed file is read as if it only declared, and a `define()` in it counts as a constant. A listed file with a constant whose name is not upper case, or a `define()` whose name is not one string literal, keeps the veto. Any file that names a listed file's file name counts as a loader of it. The key does not apply to a file Pest loads for every test, such as `tests/Helpers.php` or a file `tests/Pest.php` includes. See [Support files](29-tune-selection.md#support-files-with-top-level-code). |
-| `tests.tooling_packages` | `[]` | Names of dev packages that only tools outside the test process run. A `composer.lock` change that bumps only listed packages keeps the selection determinable, unless a test still loads one. With no list, a `composer.lock` change to any dev package keeps the veto. Never list a package a test or the framework can load. `sandermuller/richter` is the exception, unless a test names its commands or config. See [Dev tools](29-tune-selection.md#dev-tools-in-the-lock-file). |
-| `cache.enabled` | `true` | On-disk graph cache, keyed by a content fingerprint of the build inputs (see [Graph cache](15-graph-cache.md)). |
-| `cache.directory` | `null` | Cache location; `null` means `storage/framework/cache/richter`. |
-| `parallel` | `true` | Build Brain's analysis and richter's own tracers concurrently (the tracers run in a child `artisan` process) instead of sequentially, which shortens a cold build on a multi-core machine. The merged graph is identical either way; any child-process failure falls back to the serial build, and `--profile` forces serial. Set to `false` to always build serially. |
-| `benchmark_cases` | `[]` | Replayable accuracy fixtures for `richter:benchmark` (see [Benchmarking](18-benchmark.md)). |
+| `default_base` | `origin/main` | The ref to compare with when you give no `--base` |
+| `root_namespace` | `null` | The namespace of `app/`. Richter reads it from `composer.json`. Set it when two or more PSR-4 roots map to `app/` |
+| `entry_point_roots` | `Jobs`, `Listeners`, `Livewire` and others | Directories under `app/` that richter reads in full. Add one when [its files read UNRESOLVED](19-troubleshooting.md#a-changed-file-reads-unresolved) |
+| `dispatch_helpers` | `[]` | Your own global functions that dispatch a job, with the job as the first argument |
+| `feature_gate_methods` | `[]` | Your own wrappers around Pennant, such as `App\Enums\FeatureToggle::isActive` |
+| `second_hop` | `true` | Read the methods that a static call names. `'class'` reads the whole class and is slower. `false` is faster and misses more |
 
-Admin-panel coverage is class-level: Filament resources, pages and widgets and Nova resources surface
-as entry points (Filament's computed HTTP routes additionally come in through Laravel Brain when it is
-installed), but individual table/bulk actions and Nova fields are not modelled as separate entry
-points.
+`entry_point_roots` does not turn a class into an entry point. It only lets richter follow what the class calls.
 
-Adding `Nova` to `entry_point_roots` is not needed and buys nothing measurable: those classes are
-already reached through ordinary call edges, so tracing them changes no report. What makes a change to
-one visible is the namespace being in the entry-surface vocabulary above, which no config key extends.
+Richter expects the usual Laravel directories: `app/Models`, `app/Policies`, `resources/views` and `tests/`.
 
-Richter assumes standard Laravel conventions: `app/Models`, `app/Policies`, `resources/views`, and
-`tests/`. The root namespace itself needn't be `App\` (it is derived from `composer.json`, see
-`root_namespace` above), but the sub-namespaces under it are read as conventional.
+## The report
+
+| Key | Default | Purpose |
+|---|---|---|
+| `hazards` | `{enabled: true, ignore: []}` | The [hazards](08-risk-levels.md#hazards), and the ones to silence |
+| `payload_parity` | `{enabled: true, mirror_threshold: 1.0, ignore: []}` | The [payload check](32-parity-checks.md#payload-parity). With a lower `mirror_threshold`, a resource that exposes only a part of the model counts too |
+| `sibling_read_parity` | `{enabled: true, ignore: []}` | The [sibling-read check](32-parity-checks.md#sibling-read-parity) |
+| `task_slice` | `{hub_paths: [], hub_path_prefixes: []}` | The [shared files](05-detect-changes.md#which-rows-are-this-task-s) whose entry points the report folds |
+| `editor` | `phpstorm` | The editor that the links in the HTML report open, such as `vscode` or `sublime`. `null` gives plain text |
+| `risk_thresholds` | `[]` | Deprecated. Richter does not read it, so remove it |
+
+## Frontend
+
+See [Frontend changes](13-frontend.md).
+
+| Key | Default | Purpose |
+|---|---|---|
+| `frontend.roots` | `[]` | The directories with your frontend source. Empty means off |
+| `frontend.generated_paths` | `actions`, `routes`, `wayfinder`, `ziggy.js` | Generated files to skip |
+| `frontend.pages_path` | `resources/js/Pages` | The directory of the Inertia pages |
+| `frontend.test_paths` | `[]` | The directories with frontend tests. Empty means the frontend roots |
+| `frontend.http_callees` | `[]` | Your own HTTP functions, such as `myHttpClient` |
+
+## Tests
+
+**A wrong entry here drops tests, and nothing says so.** Read [Limit and tune the selection](29-tune-selection.md) before you add one.
+
+| Key | Default | Purpose |
+|---|---|---|
+| `tests.unrunnable_paths` | `[]` | Tests that `php artisan test` cannot run, such as Dusk tests |
+| `tests.inert_paths` | `[]` | More files that cannot change the result of a test |
+| `tests.subprocess_scripts` | `[]` | Scripts under `tests/` that a test starts as a separate process |
+| `tests.harmless_top_level_paths` | `[]` | Support files whose top-level code reaches only the tests that use them |
+| `tests.tooling_packages` | `[]` | Dev packages that no test loads |
+
+## Speed and accuracy
+
+| Key | Default | Purpose |
+|---|---|---|
+| `cache.enabled` | `true` | The [graph cache](15-graph-cache.md) |
+| `cache.directory` | `null` | Its location. `null` means `storage/framework/cache/richter` |
+| `parallel` | `true` | Build the graph in two processes |
+| `benchmark_cases` | `[]` | The cases for [`richter:benchmark`](18-benchmark.md) |
