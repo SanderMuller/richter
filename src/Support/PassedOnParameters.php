@@ -5,7 +5,6 @@ namespace SanderMuller\Richter\Support;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr\Array_;
-use PhpParser\Node\Expr\CallLike;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Stmt\ClassMethod;
@@ -50,7 +49,7 @@ final class PassedOnParameters
         $passedOn = [];
 
         foreach ($calls as $call) {
-            $site = $call instanceof CallLike && $call->isFirstClassCallable() ? null : $dispatchSite($call);
+            $site = $dispatchSite($call);
             $arg = $site !== null && $site['mode'] !== 'class' ? $site['arg'] : null;
 
             if (! $arg instanceof Arg || $arg->unpack || $arg->name instanceof Identifier || ! $arg->value instanceof Variable || ! is_string($arg->value->name)) {

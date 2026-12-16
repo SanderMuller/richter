@@ -2,7 +2,6 @@
 
 namespace SanderMuller\Richter\Tracers;
 
-use Illuminate\Support\Facades\Bus;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
@@ -12,6 +11,7 @@ use PhpParser\Node\Expr\ClassConstFetch;
 use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\New_;
+use PhpParser\Node\Expr\NullsafeMethodCall;
 use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Identifier;
@@ -31,6 +31,7 @@ use SanderMuller\Richter\Support\AppFiles;
 use SanderMuller\Richter\Support\DispatchedElement;
 use SanderMuller\Richter\Support\DispatchTarget;
 use SanderMuller\Richter\Support\FactoryReturnType;
+use SanderMuller\Richter\Support\JobSenders;
 use SanderMuller\Richter\Support\LocallyConstructedJobs;
 use SanderMuller\Richter\Support\MappedCollectionJobs;
 use SanderMuller\Richter\Support\ParameterDispatches;
@@ -66,10 +67,6 @@ final readonly class DispatchEdgeTracer
 
     private const array DISPATCH_STATICS = ['dispatch', 'dispatchSync', 'dispatchNow', 'dispatchIf', 'dispatchUnless', 'dispatchAfterResponse'];
 
-    private const array BUS_SINGLE = ['dispatch', 'dispatchSync', 'dispatchNow'];
-
-    private const array BUS_GROUP = ['chain', 'batch'];
-
     /**
      * No local binding proved — the shape {@see LocallyConstructedJobs::in()} returns for a method
      * that binds nothing.
@@ -95,14 +92,14 @@ final readonly class DispatchEdgeTracer
      * named `queue_job` spells none of the built-in tokens. A static gate could not know that, and
      * would have skipped the file — losing both its edges and its unresolved-dispatch site, silently.
      *
-     * The remaining three tokens cover the rest: every built-in verb carries `dispatch` in its name
-     * except the `Bus` facade's `chain`/`batch`, and the instantiation over-approximation needs a
+     * The rest: every built-in function and static verb carries `dispatch` in its name, {@see JobSenders}
+     * knows the methods of the bus and the queue, and the instantiation over-approximation needs a
      * `new`. That last one is matched on a word boundary, not `'new '` — `new` may be followed by any
      * whitespace, including a line break, and a missed one costs an edge.
      */
     public function mayMatch(string $source): bool
     {
-        if (stripos($source, 'dispatch') !== false || str_contains($source, 'Bus') || preg_match('/\bnew\b/i', $source) === 1) {
+        if (stripos($source, 'dispatch') !== false || JobSenders::mayMatch($source) || preg_match('/\bnew\b/i', $source) === 1) {
             return true;
         }
 
@@ -217,6 +214,12 @@ final readonly class DispatchEdgeTracer
         $declaringClass = $this->lexicalScopeOf($classLikes, $classFqcn);
         $factoryScope = ['scope' => $declaringClass, 'methods' => FactoryReturnType::ownMethodsOf($classLikes, $declaringClass)];
 
+        $owners = [];
+
+        foreach ($classLikes as $classLike) {
+            $owners += array_fill_keys(array_map(spl_object_id(...), $classLike->getMethods()), $classLike);
+        }
+
         $edges = [];
         $unresolvedSites = [];
         $families = [];
@@ -225,6 +228,8 @@ final readonly class DispatchEdgeTracer
         foreach ($classMethods as $method) {
             $dispatcher = ltrim($classFqcn, '\\') . '::' . $method->name->toString();
             $ownConstants = $stringConstants[spl_object_id($method)] ?? [];
+            $senders = new JobSenders($method, $owners[spl_object_id($method)] ?? null);
+            $siteOf = fn (Node $call): ?array => $this->dispatchSite($call, $ownConstants, $senders);
             // Both lanes below read the same body, so it is descended once. Two NodeFinder passes per
             // method — one for the calls, one for the `new`s — cost a second full walk of every
             // method in the app tree for nodes this one already sees.
@@ -240,7 +245,7 @@ final readonly class DispatchEdgeTracer
 
                 public function enterNode(Node $node): null
                 {
-                    if ($node instanceof FuncCall || $node instanceof MethodCall || $node instanceof StaticCall) {
+                    if ($node instanceof FuncCall || $node instanceof MethodCall || $node instanceof NullsafeMethodCall || $node instanceof StaticCall) {
                         $this->calls[] = $node;
                     } elseif ($node instanceof New_) {
                         $this->instantiations[] = $node;
@@ -256,17 +261,13 @@ final readonly class DispatchEdgeTracer
             // read only at a dispatch site, and proving them walks the whole method again. A method
             // that dispatches nothing skips that walk. The constant map is passed so a method whose only
             // dispatch is a component event counts as not dispatching, for both lanes.
-            $methodDispatches = array_any(
-                $calls,
-                fn (Node $call): bool => (! $call instanceof CallLike || ! $call->isFirstClassCallable())
-                    && $this->dispatchSite($call, $ownConstants) !== null,
-            );
+            $methodDispatches = array_any($calls, static fn (Node $call): bool => $siteOf($call) !== null);
             $locals = $methodDispatches ? LocallyConstructedJobs::in($method) : self::NO_LOCALS;
 
             // A dispatch of the method's own PARAMETER names no job here, but the callers of a
             // non-public method can be listed. It is set aside for {@see ParameterDispatches}, which
             // reads them once every class is collected, and taken out of the calls read below.
-            $passedOn = PassedOnParameters::in($method, $calls, fn (Node $call): ?array => $this->dispatchSite($call, $ownConstants), $dispatcher, $methodDispatches);
+            $passedOn = PassedOnParameters::in($method, $calls, $siteOf, $dispatcher, $methodDispatches);
             array_push($parameterDispatches, ...$passedOn['records']);
             array_push($unresolvedSites, ...$passedOn['sites']);
 
@@ -280,7 +281,7 @@ final readonly class DispatchEdgeTracer
                 // keeps two opaque items of one `chain()` from reading as two separate places to look.
                 $origin = ['line' => $call->getStartLine(), 'dispatcher' => $dispatcher];
 
-                foreach ($this->jobsFromCall($call, $origin, $unresolvedSites, $families, $factoryScope, $ownConstants, $locals) as $jobFqcn) {
+                foreach ($this->jobsFromSite($siteOf($call), $origin, $unresolvedSites, $families, $factoryScope, $locals) as $jobFqcn) {
                     $target = $this->withDeclaringClass($jobFqcn, $declaringClass);
                     $edges[] = ['source' => $dispatcher, 'target' => $target . '::handle', 'type' => 'action-to-job'];
                 }
@@ -348,24 +349,16 @@ final readonly class DispatchEdgeTracer
     }
 
     /**
+     * @param  array{mode: 'single'|'array', arg: Arg|null}|array{mode: 'class', class: string}|null  $site  from {@see dispatchSite()}
      * @param  array{line: int, dispatcher: string}  $origin  the dispatch statement a site is recorded against
      * @param  list<array{line: int, dispatcher: string}>  $unresolvedSites
      * @param  list<array{line: int, dispatcher: string, type: string, class: string, method: string}>  $families
      * @param  array{scope: string|null, methods: array<string, ClassMethod>}  $factoryScope
-     * @param  array<string, true>  $stringConstants
      * @param  array{jobs: array<string, array{pos: int, jobs: list<string>}>, collections: array<string, array{pos: int, jobs: list<string>}>, arrays: array{scopes: list<array{from: int, to: int}>, entries: array<string, array{pos: int, jobs: list<string>}>}, calls: array<string, array{pos: int, call: MethodCall|StaticCall}>}  $locals
      * @return list<string>
      */
-    private function jobsFromCall(Node $call, array $origin, array &$unresolvedSites, array &$families, array $factoryScope, array $stringConstants = [], array $locals = self::NO_LOCALS): array
+    private function jobsFromSite(?array $site, array $origin, array &$unresolvedSites, array &$families, array $factoryScope, array $locals = self::NO_LOCALS): array
     {
-        // A first-class callable (`Job::dispatch(...)`) builds a closure, not a dispatch — and
-        // calling getArgs() on it throws. It's not a dispatch site, so skip it.
-        if ($call instanceof CallLike && $call->isFirstClassCallable()) {
-            return [];
-        }
-
-        $site = $this->dispatchSite($call, $stringConstants);
-
         return match ($site['mode'] ?? null) {
             'single' => $this->jobsFromArg($site['arg'], $origin, $unresolvedSites, $families, $factoryScope, $locals),
             'array' => $this->jobsFromArray($site['arg']?->value, $origin, $unresolvedSites, $families, $factoryScope, $locals),
@@ -448,19 +441,30 @@ final readonly class DispatchEdgeTracer
      * @param  array<string, true>  $stringConstants
      * @return array{mode: 'single'|'array', arg: Arg|null}|array{mode: 'class', class: string}|null
      */
-    private function dispatchSite(Node $call, array $stringConstants = []): ?array
+    private function dispatchSite(Node $call, array $stringConstants, JobSenders $senders): ?array
     {
+        // A first-class callable (`Job::dispatch(...)`) builds a closure, not a dispatch — and
+        // calling getArgs() on it throws.
+        if (! $call instanceof CallLike || $call->isFirstClassCallable()) {
+            return null;
+        }
+
         if ($call instanceof FuncCall) {
             return $call->name instanceof Name && in_array($call->name->toString(), $this->dispatchFunctions, strict: true)
                 ? ['mode' => 'single', 'arg' => $call->getArgs()[0] ?? null]
                 : null;
         }
 
-        // Only `$this->dispatch(...)` (the Dispatchable form) — not an unrelated `$x->dispatch($y)`,
-        // which would spuriously count as an unresolved dispatch and taint every job's coverage.
-        if ($call instanceof MethodCall) {
-            if (! $call->var instanceof Variable || $call->var->name !== 'this'
-                || ! $call->name instanceof Identifier || $call->name->toString() !== 'dispatch') {
+        // `$this->dispatch(...)` (the DispatchesJobs form), or a call on a receiver that is the bus or
+        // the queue. Not an unrelated `$x->dispatch($y)`, which would spuriously count as an unresolved
+        // dispatch and taint every job's coverage.
+        if ($call instanceof MethodCall || $call instanceof NullsafeMethodCall) {
+            if (! $call->var instanceof Variable || $call->var->name !== 'this') {
+                return $senders->siteOf($call);
+            }
+
+            // A method of that name on the class itself is the one that runs, and its body is read too.
+            if (! $call->name instanceof Identifier || ! in_array($call->name->toString(), ['dispatch', 'dispatchSync'], strict: true) || $senders->isOwnMethod($call->name->toString())) {
                 return null;
             }
 
@@ -479,35 +483,19 @@ final readonly class DispatchEdgeTracer
             return $this->resolvesToString($first, $stringConstants) ? null : ['mode' => 'single', 'arg' => $first];
         }
 
-        return $call instanceof StaticCall ? $this->staticDispatchSite($call) : null;
+        return $call instanceof StaticCall ? $senders->siteOf($call) ?? $this->staticDispatchSite($call) : null;
     }
 
-    /**
-     * @return array{mode: 'single'|'array', arg: Arg|null}|array{mode: 'class', class: string}|null
-     */
+    /** @return array{mode: 'class', class: string}|null */
     private function staticDispatchSite(StaticCall $call): ?array
     {
         if (! $call->class instanceof Name || ! $call->name instanceof Identifier) {
             return null;
         }
 
-        $method = $call->name->toString();
-        $arg = $call->getArgs()[0] ?? null;
-        $class = AppFiles::resolveName($call->class);
-
-        // Bus::dispatch(new Job) / Bus::chain([new A, new B]) / Bus::batch([...]) — the resolved FQCN
-        // means an aliased `use Bus as QueueBus` is still recognised.
-        if ($class === Bus::class) {
-            return match (true) {
-                in_array($method, self::BUS_SINGLE, strict: true) => ['mode' => 'single', 'arg' => $arg],
-                in_array($method, self::BUS_GROUP, strict: true) => ['mode' => 'array', 'arg' => $arg],
-                default => null,
-            };
-        }
-
         // SomeJob::dispatch(...) — the static class is the job itself.
-        return in_array($method, self::DISPATCH_STATICS, strict: true)
-            ? ['mode' => 'class', 'class' => $class]
+        return in_array($call->name->toString(), self::DISPATCH_STATICS, strict: true)
+            ? ['mode' => 'class', 'class' => AppFiles::resolveName($call->class)]
             : null;
     }
 

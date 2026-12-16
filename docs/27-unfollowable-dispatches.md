@@ -2,6 +2,8 @@
 
 `dispatch($job)` hides which job runs when richter cannot see what `$job` holds. A test that reaches your change through that job would then be missing. So the selection is not determinable when the app has such a dispatch and a job can lead to the change.
 
+The same goes for `$bus->dispatch($job)` on a typed bus, `Queue::push($job)` and `Queue::later(60, $job)`.
+
 The reason names each dispatch as `file:line (Class::method)`:
 
 ```text
@@ -9,7 +11,7 @@ the graph contains job dispatches that could not be followed:
 app/Jobs/Fanout.php:88 (App\Jobs\Fanout::handle), app/Services/Importer.php:12 (App\Services\Importer::run)
 ```
 
-It names at most 15. `unresolvedDispatchSites` in the [JSON document](12-affected-tests.md#the-json-document) has them all. The `richter://graph/stats` [MCP resource](14-mcp-server.md) lists every one in the project, whatever the diff.
+The reason names at most 15. `unresolvedDispatchSites` in the [JSON document](12-affected-tests.md#the-json-document) has them all. The `richter://graph/stats` [MCP resource](14-mcp-server.md) lists every one in the project, whatever the diff.
 
 ## What to change
 
@@ -61,4 +63,4 @@ These shapes hide a job, and richter does not list them:
 
 - A class of your own with a `map()` and an `all()` that do not work like those of a collection. Richter reads the method names, not the type.
 - A method that replaces the job by reference, before a dispatch or in a factory method. In `$this->swap($job); return $job;`, richter links the job that `$job` held before.
-- A job in a variable that another object or facade sends, such as `$bus->dispatch($job)` or `Queue::push($job)`. With `new SendInvoice($order)` in the call, richter follows it.
+- A job in a variable that goes through a bus or a queue whose type the class does not state: an untyped `$bus`, `app('queue')`, or a property of a parent class. Give the parameter or the property its type.

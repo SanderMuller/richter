@@ -210,8 +210,12 @@ final class GraphCache
      *
      * 39 → 40: app code that saves a model links to those package callbacks too. A 39 entry lacks the
      * edges, so a test that only runs such code is not selected.
+     *
+     * 40 → 41: a job sent through the bus or the queue as an object or a facade (`$bus->dispatch($job)`,
+     * `Queue::push($job)`) is a dispatch, also when nothing names the job. A 40 entry does not list
+     * those sites, so a selection reads as determinable while it misses the tests of the job.
      */
-    private const int FORMAT_VERSION = 40;
+    private const int FORMAT_VERSION = 41;
 
     private ?CodeGraph $memoized = null;
 
