@@ -45,7 +45,7 @@ a project's policy about its own layout, not evidence about its code.
 
 Without [`richter.task_slice`](17-configuration.md) hub paths, nothing folds: `kept` is every surface
 the diff reaches and `droppedHubCount` is `0`. See
-[Which rows are this task's](05-detect-changes.md#which-rows-are-this-tasks) for the keep rule and why
+[Which rows are this task's](05-detect-changes.md#which-rows-are-this-task-s) for the keep rule and why
 richter ships no default list.
 
 ## Exit codes
