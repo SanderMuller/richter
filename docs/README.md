@@ -21,10 +21,20 @@ Measure the magnitude of impact of code changes in a Laravel codebase. For a qui
 
 - [Blast radius of a symbol](10-impact.md): `richter:impact`: callers, dependencies, entry surfaces
 - [Shortest path between symbols](11-trace.md): `richter:trace`: call chains and depth
-- [Affected-test selection](12-affected-tests.md): `richter:affected-tests`: selection mechanics and the exit-code contract
 - [Task slice](20-task-slice.md): `richter:task-slice`: one document for work in progress — the surfaces this task owns, and what to run
 - [Where a symbol or file is](21-locate.md): `richter:locate`: the exact node id `impact` and `trace` need, without a walk
 - [Warm the graph cache](15-graph-cache.md#baking-an-entry-at-deploy-time): `richter:warm`: bake an entry at deploy time, and check it is being used
+
+## Affected tests
+
+- [Affected-test selection](12-affected-tests.md): `richter:affected-tests`: the exit-code contract, the CI recipe, the `--json` keys
+- [When the full suite runs](23-full-suite-runs.md): every reason behind exit 2, with its cause and its fix
+- [Which tests are selected](24-selection-rules.md): entry points, imports, method names, and what is missed
+- [Models in tests](25-models-in-tests.md): factories, relations, model events and saves
+- [Changes outside `app/`](26-changes-outside-app.md): config files, factories, seeders, fixtures and test helpers
+- [Dispatches richter cannot follow](27-unfollowable-dispatches.md): what to rewrite, and the shapes that work
+- [Why a test is selected](28-explain-selection.md): `--explain` for one test file
+- [Limit and tune the selection](29-tune-selection.md): `--diff-path` and the five `tests.*` config keys
 
 ## Digging deeper
 

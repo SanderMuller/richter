@@ -102,12 +102,6 @@ export const sections: DocSection[] = [
                 index: '`richter:trace`: call-direction chains and depth',
             },
             {
-                file: '12-affected-tests',
-                text: 'Affected-test selection',
-                blurb: 'Turn the diff\'s reach into a test selection with a fail-safe exit-code contract.',
-                index: '`richter:affected-tests`: selection mechanics and the exit-code contract (0 determined, 2 run the full suite, 1 error)',
-            },
-            {
                 file: '20-task-slice',
                 text: 'Task slice',
                 blurb: 'One document for work in progress: the surfaces this task owns, and what to run.',
@@ -118,6 +112,59 @@ export const sections: DocSection[] = [
                 text: 'Where a symbol or file is',
                 blurb: 'Find the exact node id impact and trace need, without paying for a walk.',
                 index: '`richter:locate`: the exact node id and `file:line` of a symbol, or the nodes a file defines',
+            },
+        ],
+    },
+    {
+        text: 'Affected tests',
+        pages: [
+            {
+                file: '12-affected-tests',
+                text: 'Affected-test selection',
+                blurb: 'Run only the tests your diff can affect, with an exit code that says when to run them all.',
+                index: '`richter:affected-tests`: options, the exit-code contract (0 determined, 2 run the full suite, 1 error), the CI recipe, the `--json` keys',
+            },
+            {
+                file: '23-full-suite-runs',
+                text: 'When the full suite runs',
+                blurb: 'Look up the reason the command printed, and see what you can do about it.',
+                index: 'every reason behind exit 2 (`determinable: false`), with its cause and its fix',
+            },
+            {
+                file: '24-selection-rules',
+                text: 'Which tests are selected',
+                blurb: 'The links from a test to a change that richter follows, and the ones it misses.',
+                index: 'how a test is matched: entry points, imports, method names, and what is not selected',
+            },
+            {
+                file: '25-models-in-tests',
+                text: 'Models in tests',
+                blurb: 'How a test that only builds, loads or saves a model is linked to the code that runs.',
+                index: 'the links through factories, relations, model events and model writes',
+            },
+            {
+                file: '26-changes-outside-app',
+                text: 'Changes outside app/',
+                blurb: 'What a changed test trait, factory, config file or seeder selects.',
+                index: 'what a changed config file, factory, seeder, fixture, test helper or `composer.lock` selects, and which files always need the full suite',
+            },
+            {
+                file: '27-unfollowable-dispatches',
+                text: 'Dispatches richter cannot follow',
+                blurb: 'Rewrite the one dispatch that keeps every run at exit 2.',
+                index: 'which job dispatches block a selection, how to rewrite them, and the shapes richter follows',
+            },
+            {
+                file: '28-explain-selection',
+                text: 'Why a test is selected',
+                blurb: 'Ask about one test file, and get every reason it is in the list or out of it.',
+                index: '`richter:affected-tests --explain`: the answers and their JSON keys',
+            },
+            {
+                file: '29-tune-selection',
+                text: 'Limit and tune the selection',
+                blurb: 'Select for a part of the diff, and state what richter cannot read about your tests.',
+                index: '`--diff-path` and the five `tests.*` config keys, with the risk of each',
             },
         ],
     },

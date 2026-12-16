@@ -91,7 +91,7 @@ Read the full documentation at **[sandermuller.github.io/richter](https://sander
 **Commands**
 - [Blast radius of a symbol](https://sandermuller.github.io/richter/impact): `richter:impact`
 - [Shortest path between symbols](https://sandermuller.github.io/richter/trace): `richter:trace`
-- [Affected-test selection](https://sandermuller.github.io/richter/affected-tests): `richter:affected-tests`
+- [Affected-test selection](https://sandermuller.github.io/richter/affected-tests): `richter:affected-tests`, and [when the full suite runs](https://sandermuller.github.io/richter/full-suite-runs)
 - [Task slice](https://sandermuller.github.io/richter/task-slice): `richter:task-slice`, one document for work in progress
 - [Where a symbol or file is](https://sandermuller.github.io/richter/locate): `richter:locate`, the node id `impact` and `trace` need
 - [Warm the graph cache](https://sandermuller.github.io/richter/graph-cache#baking-an-entry-at-deploy-time): `richter:warm`, to bake an entry at deploy time and check it is being used

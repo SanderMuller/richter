@@ -45,9 +45,10 @@ final class DocumentedContractTest extends TestCase
         $keysByPage = [
             '10-impact.md' => array_diff($this->schemaKeys(resolve(ImpactTool::class)), self::MCP_ONLY_KEYS),
             '11-trace.md' => $this->schemaKeys(resolve(TraceTool::class)),
-            '12-affected-tests.md' => [...$this->schemaKeys(resolve(AffectedTestsTool::class)), ...$this->explanationKeys()],
+            '12-affected-tests.md' => $this->schemaKeys(resolve(AffectedTestsTool::class)),
             '20-task-slice.md' => $this->schemaKeys(resolve(TaskSliceTool::class)),
             '21-locate.md' => $this->schemaKeys(resolve(LocateTool::class)),
+            '28-explain-selection.md' => $this->explanationKeys(),
         ];
 
         $missing = [];

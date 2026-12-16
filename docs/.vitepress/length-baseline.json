@@ -15,10 +15,6 @@
         "words": 5550,
         "blocks": 1
     },
-    "affected-tests": {
-        "words": 9700,
-        "blocks": 24
-    },
     "frontend": {
         "words": 1200,
         "blocks": 2

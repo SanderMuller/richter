@@ -1,0 +1,59 @@
+# Models in tests
+
+A test often runs model code it never names. It builds a model through a factory, loads a relation, or saves a model that has an event handler. This page says which of those links richter follows.
+
+The links only select tests. They do not change the impacted count or the risk level.
+
+## Factories
+
+A test that names a factory counts for the model the factory builds. `PaperbackFactory::new()->create()` counts as an import of `Book`, when the factory's `$model` or Laravel's naming says so.
+
+Building the model also runs code. Richter links `Post::factory()` to:
+
+- the members that `definition()` and `configure()` call;
+- the factories of the models it creates for its attributes;
+- the code that runs when those models are built: casts, boot hooks, mutators, and the create and save handlers of their observers;
+- the methods that a package trait calls back, such as `transformAudit()`.
+
+So when one of those changes, a test that imports `Post` is selected. A factory state method is not followed.
+
+A change to the factory file itself selects tests too. See [Changes outside `app/`](26-changes-outside-app.md).
+
+## Relations
+
+A model that only relates to the changed model does not run the change, so a relation alone selects nothing. The same holds for a model that a changed policy governs. Through one central model, a single change otherwise selected most of a real suite.
+
+Loading a relation does run some code of the related model: its casts, accessors, mutators and boot hooks, and the `retrieved` method of its observers. A change to one of those selects the tests of the code that loads the relation.
+
+A change to any other method of the model selects only the code that calls it. When richter cannot see the type of the value, as with an untyped parameter or a Blade view, it misses that call. An [import of the class](24-selection-rules.md#when-every-import-counts) then still counts.
+
+When the report reaches an entry point only through a relation, the tests of that entry point are not selected.
+
+## Model events
+
+A service provider can register a handler on a model:
+
+```php
+Post::saved(fn (Post $post) => PostCache::forget($post));
+```
+
+The handler runs each time a post is saved. So a change to `PostCache::forget()` selects the tests that import `Post` or build one through a factory. For a handler registered in a loop over model classes, the subclasses of the closure's parameter type count too.
+
+A handler on `Post` does not count for a child such as `Article`, because Eloquent fires the event under the name of `Article`. [Coverage](16-coverage.md) lists what counts as a registration.
+
+## Tests that save through other code
+
+A test can save the model through an action and name only the action:
+
+```php
+// The action calls $post->saveOrFail().
+new PublishPost()->handle($post);
+```
+
+Richter links each method that writes a model to the code the write runs: an event handler, an observer method, a boot hook or a package callback. `save()`, `saveOrFail()`, `Post::create()`, `$user->posts()->create()` and `$post->delete()` all count.
+
+Three writes do not count:
+
+- a write on a value whose type richter cannot read;
+- a bulk write such as `Post::query()->update()`, because Eloquent fires no event for it;
+- a write that fires none on purpose, such as `saveQuietly()`.

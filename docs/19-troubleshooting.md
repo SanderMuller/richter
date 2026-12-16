@@ -66,13 +66,13 @@ Treat a level shift right after a version bump as a coverage change first. Every
 
 ### `affected-tests` always exits 2
 
-Exit 2 means *not determinable: run the full suite*. That is the fail-safe doing its job, and the printed reasons name the cause. The most common one is an unfollowable dispatch: a target no static read can see.
+Exit 2 means *not determinable: run the full suite*. That is the fail-safe doing its job, and the printed reasons name the cause. [When the full suite runs](23-full-suite-runs.md) lists every reason with its fix.
 
-Before planning work to restructure those call sites, check the list for the shapes that **cannot** be cleared from the application side. One is enough to hold every run at exit 2. See [Unfollowable dispatches](12-affected-tests.md#unfollowable-dispatches) and [the exit-code contract](12-affected-tests.md#the-exit-code-contract).
+The most common one is an unfollowable dispatch: a target no static read can see. Before planning work to restructure those call sites, check the list for the shapes that **cannot** be cleared from the application side. One is enough to hold every run at exit 2. See [Dispatches richter cannot follow](27-unfollowable-dispatches.md).
 
 ### A brand-new file is ignored
 
-A file never `git add`-ed appears in no diff form. `detect-changes` flags it on stderr, and `affected-tests` treats it as undeterminable so the selection cannot silently omit it. `git add` the file. See [Untracked files](12-affected-tests.md#untracked-files).
+A file never `git add`-ed appears in no diff form. `detect-changes` flags it on stderr, and `affected-tests` treats it as undeterminable so the selection cannot silently omit it. `git add` the file. See [Untracked files](23-full-suite-runs.md#untracked-files).
 
 ## Running it
 
