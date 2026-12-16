@@ -9,7 +9,7 @@ A diff that removes an authorization check looks small, and no test has to fail.
 | A method | `Gate::authorize()`, `Gate::denies()`, `$this->authorize()`, and `can()` or `cannot()` on a user |
 | A policy or form request | The policy method, or `authorize()` |
 | A route | Its middleware, and the middleware of the route groups around it |
-| A controller constructor | `$this->middleware()` |
+| A controller | `$this->middleware()` in the constructor, the static `middleware()` method of `HasMiddleware`, and the `#[Middleware]` and `#[Authorize]` attributes |
 | `bootstrap/app.php` or `app/Http/Kernel.php` | The middleware of each group, such as `web` |
 
 Richter knows this middleware, by alias or by class:
@@ -25,6 +25,7 @@ Your own guard class counts when you register it under one of these aliases, as 
 - The check, the middleware or the whole policy is gone.
 - The check stays, but its ability changed: `can:update,post` became `can:view,post`.
 - The check stays, but nothing uses its answer.
+- The middleware stays, but `only` or `except` now leaves out an action that it ran for.
 - A policy method or `authorize()` now only returns `true`.
 
 A rewrite that asks for the same ability raises nothing, for example `Gate::denies('publish')` to `$user->cannot('publish')`. The same holds for `auth` to `auth:sanctum`, and for a route that you delete.
@@ -57,7 +58,8 @@ Richter compares two limits only when both are numbers over the same period. **A
 
 ## What richter cannot read
 
-- **The static `middleware()` method of a controller (`HasMiddleware`) is not compared.** A guard that you remove there raises nothing.
+- **A static `middleware()` method must return a plain list.** When the new version holds a spread, a constant or a helper call that the old one did not, richter reports nothing for that controller.
+- Richter does not read the middleware of a parent controller, the `#[WithoutMiddleware]` attribute, or the `only()` and `except()` calls in a constructor.
 - A route file where richter can read the middleware of no route gives a finding. When it can read at least one route, it does not mention the others.
 - Middleware groups are read from the `$middlewareGroups` array and the `withMiddleware()` calls. Another form gives a finding.
 - A form request that extends your own base request gets a tier 2 hazard when you delete its `authorize()`, because richter does not read the base class.

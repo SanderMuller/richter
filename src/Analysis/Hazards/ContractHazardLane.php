@@ -80,6 +80,11 @@ final class ContractHazardLane implements HazardLane
             return [];
         }
 
+        // A controller's static `middleware()` is the guards it lists.
+        if (str_ends_with($id, '::middleware') && $baseClass instanceof ClassLike && ControllerMiddleware::lost(explode('::', $id, 2)[0], $class, $baseClass) !== []) {
+            return [];
+        }
+
         if (str_ends_with($id, '::$hidden') && $baseClass instanceof ClassLike && ModelHazardLane::losesHidden($file, $class, $baseClass)) {
             return [];
         }

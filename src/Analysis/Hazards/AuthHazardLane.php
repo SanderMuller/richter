@@ -24,7 +24,8 @@ use SanderMuller\Richter\Analysis\Hazard;
  * Route files are not this lane's business — they declare no class, so the class-like gate in
  * {@see HazardLanes} never lets one through. {@see RouteFileHazards} compares them route by route,
  * emitting the same `middleware:` tokens this lane does, so a guard moved between a route and a
- * controller constructor matches in the whole-diff pass.
+ * controller matches in the whole-diff pass. A guard the controller names outside its constructor is
+ * {@see ControllerMiddleware}'s.
  */
 final class AuthHazardLane implements HazardLane
 {
@@ -68,6 +69,12 @@ final class AuthHazardLane implements HazardLane
             $neutered = self::neuteredAuthorize($file, $id, $baseMethod, $headMethod, $headClasses[$class] ?? null);
 
             $hazards = [...$hazards, ...($neutered === [] ? self::lostGuards($id, $baseMethod, $headMethod) : $neutered)];
+        }
+
+        foreach ($headClasses as $fqcn => $headClass) {
+            $baseClass = $baseClasses[$fqcn] ?? null;
+            $added = [...$added, ...ControllerMiddleware::gained($headClass, $baseClass)];
+            $hazards = [...$hazards, ...($baseClass instanceof ClassLike ? ControllerMiddleware::lost($fqcn, $headClass, $baseClass) : [])];
         }
 
         return [$hazards, $added];
