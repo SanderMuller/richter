@@ -1,0 +1,16 @@
+# Richter
+
+> Static impact analysis for Laravel codebases. Given a branch diff, Richter reports the HTTP and CLI entry points the change can reach, flags the ones no test references, and attaches a coarse advisory risk level. It is a Composer dev dependency (`sandermuller/richter`), built on Laravel Brain, and it never executes the application's routes, jobs or commands.
+
+Key properties an agent should know before using it:
+
+- **Advisory by default.** `richter:detect-changes` exits 0. A low or empty result is a signal, not a guarantee of no impact. Gating is opt-in via `--fail-on` / `--fail-on-hazard` / `--fail-on-unresolved`.
+- **Member-level.** A one-method change seeds that method, not the whole class. An edit that changes no member correctly reports nothing.
+- **Reference-based, not proof.** Test-reference tags and affected-test selection are recall heuristics, not coverage verdicts.
+- **MCP server.** With `laravel/mcp` installed, every analysis is exposed read-only as a tool (`locate`, `impact`, `trace`, `detect-changes`, `affected-tests`, `task-slice`) plus three orientation resources. Tool output matches the CLI `--json` shape, so branch on fields rather than parsing prose. For `affected-tests`, `determinable: false` means run the full suite.
+- **Honest degradation.** A change the graph cannot place reads UNRESOLVED, never "no impact". Absence of an annotation means *not classified*, never a negative finding.
+
+## Formats
+
+- [llms-full.txt](https://sandermuller.github.io/richter/llms-full.txt): every page below, in reading order, in one fetch
+- Any page is also served as markdown at its own URL plus `.md` (for example [coverage.md](https://sandermuller.github.io/richter/coverage.md))

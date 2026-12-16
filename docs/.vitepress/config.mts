@@ -42,13 +42,14 @@ export default defineConfig({
     ],
 
     /**
-     * Two plain-text builds beside the HTML, for readers that are not browsers.
+     * Three plain-text builds beside the HTML, for readers that are not browsers.
      *
      * `llms-full.txt` is every page in reading order behind one URL, so an agent can take the whole
-     * documentation in a single fetch instead of crawling eighteen pages of nav chrome. Each page is
+     * documentation in a single fetch instead of crawling every page with its nav chrome. Each page is
      * also written as `<slug>.md`, for the reader that wants one page rather than all of them.
-     * `public/llms.txt` stays hand-written: it is the index, and what an agent most needs up front is
-     * the package's own rules, which no generator would write.
+     * `llms.txt` is the index. Its introduction is hand-written in `llms-intro.txt`, because what an
+     * agent most needs up front is the package's own rules. Its page list comes from `pages.ts`, so a
+     * new page cannot be missing from it.
      */
     buildEnd: async ({ outDir, srcDir }) => {
         const parts: string[] = ['# Richter', '', `> Static impact analysis for Laravel. Full documentation, ${pages.length} pages, in reading order. Index: ${site}llms.txt`, '']
@@ -62,6 +63,23 @@ export default defineConfig({
         }
 
         writeFileSync(join(outDir, 'llms-full.txt'), parts.join('\n'))
+
+        const entries = (optional: boolean): string[] => pages
+            .filter(page => (page.optional ?? false) === optional)
+            .map(page => `- [${page.text}](${site}${slug(page.file)}): ${page.index ?? page.blurb}`)
+
+        writeFileSync(join(outDir, 'llms.txt'), [
+            readFileSync(join(srcDir, '.vitepress/llms-intro.txt'), 'utf-8'),
+            '## Docs',
+            '',
+            ...entries(false),
+            '',
+            '## Optional',
+            '',
+            ...entries(true),
+            '- [Source and issues](https://github.com/SanderMuller/richter)',
+            '',
+        ].join('\n'))
     },
 
     // README.md is the GitHub-facing folder index; the site's home is home.md.
@@ -93,7 +111,7 @@ export default defineConfig({
 
         nav: [
             { text: 'Guide', link: link('01-why-richter') },
-            { text: 'Configuration', link: link('16-configuration') },
+            { text: 'Configuration', link: link('17-configuration') },
             { text: 'Releases', link: 'https://github.com/SanderMuller/richter/releases' },
             { text: 'Packagist', link: 'https://packagist.org/packages/sandermuller/richter' },
         ],

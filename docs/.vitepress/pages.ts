@@ -5,11 +5,15 @@
  * `slug` strips the prefix so site URLs stay stable when pages are reordered.
  * `blurb` is what the end-of-page "Next" call to action shows, so it reads as
  * a reason to continue rather than a bare page title.
+ * `index` is the page's line in llms.txt, where an agent decides whether the page holds its answer;
+ * `optional` lists it under the heading an agent can skip. Without an `index` the blurb is used.
  */
 export type DocPage = {
     file: string
     text: string
     blurb: string
+    index?: string
+    optional?: boolean
 }
 
 export type DocSection = {
@@ -25,21 +29,25 @@ export const sections: DocSection[] = [
                 file: '01-why-richter',
                 text: 'Why Richter?',
                 blurb: 'What a report tells you that a diff does not, and what the package refuses to guess at.',
+                index: 'what a report tells you, what it refuses to guess at, how the analysis runs',
             },
             {
                 file: '02-installation',
                 text: 'Installation',
                 blurb: 'Require the package, check the PHP and Laravel versions, and publish the config.',
+                index: 'requirements (PHP 8.4+, Laravel 12/13), the `laravel/mcp` version constraint, the command list',
             },
             {
                 file: '03-getting-started',
                 text: 'Getting started',
                 blurb: 'One command on a branch, and the line in the report worth acting on.',
+                index: 'one command on a branch, reading the report, and the advisory exit code',
             },
             {
                 file: '04-project-setup',
                 text: 'Set up your project',
                 blurb: 'Teach Richter your app\'s shape with an agent skill, or with two prompts you can paste anywhere.',
+                index: 'the config keys that make the analysis accurate for a given app',
             },
         ],
     },
@@ -50,26 +58,31 @@ export const sections: DocSection[] = [
                 file: '05-detect-changes',
                 text: 'Detecting change impact',
                 blurb: 'Run the main command, read the report, and see how each entry point is reached.',
+                index: 'the main command, which diff is analysed, reading the report, `--explain`',
             },
             {
                 file: '06-report-annotations',
                 text: 'Report annotations',
                 blurb: 'Security exposure, Pennant gates, payload parity, and middleware group membership.',
+                index: 'security exposure, Pennant gates, payload parity, middleware group membership — payload parity grades as tier-2 hazards and security exposure sets a hazard\'s reach class; the rest is advisory',
             },
             {
                 file: '07-output-formats',
                 text: 'Output formats',
                 blurb: 'Markdown for pull requests, HTML for a visual report, and the semver-governed JSON contract.',
+                index: '`--markdown`, `--html`, and the semver-governed `--json` key reference',
             },
             {
                 file: '08-risk-levels',
                 text: 'Risk levels',
                 blurb: 'The hazard tiers, the reach matrix, and the ladder that turns them into a level.',
+                index: 'the hazard tiers, the reach matrix, and the ladder that decides the level',
             },
             {
                 file: '09-ci-gating',
                 text: 'Gating in CI',
                 blurb: 'Turn the advisory report into a pull-request check with --fail-on, --fail-on-hazard and --fail-on-unresolved.',
+                index: '`--fail-on`, `--fail-on-hazard`, `--fail-on-unresolved`, a pull-request workflow, fork safety',
             },
         ],
     },
@@ -80,26 +93,31 @@ export const sections: DocSection[] = [
                 file: '10-impact',
                 text: 'Blast radius of a symbol',
                 blurb: 'List a symbol\'s callers, its dependencies, and the entry surfaces behind them.',
+                index: '`richter:impact`: callers, dependencies, reached entry surfaces',
             },
             {
                 file: '11-trace',
                 text: 'Shortest path between symbols',
                 blurb: 'Answer "how does this even reach that?" with the shortest call chain.',
+                index: '`richter:trace`: call-direction chains and depth',
             },
             {
                 file: '12-affected-tests',
                 text: 'Affected-test selection',
                 blurb: 'Turn the diff\'s reach into a test selection with a fail-safe exit-code contract.',
+                index: '`richter:affected-tests`: selection mechanics and the exit-code contract (0 determined, 2 run the full suite, 1 error)',
             },
             {
                 file: '20-task-slice',
                 text: 'Task slice',
                 blurb: 'One document for work in progress: the surfaces this task owns, and what to run.',
+                index: '`richter:task-slice`: the entry surfaces the current task owns, its hazards and its test selection, as one JSON document',
             },
             {
                 file: '21-locate',
                 text: 'Where a symbol or file is',
                 blurb: 'Find the exact node id impact and trace need, without paying for a walk.',
+                index: '`richter:locate`: the exact node id and `file:line` of a symbol, or the nodes a file defines',
             },
         ],
     },
@@ -110,21 +128,27 @@ export const sections: DocSection[] = [
                 file: '13-frontend',
                 text: 'Frontend changes',
                 blurb: 'Bridge Wayfinder and Ziggy references to backend routes, in both directions.',
+                index: 'the opt-in Wayfinder/Ziggy bridge, in both directions',
+                optional: true,
             },
             {
                 file: '14-mcp-server',
                 text: 'MCP server',
                 blurb: 'Give a coding agent every analysis as a read-only tool, without shelling out.',
+                index: 'the read-only tools and resources, and their URIs',
             },
             {
                 file: '15-graph-cache',
                 text: 'Graph cache',
                 blurb: 'How the fingerprinted cache works, when a scoped rebuild engages, and why it refuses.',
+                index: 'the fingerprinted on-disk cache, profiling, scoped rebuilds',
+                optional: true,
             },
             {
                 file: '16-coverage',
                 text: 'Coverage beyond Laravel Brain',
                 blurb: 'The edges a route-anchored analysis misses, and the known limits.',
+                index: 'the edges traced beyond a route-anchored analysis, and the known limits',
             },
         ],
     },
@@ -135,21 +159,28 @@ export const sections: DocSection[] = [
                 file: '22-programmatic-use',
                 text: 'Using richter from your own code',
                 blurb: 'Call the same classes the commands and MCP tools call, and know which ones are supported.',
+                index: 'the classes a PHP script can call, and which of them are supported API',
+                optional: true,
             },
             {
                 file: '17-configuration',
                 text: 'Configuration reference',
                 blurb: 'Every key in config/richter.php, with defaults and what each one changes.',
+                index: 'every key in `config/richter.php`',
+                optional: true,
             },
             {
                 file: '18-benchmark',
                 text: 'Benchmarking',
                 blurb: 'Score accuracy against replayable history before and after a change to the model.',
+                index: 'scoring accuracy against replayable history',
+                optional: true,
             },
             {
                 file: '19-troubleshooting',
                 text: 'Troubleshooting',
                 blurb: 'A symptom index: empty reports, UNRESOLVED files, saturated risk levels, exit 2.',
+                index: 'symptom index: empty reports, UNRESOLVED files, saturated risk, exit 2',
             },
         ],
     },
