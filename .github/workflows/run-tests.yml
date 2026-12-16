@@ -13,6 +13,7 @@ on:
       - 'composer.lock'
       - 'testbench.yaml'
       - 'workbench/**'
+      - 'docs/*.md' # DocumentedContractTest reads the pages
   pull_request:
     paths:
       - '**.php'
@@ -22,6 +23,7 @@ on:
       - 'composer.lock'
       - 'testbench.yaml'
       - 'workbench/**'
+      - 'docs/*.md' # DocumentedContractTest reads the pages
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
