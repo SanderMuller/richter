@@ -5,6 +5,20 @@ All notable changes to `sandermuller/richter` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.91.4 - 2026-12-16
+
+## Changed
+
+- A gate on hazards or on the risk level can now fail on a controller change that passed before, because of the first two fixes below. See [Guard and rate-limit hazards](https://sandermuller.github.io/richter/guard-hazards).
+
+## Fixed
+
+- Removing a guard from the static `middleware()` method of a `HasMiddleware` controller is now a tier 3 hazard. So is an `only` or `except` that leaves out an action the guard ran for. A raised rate limit is tier 2. Before, richter reported none of these.
+- The same holds for the Laravel 13 `#[Middleware]` and `#[Authorize]` controller attributes.
+- A guard that moves from a controller constructor or a route to the `middleware()` method, or to one of these attributes, no longer reads as a removed guard.
+
+**Full Changelog**: https://github.com/SanderMuller/richter/compare/v0.91.3...v0.91.4
+
 ## v0.91.3 - 2026-12-16
 
 ## Changed
