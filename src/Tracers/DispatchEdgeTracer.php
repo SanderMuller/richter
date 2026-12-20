@@ -407,14 +407,16 @@ final readonly class DispatchEdgeTracer
     }
 
     /**
-     * Whether the argument is a string as far as this file can tell — a literal, or one of the
-     * declaring class's own constants holding one.
+     * Whether the argument is a string — a literal, one of the declaring class's own constants holding
+     * one, or a string constant of another class that loads.
      *
-     * `self::` only, not `static::`: late static binding reads the constant off the runtime class, so
-     * a subclass can supply a different value and nothing here sees it. And a constant reached through
-     * a parent or another class would need the cross-file map, which is not built when this runs.
-     * Both cases stay recorded, because guessing risks dropping a genuine unfollowable dispatch — the
-     * one error direction that costs a project real coverage.
+     * `self::` reads the class's own constants from this file. A named class is read by loading it: a
+     * component that names its event through another component's constant
+     * (`$this->dispatch(OtherPanel::SAVED)`) is still a browser event. Not `static::`: late static
+     * binding reads the constant off the runtime class, so a subclass can supply a different value
+     * and nothing here sees it. Not `parent::` either, which this pass cannot name. A constant that
+     * cannot be read as a string keeps the site too, because guessing risks dropping a genuine
+     * unfollowable dispatch — the one error direction that costs a project real coverage.
      *
      * @param  array<string, true>  $stringConstants
      */
@@ -426,13 +428,17 @@ final readonly class DispatchEdgeTracer
             return true;
         }
 
-        return $value instanceof ClassConstFetch
-            && $value->class instanceof Name
-            // Lowercased: `self` is a keyword, so `SELF::EVENT` is the same constant, and a spelling
-            // this failed to match would keep the very site the resolution exists to drop.
-            && $value->class->toLowerString() === 'self'
-            && $value->name instanceof Identifier
-            && isset($stringConstants[$value->name->toString()]);
+        if (! $value instanceof ClassConstFetch || ! $value->class instanceof Name || ! $value->name instanceof Identifier) {
+            return false;
+        }
+
+        // Lowercased: `self` is a keyword, so `SELF::EVENT` is the same constant, and a spelling this
+        // failed to match would keep the very site the resolution exists to drop.
+        return match ($value->class->toLowerString()) {
+            'self' => isset($stringConstants[$value->name->toString()]),
+            'static', 'parent' => false,
+            default => AppFiles::stringConstantValue(AppFiles::resolveName($value->class), $value->name->toString()) !== null,
+        };
     }
 
     /**
@@ -477,9 +483,9 @@ final readonly class DispatchEdgeTracer
             // and worse: there is nothing to restructure, so the site would block a test selection
             // permanently with no repair available to the project.
             //
-            // `self::SOME_EVENT` counts too when the class declares it as a string: naming the event
-            // through a constant is the same call, and testing only for a bare literal just waits for
-            // the next argument shape.
+            // A string constant counts too, of this class or of another one: naming the event through
+            // a constant is the same call, and testing only for a bare literal just waits for the next
+            // argument shape.
             return $this->resolvesToString($first, $stringConstants) ? null : ['mode' => 'single', 'arg' => $first];
         }
 

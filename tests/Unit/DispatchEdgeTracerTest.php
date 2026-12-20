@@ -778,15 +778,38 @@ final class DispatchEdgeTracerTest extends TestCase
     }
 
     #[Test]
-    public function a_constant_from_another_class_stays_unfollowable(): void
+    public function an_event_named_by_another_class_constant_is_not_a_job_dispatch(): void
     {
-        // Same-class only, deliberately: resolving through a parent or a sibling needs the cross-file
-        // map, which does not exist while the tracer runs, and guessing would risk dropping a real one.
-        $source = "<?php\nnamespace App\Http\Controllers;\nuse App\Events\Names;\nclass PostController\n{\n    public function store(): void\n    {\n        \$this->dispatch(Names::SAVED);\n    }\n}\n";
+        // Two components that signal each other name the event through the other one's constant. The
+        // class loads, the constant holds a string, so this is the browser event and no job.
+        $source = "<?php\nnamespace App\Livewire;\nuse SanderMuller\Richter\Tests\Support\PanelEvents;\nclass Panel\n{\n    public function save(): void\n    {\n        \$this->dispatch(PanelEvents::SAVED, id: 1);\n        \$this->dispatch(\\SanderMuller\Richter\Tests\Support\PanelEvents::SAVED);\n    }\n}\n";
 
-        $sites = new DispatchEdgeTracer()->edgesForSource($source, self::DISPATCHER)['unresolvedSites'];
+        $result = new DispatchEdgeTracer()->edgesForSource($source, 'App\Livewire\Panel');
 
-        $this->assertCount(1, $sites);
+        $this->assertSame([], $result['unresolvedSites']);
+        $this->assertSame([], $result['edges']);
+    }
+
+    /**
+     * Another class's constant that is not proven a string. Each keeps its site.
+     *
+     * @return Iterator<string, array{string}>
+     */
+    public static function otherClassConstantsThatStayUnfollowable(): Iterator
+    {
+        yield 'a class that does not load' => ['$this->dispatch(Names::SAVED);'];
+        yield 'a constant the class does not declare' => ['$this->dispatch(PanelEvents::MISSING);'];
+        yield 'a constant that is not a string' => ['$this->dispatch(PanelEvents::RETRIES);'];
+        yield 'a parent constant' => ['$this->dispatch(parent::SAVED);'];
+    }
+
+    #[Test]
+    #[DataProvider('otherClassConstantsThatStayUnfollowable')]
+    public function another_class_constant_that_is_not_a_string_stays_unfollowable(string $body): void
+    {
+        $uses = "use App\Events\Names;\nuse SanderMuller\Richter\Tests\Support\PanelEvents;";
+
+        $this->assertSame(1, $this->unresolved($body, $uses));
     }
 
     #[Test]
