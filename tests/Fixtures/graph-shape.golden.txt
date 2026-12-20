@@ -206,7 +206,9 @@ route::POST::/posts	route-to-controller	App\Http\Controllers\Post\PostController
 route::PUT::/posts/{post}	route-to-controller	App\Http\Controllers\Post\PostController
 view::blade__posts.show	livewire-embed	App\Livewire\StatusPanel
 view::blade__posts.show	authorizes	App\Policies\PostPolicy
+view::blade__posts.show	references-constant	App\Policies\PostPolicy::UPDATE
 view::blade__posts.show	view-to-view	view::blade__layouts.app
 view::blade__posts.show	view-to-view	view::blade__posts.partials.header
+view::blade__settings.index	references	App\Enums\SettingsTab
 view::blade__settings.index	livewire-embed	App\Livewire\NotificationSettings
 view::blade__settings.index	livewire-embed	App\Livewire\StatusPanel

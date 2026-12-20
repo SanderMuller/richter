@@ -1,0 +1,204 @@
+<?php declare(strict_types=1);
+
+namespace SanderMuller\Richter\Tracers;
+
+use ReflectionClass;
+use ReflectionClassConstant;
+use ReflectionException;
+use ReflectionMethod;
+use SanderMuller\Richter\Graph\BladeViews;
+use SanderMuller\Richter\Support\AppFiles;
+use SanderMuller\Richter\Support\AppNamespace;
+use SanderMuller\Richter\Support\LoadableClass;
+use Symfony\Component\Finder\Finder;
+
+/**
+ * A view that names an app class with `::` runs that class's code, but the PHP tracers do not read
+ * Blade. So an enum whose cases a view lists, or a helper that a view calls, had no edge from the
+ * view, and a change to it reached none of the tests that render the view.
+ *
+ * Draws the edge that the same expression gets in a PHP method: a `static-call` to a method that the
+ * app declares, and a `references-constant` to a constant or an enum case on its declaring class. A
+ * static call to a method that the app does not declare, such as `cases()`, a query on a model or a
+ * magic method, links the class node: the view then works with values of the class, and the calls
+ * on those values are untyped. Names resolve against the view's own imports, the `use` lines of a
+ * `@php` block and the `@use` directive. `::class` is only a name, so it links nothing.
+ *
+ * Dev/CI tooling only.
+ *
+ * @internal
+ */
+final class BladeClassReferenceTracer
+{
+    private const string VIEWS_DIR = '/resources/views';
+
+    private const string COMMENT_PATTERN = '/\{\{--.*?--\}\}/s';
+
+    /** `use App\Enums\Status;` or `use App\Enums\Status as State;` on its own line, as in a `@php` block. */
+    private const string USE_PATTERN = '/^\s*use\s+\\\\?([A-Za-z_][\w\\\\]*)(?:\s+as\s+(\w+))?\s*;/m';
+
+    /** `@use('App\Enums\Status')` or `@use('App\Enums\Status', 'State')`. */
+    private const string USE_DIRECTIVE_PATTERN = '/@use\s*\(\s*[\'"]\\\\?([\w\\\\]+)[\'"]\s*(?:,\s*[\'"](\w+)[\'"]\s*)?\)/';
+
+    /** `Status::cases()`, `\App\Enums\Status::Draft`; not `$status::cases()`. */
+    private const string STATIC_PATTERN = '/(?<![\w\\\\$])(\\\\?[A-Za-z_]\w*(?:\\\\[A-Za-z_]\w*)*)::([A-Za-z_]\w*)(\s*\()?/';
+
+    /** @return list<array{source: string, target: string, type: string}> */
+    public function trace(string $projectRoot): array
+    {
+        $viewsRoot = $projectRoot . self::VIEWS_DIR;
+
+        if (! is_dir($viewsRoot)) {
+            return [];
+        }
+
+        $edges = [];
+
+        foreach (Finder::create()->files()->in($viewsRoot)->name('*.blade.php') as $file) {
+            $view = BladeViews::viewNameFromPath(substr($file->getPathname(), strlen($projectRoot) + 1));
+
+            if ($view === null) {
+                continue;
+            }
+
+            $source = BladeViews::nodeId($view);
+
+            foreach ($this->referencesIn((string) file_get_contents($file->getPathname())) as $reference) {
+                $edges[] = ['source' => $source, ...$reference];
+            }
+        }
+
+        return AppFiles::dedupeEdges($edges, byType: true);
+    }
+
+    /**
+     * The app members and classes one view names with `::`. Pure over the source, so the parsing is
+     * testable without a filesystem.
+     *
+     * @return list<array{target: string, type: string}>
+     */
+    public function referencesIn(string $content): array
+    {
+        $content = (string) preg_replace(self::COMMENT_PATTERN, '', $content);
+
+        if (preg_match_all(self::STATIC_PATTERN, $content, $matches, PREG_SET_ORDER) === 0) {
+            return [];
+        }
+
+        $imports = $this->imports($content);
+        $references = [];
+
+        foreach ($matches as $match) {
+            $member = $match[2];
+            $class = $member === 'class' ? null : $this->appClass($this->resolve($match[1], $imports));
+
+            if ($class === null) {
+                continue;
+            }
+
+            $reference = ($match[3] ?? '') !== '' ? $this->callReference($class, $member) : $this->constantReference($class, $member);
+
+            if ($reference !== null) {
+                $references[$reference['type'] . "\0" . $reference['target']] = $reference;
+            }
+        }
+
+        return array_values($references);
+    }
+
+    /**
+     * Imported names, keyed by alias.
+     *
+     * @return array<string, string>
+     */
+    private function imports(string $content): array
+    {
+        $imports = [];
+
+        foreach ([self::USE_PATTERN, self::USE_DIRECTIVE_PATTERN] as $pattern) {
+            preg_match_all($pattern, $content, $matches, PREG_SET_ORDER);
+
+            foreach ($matches as $match) {
+                $alias = ($match[2] ?? '') !== '' ? $match[2] : substr((string) strrchr('\\' . $match[1], '\\'), 1);
+                $imports[$alias] = $match[1];
+            }
+        }
+
+        return $imports;
+    }
+
+    /**
+     * The class a name in the view means. A compiled view has no namespace, so a name that is not
+     * imported means the class as written.
+     *
+     * @param  array<string, string>  $imports
+     */
+    private function resolve(string $name, array $imports): string
+    {
+        if (str_starts_with($name, '\\')) {
+            return substr($name, 1);
+        }
+
+        $segments = explode('\\', $name, 2);
+        $imported = $imports[$segments[0]] ?? null;
+
+        if ($imported === null) {
+            return $name;
+        }
+
+        return isset($segments[1]) ? $imported . '\\' . $segments[1] : $imported;
+    }
+
+    /**
+     * The class with its declared spelling, or null when it is not an app class that loads.
+     *
+     * @return class-string|null
+     */
+    private function appClass(string $fqcn): ?string
+    {
+        if (! AppNamespace::isInApp($fqcn) || ! LoadableClass::exists($fqcn)) {
+            return null;
+        }
+
+        try {
+            return new ReflectionClass($fqcn)->getName();
+        } catch (ReflectionException) {
+            return null;
+        }
+    }
+
+    /**
+     * @param  class-string  $class
+     * @return array{target: string, type: string}
+     */
+    private function callReference(string $class, string $method): array
+    {
+        try {
+            $reflection = new ReflectionMethod($class, $method);
+        } catch (ReflectionException) {
+            return ['target' => $class, 'type' => 'references'];
+        }
+
+        return ! $reflection->isInternal() && AppNamespace::isInApp($reflection->getDeclaringClass()->getName())
+            ? ['target' => "{$class}::{$method}", 'type' => 'static-call']
+            : ['target' => $class, 'type' => 'references'];
+    }
+
+    /**
+     * The constant on the class that declares it, as {@see ConstantReferenceTracer} links it. A
+     * constant that a vendor class declares has no node, so it links nothing.
+     *
+     * @param  class-string  $class
+     * @return array{target: string, type: string}|null
+     */
+    private function constantReference(string $class, string $constant): ?array
+    {
+        try {
+            $declaring = new ReflectionClassConstant($class, $constant)->getDeclaringClass()->getName();
+        } catch (ReflectionException) {
+            return null;
+        }
+
+        return AppNamespace::isInApp($declaring) ? ['target' => "{$declaring}::{$constant}", 'type' => 'references-constant'] : null;
+    }
+}

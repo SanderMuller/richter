@@ -214,8 +214,13 @@ final class GraphCache
      * 40 → 41: a job sent through the bus or the queue as an object or a facade (`$bus->dispatch($job)`,
      * `Queue::push($job)`) is a dispatch, also when nothing names the job. A 40 entry does not list
      * those sites, so a selection reads as determinable while it misses the tests of the job.
+     *
+     * 41 → 42: a view links the app members and classes it names with `::`. A 41 entry lacks those
+     * edges, so a change to an enum or a helper that only a view uses selects no test. The same
+     * version reads an event name given as another class's string constant: a 41 entry lists that
+     * Livewire dispatch as unfollowable.
      */
-    private const int FORMAT_VERSION = 41;
+    private const int FORMAT_VERSION = 42;
 
     private ?CodeGraph $memoized = null;
 

@@ -26,6 +26,7 @@ use SanderMuller\Richter\Support\RelationIndex;
 use SanderMuller\Richter\Support\RichterConfig;
 use SanderMuller\Richter\Support\RouteBindingSurface;
 use SanderMuller\Richter\Support\ScopedRebuildDecision;
+use SanderMuller\Richter\Tracers\BladeClassReferenceTracer;
 use SanderMuller\Richter\Tracers\BladeViewTracer;
 use SanderMuller\Richter\Tracers\ClassHierarchyTracer;
 use SanderMuller\Richter\Tracers\ConfigRegistryTracer;
@@ -340,10 +341,15 @@ final class CodeGraphBuilder
 
         $phaseStart = $this->emitPhase($onProgress, 'entry-point-tracer', $phaseStart);
 
-        // Descend into the views a view renders (`<x-...>`, `@include`/`@extends`) and link the
-        // policies views gate on — both surfaces Brain's route-anchored graph misses.
+        // Descend into the views a view renders (`<x-...>`, `@include`/`@extends`), and link the app
+        // classes views name with `::` and the policies views gate on — surfaces Brain's
+        // route-anchored graph misses.
         foreach (new BladeViewTracer()->trace($projectRoot) as $viewEdge) {
             $edges[] = $viewEdge;
+        }
+
+        foreach (new BladeClassReferenceTracer()->trace($projectRoot) as $classEdge) {
+            $edges[] = $classEdge;
         }
 
         foreach (new PolicyEdgeTracer()->bladeEdges($projectRoot) as $bladePolicyEdge) {

@@ -179,17 +179,12 @@ final class HubInterfaceFanOutTest extends TestCase
         $reached = array_keys($result['reach']);
         sort($reached);
 
-        // Asserted as a whole set, not one absent node. The sibling CLASS nodes are still here: they
-        // arrive upstream through `implements` from the interface, which the spec records as a known
-        // residual (Open Questions 1) and does not address. What the fix removes is their MEMBERS —
-        // `PdfExporter::export` and friends, the 473-node fan-out — and none of them appear.
+        // Asserted as a whole set, not one absent node. Neither the siblings' MEMBERS (through
+        // `override`) nor their CLASS nodes (through `implements` from the interface) appear: both
+        // hops leave a path that only climbed the type structure.
         $this->assertSame([
             'App\Contracts\Exportable',
             self::INTERFACE_METHOD,
-            'App\Reports\CsvExporter',
-            'App\Reports\HtmlExporter',
-            'App\Reports\PdfExporter',
-            'App\Reports\XmlExporter',
             'App\Services\ExportRunner::run',
         ], $reached);
     }

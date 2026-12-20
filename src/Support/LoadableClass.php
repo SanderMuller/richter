@@ -24,6 +24,7 @@ final class LoadableClass
     /** @var array<string, bool> */
     private static array $loadable = [];
 
+    /** @phpstan-assert-if-true class-string $fqcn */
     public static function exists(string $fqcn): bool
     {
         try {

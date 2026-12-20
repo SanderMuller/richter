@@ -31,16 +31,16 @@ final class CodeGraph
     public const array STRUCTURAL_EDGE_TYPES = ['implements', 'declares', 'inherits', 'uses-trait', 'override'];
 
     /**
-     * The two edges Class-Hierarchy Analysis draws between one member and its counterpart elsewhere
-     * in a hierarchy, and the only ones {@see bfs()}'s gate refuses. Both fan out by BREADTH — one
-     * ancestor member to every descendant that overrides it, one ancestor member to every descendant
-     * that inherits it — so reaching either end through type structure alone puts the change's
-     * cousins in the report. The other structural edges connect a type to its own parts and do not
-     * multiply.
+     * The structural edges that fan out by BREADTH, and the only ones {@see bfs()}'s gate refuses:
+     * one ancestor member to every descendant that overrides it, one ancestor member to every
+     * descendant that inherits it, one interface to every class that implements it. Reaching any of
+     * them through type structure alone puts the change's cousins in the report, and every test that
+     * imports a cousin in the selection. The other structural edges connect a type to its own parts
+     * and do not multiply.
      *
      * @var list<string>
      */
-    private const array HIERARCHY_EDGE_TYPES = ['override', 'inherits'];
+    private const array HIERARCHY_EDGE_TYPES = ['override', 'inherits', 'implements'];
 
     /** @var array<string, list<array{node: string, via: string}>> */
     private array $downstream = [];
@@ -795,7 +795,9 @@ final class CodeGraph
      * every implementor is how a change to one class in a wide hierarchy reported every sibling as
      * reached — siblings that neither call nor run it. `inherits` reaches the same cousins from the
      * other side: every descendant that inherits an ancestor member, rather than every one that
-     * overrides it. The rule reads the PATH, not the arriving edge: a call chain that happens to end
+     * overrides it. `implements` reaches their class nodes: a changed member climbs `override` to
+     * the interface method and `declares` to the interface, and from there every implementor of a
+     * shared interface is one hop away. The rule reads the PATH, not the arriving edge: a call chain that happens to end
      * on a `declares` hop (a container `service` edge onto a class node, then its interface method)
      * IS real polymorphic dispatch, and Class-Hierarchy Analysis exists to follow it. A seed's path
      * is empty, so a seed-adjacent hierarchy hop is always legal — that keeps both directions of CHA:
