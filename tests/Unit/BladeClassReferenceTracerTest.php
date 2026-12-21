@@ -35,6 +35,51 @@ final class BladeClassReferenceTracerTest extends TestCase
     }
 
     #[Test]
+    public function it_reads_grouped_imports_and_several_names_in_one_statement(): void
+    {
+        $content = <<<'BLADE'
+        @php
+            use App\Enums\{SettingsTab, ExportFormat as Format};
+            use App\Models\Post, App\Models\Review as Rated;
+        @endphp
+        @use('App\Jobs\Exports\{CsvExportJob}')
+        {{ SettingsTab::STATUS->value }}
+        {{ Format::DEFAULT->value }}
+        {{ Post::query()->count() }}
+        {{ Rated::auditChannel() }}
+        {{ CsvExportJob::forRows([]) }}
+        BLADE;
+
+        $this->assertEqualsCanonicalizing([
+            ['target' => 'App\Enums\SettingsTab::STATUS', 'type' => 'references-constant'],
+            ['target' => 'App\Enums\ExportFormat::DEFAULT', 'type' => 'references-constant'],
+            ['target' => 'App\Models\Post', 'type' => 'references'],
+            ['target' => 'App\Models\Review::auditChannel', 'type' => 'static-call'],
+            ['target' => 'App\Jobs\Exports\CsvExportJob::forRows', 'type' => 'static-call'],
+        ], new BladeClassReferenceTracer()->referencesIn($content));
+    }
+
+    #[Test]
+    public function it_reads_a_group_import_over_several_lines(): void
+    {
+        $content = <<<'BLADE'
+        @php
+            use App\Enums\{
+                SettingsTab,
+                ExportFormat,
+            };
+        @endphp
+        {{ SettingsTab::STATUS->value }}
+        {{ ExportFormat::DEFAULT->value }}
+        BLADE;
+
+        $this->assertEqualsCanonicalizing([
+            ['target' => 'App\Enums\SettingsTab::STATUS', 'type' => 'references-constant'],
+            ['target' => 'App\Enums\ExportFormat::DEFAULT', 'type' => 'references-constant'],
+        ], new BladeClassReferenceTracer()->referencesIn($content));
+    }
+
+    #[Test]
     public function a_call_to_a_method_the_app_does_not_declare_links_the_class(): void
     {
         // The view then works with values of the class, and calls their members untyped.
@@ -64,6 +109,7 @@ final class BladeClassReferenceTracerTest extends TestCase
         yield 'a constant a vendor class declares' => ['{{ App\Models\Post::CREATED_AT }}'];
         yield 'a constant nothing declares' => ['{{ App\Enums\SettingsTab::MISSING }}'];
         yield 'a Blade comment' => ['{{-- App\Enums\SettingsTab::cases() --}}'];
+        yield 'a function import' => ["@php\n    use function App\\Enums\\SettingsTab;\n@endphp\n{{ SettingsTab::cases() }}"];
     }
 
     #[Test]

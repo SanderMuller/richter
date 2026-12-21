@@ -290,6 +290,7 @@ final readonly class ImpactAnalyzer
     {
         $preciseSeeds = [];
         $coarseSeeds = [];
+        $uncertainFiles = [];
         $coarseDependencySeeds = [];
         $perFileSeeds = [];
         $frontendSeeds = [];
@@ -333,6 +334,7 @@ final readonly class ImpactAnalyzer
 
             $preciseSeeds = [...$preciseSeeds, ...$precise];
             $coarseSeeds = [...$coarseSeeds, ...$coarse];
+            $uncertainFiles = [...$uncertainFiles, ...SelfContainedComponent::uncertain($file, $coarse, $this->graph)];
             $coarseDependencySeeds = [...$coarseDependencySeeds, ...$coarseDependencies];
             $fileSeeds = [...$precise, ...$coarse];
 
@@ -362,7 +364,8 @@ final readonly class ImpactAnalyzer
         // no member has.
         $dependencySeeds = array_values(array_unique([...$preciseSeeds, ...$coarseDependencySeeds]));
         // Low confidence only when a coarse seed actually resolved to a node — a coarse change to a class absent from the graph seeds nothing.
-        $lowConfidence = $coarseSeeds !== [];
+        // A self-contained component's class seed is complete, so it does not count.
+        $lowConfidence = $uncertainFiles !== [];
 
         $callers = $this->graph->callersOf($seeds, $maxDepth);
         $dependencies = $this->graph->dependenciesOf($dependencySeeds, $maxDepth);

@@ -177,11 +177,14 @@ final class AppFiles
         return $fqcn;
     }
 
-    /** A class constant's string value, or null when the class/constant doesn't resolve or isn't a string. */
+    /**
+     * A constant's string value on a class, an interface or an enum, or null when the type or
+     * constant doesn't resolve or isn't a string.
+     */
     public static function stringConstantValue(string $class, string $constant): ?string
     {
         try {
-            if (! class_exists($class) || ! defined("{$class}::{$constant}")) {
+            if (! LoadableClass::exists($class) || ! defined("{$class}::{$constant}")) {
                 return null;
             }
 

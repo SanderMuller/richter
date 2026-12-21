@@ -34,11 +34,20 @@ final class BladeClassReferenceTracer
 
     private const string COMMENT_PATTERN = '/\{\{--.*?--\}\}/s';
 
-    /** `use App\Enums\Status;` or `use App\Enums\Status as State;` on its own line, as in a `@php` block. */
-    private const string USE_PATTERN = '/^\s*use\s+\\\\?([A-Za-z_][\w\\\\]*)(?:\s+as\s+(\w+))?\s*;/m';
+    /**
+     * A `use` statement at the start of a line, as in a `@php` block: `use App\Enums\Status as State;`,
+     * `use App\Enums\Status, App\Enums\Tab;` or `use App\Enums\{Status, Tab};`.
+     */
+    private const string USE_PATTERN = '/^\s*use\s+(\\\\?[A-Za-z_][\w\\\\\s,{}]*?)\s*;/m';
 
-    /** `@use('App\Enums\Status')` or `@use('App\Enums\Status', 'State')`. */
-    private const string USE_DIRECTIVE_PATTERN = '/@use\s*\(\s*[\'"]\\\\?([\w\\\\]+)[\'"]\s*(?:,\s*[\'"](\w+)[\'"]\s*)?\)/';
+    /** `@use('App\Enums\Status')`, `@use('App\Enums\Status', 'State')` or `@use('App\Enums\{Status, Tab}')`. */
+    private const string USE_DIRECTIVE_PATTERN = '/@use\s*\(\s*[\'"]([^\'"]+)[\'"]\s*(?:,\s*[\'"](\w+)[\'"]\s*)?\)/';
+
+    /** One name of an import clause, with its optional alias. */
+    private const string IMPORT_NAME_PATTERN = '/^\\\\?([A-Za-z_][\w\\\\]*)(?:\s+as\s+(\w+))?$/';
+
+    /** A group import: the prefix before `{`, and the names inside the braces. */
+    private const string GROUP_PATTERN = '/^\\\\?([\w\\\\]*\\\\)\{([^{}]*)\}$/';
 
     /** `Status::cases()`, `\App\Enums\Status::Draft`; not `$status::cases()`. */
     private const string STATIC_PATTERN = '/(?<![\w\\\\$])(\\\\?[A-Za-z_]\w*(?:\\\\[A-Za-z_]\w*)*)::([A-Za-z_]\w*)(\s*\()?/';
@@ -119,9 +128,38 @@ final class BladeClassReferenceTracer
             preg_match_all($pattern, $content, $matches, PREG_SET_ORDER);
 
             foreach ($matches as $match) {
-                $alias = ($match[2] ?? '') !== '' ? $match[2] : substr((string) strrchr('\\' . $match[1], '\\'), 1);
-                $imports[$alias] = $match[1];
+                $imports = [...$imports, ...$this->clauseImports(trim($match[1]), $match[2] ?? '')];
             }
+        }
+
+        return $imports;
+    }
+
+    /**
+     * The names one import clause brings in, keyed by alias. `$alias` is the second argument of
+     * `@use`, which Blade applies only to a clause without braces.
+     *
+     * @return array<string, string>
+     */
+    private function clauseImports(string $clause, string $alias): array
+    {
+        $prefix = '';
+
+        if (preg_match(self::GROUP_PATTERN, $clause, $group) === 1) {
+            [, $prefix, $clause] = $group;
+            $alias = '';
+        }
+
+        $imports = [];
+
+        foreach (explode(',', $clause) as $part) {
+            if (preg_match(self::IMPORT_NAME_PATTERN, trim($part), $name) !== 1) {
+                continue;
+            }
+
+            $fqcn = $prefix . $name[1];
+            $key = ($name[2] ?? '') !== '' ? $name[2] : ($alias !== '' ? $alias : substr((string) strrchr('\\' . $fqcn, '\\'), 1));
+            $imports[$key] = $fqcn;
         }
 
         return $imports;

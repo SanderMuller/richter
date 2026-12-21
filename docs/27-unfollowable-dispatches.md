@@ -54,7 +54,7 @@ Richter follows a shape only when it can prove what the variable holds. These ar
 - **The list comes from outside**, through `use ($chain)`, a spread such as `[...$others]`, or a public method's parameter.
 - **The mapped closure does more than return one `new` job**, or a call after `map()` can change the items, such as `pluck()`, `flatMap()` or `toArray()`.
 - **The job declares the queue method itself**, such as its own `delay()`, or the call is `chain()`, which adds jobs.
-- **An event name comes from elsewhere**: `static::EVENT`, `parent::EVENT`, or a constant of a class that richter cannot load. `self::EVENT` and `OtherComponent::EVENT` work.
+- **An event name comes from elsewhere**: `static::EVENT`, `parent::EVENT`, or a constant of a class or interface that richter cannot load. `self::EVENT`, `OtherComponent::EVENT` and a constant on an interface work.
 - **The method reaches its variables by name**, with `compact()`, `extract()` or `$$name`.
 
 ## What richter misses

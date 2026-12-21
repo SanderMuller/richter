@@ -471,7 +471,7 @@ final class AffectedTests
             // decides what to do about it — a property or a class-level modifier has no member node by
             // design, so the veto is correct and there is nothing to restructure.
             $reasons[] = 'a changed member could not be pinned to a graph node (low confidence): '
-                . self::renderUnpinnable($changed);
+                . self::renderUnpinnable($changed, $graph);
         }
 
         // A file the parser could not read (S1) contributes zero edges, so it could hide a caller of
@@ -692,15 +692,16 @@ final class AffectedTests
      * The members a low-confidence run could not pin, as `file (Class::member, kind)`.
      *
      * A class-level modifier change carries an EMPTY member name — there is no member, the declaration
-     * itself changed — so it reads as the class rather than as `Class::`.
+     * itself changed — so it reads as the class rather than as `Class::`. A self-contained component
+     * did not lower the confidence, so it is not named.
      *
      * @param  list<ChangedFileSymbols>  $changed
      */
-    private static function renderUnpinnable(array $changed): string
+    private static function renderUnpinnable(array $changed, ?CodeGraph $graph): string
     {
         $named = [];
 
-        foreach ($changed as $file) {
+        foreach (SelfContainedComponent::withoutComponents($changed, $graph) as $file) {
             foreach ($file->unpinnableMembers() as $member) {
                 $named[] = $member->name === ''
                     ? sprintf('%s (%s, class declaration)', $file->file, $file->fqcn)

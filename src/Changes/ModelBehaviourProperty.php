@@ -94,7 +94,7 @@ final class ModelBehaviourProperty
      * rather than a missed one. A class declaring no parent is not a model, so a plain DTO with a
      * `$table` property stays additive.
      */
-    private static function isModel(string $headSrc, string $fqcn): bool
+    public static function isModel(string $headSrc, string $fqcn): bool
     {
         $ast = AppFiles::parseResolved($headSrc);
 

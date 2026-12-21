@@ -781,8 +781,8 @@ final class DispatchEdgeTracerTest extends TestCase
     public function an_event_named_by_another_class_constant_is_not_a_job_dispatch(): void
     {
         // Two components that signal each other name the event through the other one's constant. The
-        // class loads, the constant holds a string, so this is the browser event and no job.
-        $source = "<?php\nnamespace App\Livewire;\nuse SanderMuller\Richter\Tests\Support\PanelEvents;\nclass Panel\n{\n    public function save(): void\n    {\n        \$this->dispatch(PanelEvents::SAVED, id: 1);\n        \$this->dispatch(\\SanderMuller\Richter\Tests\Support\PanelEvents::SAVED);\n    }\n}\n";
+        // class or interface loads, the constant holds a string, so this is the browser event and no job.
+        $source = "<?php\nnamespace App\Livewire;\nuse SanderMuller\Richter\Tests\Support\PanelEvents;\nuse SanderMuller\Richter\Tests\Support\PanelSignals;\nclass Panel\n{\n    public function save(): void\n    {\n        \$this->dispatch(PanelEvents::SAVED, id: 1);\n        \$this->dispatch(\\SanderMuller\Richter\Tests\Support\PanelEvents::SAVED);\n        \$this->dispatch(PanelSignals::CLOSED);\n    }\n}\n";
 
         $result = new DispatchEdgeTracer()->edgesForSource($source, 'App\Livewire\Panel');
 

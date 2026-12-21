@@ -2,6 +2,7 @@
 
 namespace SanderMuller\Richter\Changes;
 
+use Closure;
 use Illuminate\Support\Facades\Process;
 use RuntimeException;
 use SanderMuller\Richter\Analysis\ConfigKeyChanges;
@@ -119,6 +120,10 @@ final class ChangedSymbols
 
         $eagerLoadChecker = new EagerLoadStringChecker();
         $featureGateChecker = new FeatureGateChecker(RichterConfig::featureGateMethods());
+        $classSource = ClassSources::reader(
+            static fn (string $file): ?string => self::baseSource($mergeBase, $file, $prefix),
+            static fn (string $file): ?string => self::headSource($head, $file, $prefix),
+        );
         $inertiaPageChecker = new InertiaPageChecker();
         $frontendChanges = new FrontendChanges();
 
@@ -132,7 +137,7 @@ final class ChangedSymbols
             ));
 
             if (str_starts_with($file, 'app/') && str_ends_with($file, '.php')) {
-                $changed[] = self::appPhpChange($file, $hunk, $head, $mergeBase, $prefix, $eagerLoadChecker, $featureGateChecker, $inertiaPageChecker);
+                $changed[] = self::appPhpChange($file, $hunk, $head, $mergeBase, $prefix, $eagerLoadChecker, $featureGateChecker, $inertiaPageChecker, $classSource);
 
                 continue;
             }
@@ -295,8 +300,9 @@ final class ChangedSymbols
      * because the loop sits at the class's complexity ceiling, so its branches live beside it.
      *
      * @param  array{added: list<array{line: int, text: string}>, removed: list<array{line: int, text: string}>, oldPath: string, isNew: bool}  $hunk
+     * @param  Closure(string, bool): ?string  $classSource
      */
-    private static function appPhpChange(string $file, array $hunk, string $head, string $mergeBase, string $prefix, EagerLoadStringChecker $eagerLoadChecker, FeatureGateChecker $featureGateChecker, InertiaPageChecker $inertiaPageChecker): ChangedFileSymbols
+    private static function appPhpChange(string $file, array $hunk, string $head, string $mergeBase, string $prefix, EagerLoadStringChecker $eagerLoadChecker, FeatureGateChecker $featureGateChecker, InertiaPageChecker $inertiaPageChecker, Closure $classSource): ChangedFileSymbols
     {
         // A 100%-similarity rename emits no hunks, but the old FQCN disappears — every caller of it
         // breaks. Never cosmetic: seed the vanished old FQCN directly (head-tree callers still
@@ -319,11 +325,14 @@ final class ChangedSymbols
         // Use the pre-change path so a rename still resolves the base-side members.
         return self::classifyFile($file, $headSrc ?? '', self::baseSource($mergeBase, $hunk['oldPath'], $prefix),
             ['added' => $hunk['added'], 'removed' => $hunk['removed']],
-            $eagerLoadChecker, $featureGateChecker, $inertiaPageChecker, isNew: $hunk['isNew']);
+            $eagerLoadChecker, $featureGateChecker, $inertiaPageChecker, isNew: $hunk['isNew'], classSource: $classSource);
     }
 
-    /** @param  array{added: list<array{line: int, text: string}>, removed: list<array{line: int, text: string}>}  $hunk */
-    public static function classifyFile(string $file, string $headSrc, ?string $baseSrc, array $hunk, ?EagerLoadStringChecker $eagerLoadChecker = null, ?FeatureGateChecker $featureGateChecker = null, ?InertiaPageChecker $inertiaPageChecker = null, bool $isNew = false): ChangedFileSymbols
+    /**
+     * @param  array{added: list<array{line: int, text: string}>, removed: list<array{line: int, text: string}>}  $hunk
+     * @param  (Closure(string, bool): ?string)|null  $classSource  another app class's source on the base side (true) or the head side (false)
+     */
+    public static function classifyFile(string $file, string $headSrc, ?string $baseSrc, array $hunk, ?EagerLoadStringChecker $eagerLoadChecker = null, ?FeatureGateChecker $featureGateChecker = null, ?InertiaPageChecker $inertiaPageChecker = null, bool $isNew = false, ?Closure $classSource = null): ChangedFileSymbols
     {
         // A null base on a file that is NOT genuinely new is an unreadable base — an I/O failure (a
         // transient `git show` error, or a mis-rooted path in a nested-app repo). Classifying its head
@@ -385,6 +394,8 @@ final class ChangedSymbols
                 $member['resolvable'],
             );
         }
+
+        $members = PropertyDefaultChange::refine($members, Fqcn::fromPath($file), $headSrc, $baseSrc, $classSource);
 
         // A new file ($baseSrc === null) is additive as a whole — its class header/braces must not read as a class-level modification.
         $classLevelChange = $baseSrc !== null && self::hasClassLevelChange($hunk, $head, $base);
