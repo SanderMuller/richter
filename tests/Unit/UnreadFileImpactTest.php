@@ -117,11 +117,27 @@ final class UnreadFileImpactTest extends TestCase
             'tests/Feature/Mail/NameTest.php' => "<?php\nnamespace Tests\\Feature\\Mail;\nfinal class NameTest\n{\n    public function test_it_names(): void { \$name = FakeMessage ::class; }\n}\n",
             'tests/Feature/Mail/LocalTest.php' => "<?php\nnamespace Tests\\Feature\\Mail;\nuse Tests\\Feature\\OtherMessage as FakeMessage;\nfinal class LocalTest\n{\n    public function test_it_builds(): void { \$message = new namespace\\FakeMessage(); }\n}\n",
             'tests/Feature/Mail/NoteTest.php' => "<?php\nnamespace Tests\\Feature\\Mail;\nfinal class NoteTest\n{\n    // A new FakeMessage() is built elsewhere.\n    public function test_it_notes(): void { \$text = 'see FakeMessage::class'; }\n}\n",
-            'tests/Feature/OtherTest.php' => "<?php\nnamespace Tests\\Feature;\nfinal class OtherTest\n{\n    public function test_it_runs(): void { \$message = new FakeMessage(); }\n}\n",
+            'tests/Feature/Mail/TypedTest.php' => "<?php\nnamespace Tests\\Feature\\Mail;\nfinal class TypedTest\n{\n    public function test_it_reads(FakeMessage \$message): void {}\n}\n",
+            'tests/Feature/Mail/AnonymousTest.php' => "<?php\nnamespace Tests\\Feature\\Mail;\nfinal class AnonymousTest\n{\n    public function test_it_extends(): void { \$message = new class extends FakeMessage {}; }\n}\n",
+            'tests/Feature/OtherTest.php' => "<?php\nnamespace Tests\\Feature;\nfinal class OtherTest\n{\n    public function test_it_runs(FakeMessage \$message): void { \$message = new FakeMessage(); }\n}\n",
         ]);
 
         $this->assertSame([], $impact['vetoed']);
-        $this->assertEqualsCanonicalizing(['tests/Feature/Mail/SendTest.php', 'tests/Feature/Mail/QueueTest.php', 'tests/Feature/Mail/CheckTest.php', 'tests/Feature/Mail/RetryTest.php', 'tests/Feature/Mail/NameTest.php', 'tests/Feature/Mail/LocalTest.php'], array_keys($impact['selected']));
+        $this->assertEqualsCanonicalizing(['tests/Feature/Mail/SendTest.php', 'tests/Feature/Mail/QueueTest.php', 'tests/Feature/Mail/CheckTest.php', 'tests/Feature/Mail/RetryTest.php', 'tests/Feature/Mail/NameTest.php', 'tests/Feature/Mail/LocalTest.php', 'tests/Feature/Mail/TypedTest.php', 'tests/Feature/Mail/AnonymousTest.php'], array_keys($impact['selected']));
+    }
+
+    #[Test]
+    public function a_support_class_in_a_grouped_import_or_an_import_list_selects_the_test(): void
+    {
+        $impact = $this->assess(['tests/Support/FakeMessage.php'], [
+            'tests/Support/FakeMessage.php' => "<?php\nnamespace Tests\\Support;\nclass FakeMessage {}\n",
+            'tests/Feature/GroupedTest.php' => "<?php\nnamespace Tests\\Feature;\nuse Tests\\Support\\{\n    FakeMailer,\n    FakeMessage as Message,\n};\nfinal class GroupedTest {}\n",
+            'tests/Feature/ListedTest.php' => "<?php\nnamespace Tests\\Feature;\nuse Tests\\Support\\FakeMailer, \\Tests\\Support\\FakeMessage;\nfinal class ListedTest {}\n",
+            'tests/Feature/FunctionTest.php' => "<?php\nnamespace Tests\\Feature;\nuse function Tests\\Support\\FakeMessage;\nfinal class FunctionTest {}\n",
+        ]);
+
+        $this->assertSame([], $impact['vetoed']);
+        $this->assertEqualsCanonicalizing(['tests/Feature/GroupedTest.php', 'tests/Feature/ListedTest.php'], array_keys($impact['selected']));
     }
 
     /**

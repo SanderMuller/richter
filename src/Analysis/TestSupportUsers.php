@@ -4,10 +4,10 @@ namespace SanderMuller\Richter\Analysis;
 
 /**
  * Which test classes use a support file under `tests/`: a trait or base class the tests `use` or
- * extend, a class they import (a browser test's page object) or name in `new`, `instanceof` or
- * `::`, or one they name in a Pest `uses()` call or a `pest()->extend()->use()` chain. A route
- * that only such a file names is still driven by each test that uses it, so {@see AffectedTests}
- * can select those tests instead of the whole suite.
+ * extend, a class they import (a browser test's page object) or name in their code, as in `new` or
+ * a type declaration, or one they name in a Pest `uses()` call or a `pest()->extend()->use()`
+ * chain. A route that only such a file names is still driven by each test that uses it, so
+ * {@see AffectedTests} can select those tests instead of the whole suite.
  *
  * A file of helper functions is used by the files that call its functions or include it. A helper
  * file with top-level code is not followed. That code runs wherever the file is loaded, and Pest
@@ -82,7 +82,7 @@ final class TestSupportUsers
         $this->optIns->add($source, $file);
 
         $namespace = preg_match('/^namespace\s+([\w\\\\]+)\s*;/m', $source, $match) === 1 ? $match[1] . '\\' : '';
-        $imports = $this->imports($source);
+        $imports = ClassReferences::imports($source);
         $resolve = static function (string $name) use ($namespace, $imports): string {
             if (str_starts_with($name, '\\')) {
                 return ltrim($name, '\\');
@@ -449,21 +449,6 @@ final class TestSupportUsers
 
         $this->codeOnLoad[$file] = true;
         $this->topLevelCode[$file] = true;
-    }
-
-    /** @return array<string, string> alias => imported FQCN */
-    private function imports(string $source): array
-    {
-        $imports = [];
-
-        if (preg_match_all('/^use\s+\\\\?([\w\\\\]+)(?:\s+as\s+(\w+))?\s*;/mi', $source, $matches, PREG_SET_ORDER) > 0) {
-            foreach ($matches as $match) {
-                $segments = explode('\\', $match[1]);
-                $imports[($match[2] ?? '') !== '' ? $match[2] : end($segments)] = $match[1];
-            }
-        }
-
-        return $imports;
     }
 
     /**
