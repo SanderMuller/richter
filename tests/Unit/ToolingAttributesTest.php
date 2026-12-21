@@ -241,7 +241,7 @@ final class ToolingAttributesTest extends TestCase
         $unread = ToolingAttributes::addTo(['selected' => [], 'vetoed' => [], 'readers' => []], $changed, [self::TYPE_SCRIPT => ['tests/Feature/Types/*'], $docs => ['tests/Feature/Docs/*']], ['tests/Feature/Types/TypeScriptExportTest.php']);
 
         $this->assertSame(['tests/Feature/Types/TypeScriptExportTest.php'], array_keys($unread['selected']));
-        $this->assertSame(['app/Enums/OrderStatus.php'], $unread['untestedAttributes'] ?? []);
+        $this->assertSame(['app/Enums/OrderStatus.php' => [$docs]], $unread['untestedAttributes'] ?? []);
     }
 
     #[Test]

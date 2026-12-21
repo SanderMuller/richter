@@ -62,8 +62,8 @@ final class ToolingAttributes
      * The unread impact with the tests that the changed attributes select, each with the file the
      * attribute changed in. A glob matches as `tests.unrunnable_paths` does: its `*` crosses `/`.
      * A file with a changed entry that selects no test the runner can execute goes to
-     * `untestedAttributes`, which makes the selection not determinable: nothing else runs the
-     * tool for it.
+     * `untestedAttributes` with those entries, which makes the selection not determinable:
+     * nothing else runs the tool for it.
      *
      * @param  UnreadImpact  $unread
      * @param  list<ChangedFileSymbols>  $changed
@@ -79,8 +79,10 @@ final class ToolingAttributes
                 $file->toolingAttributes,
             );
 
-            if (in_array([], $selects, true)) {
-                $unread['untestedAttributes'][] = $file->file;
+            $untested = array_values(array_intersect_key($file->toolingAttributes, array_filter($selects, static fn (array $selected): bool => $selected === [])));
+
+            if ($untested !== []) {
+                $unread['untestedAttributes'][$file->file] = $untested;
             }
 
             foreach (array_unique(array_merge(...$selects)) as $test) {

@@ -71,7 +71,7 @@ final class ToolingAttributeSelectionTest extends TestCase
         $result = $this->select();
 
         $this->assertSame(2, $result['exit']);
-        $this->assertStringContainsString('tests.tooling_attributes whose globs match no runnable test: app/Enums/OrderState.php', implode("\n", $result['reasons']));
+        $this->assertStringContainsString('tests.tooling_attributes whose globs match no runnable test: app/Enums/OrderState.php (`' . self::TYPE_SCRIPT . '`)', implode("\n", $result['reasons']));
     }
 
     #[Test]
