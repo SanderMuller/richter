@@ -5,6 +5,15 @@ All notable changes to `sandermuller/richter` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.92.1 - 2026-12-21
+
+## Fixed
+
+- A class whose diff changes only attributes listed in `tests.tooling_attributes`, their imports and blank lines no longer selects the tests that import it. The tests that run the tool are selected instead, as the docs describe. A change to a comment, a docblock or a string in the same file still selects those tests.
+- The reason for a listed attribute whose globs match no runnable test now names the entries after each file, for example ``app/Enums/OrderState.php (`Vendor\Attributes\Exported`)``.
+
+**Full Changelog**: https://github.com/SanderMuller/richter/compare/v0.92.0...v0.92.1
+
 ## v0.92.0 - 2026-12-21
 
 ## Added
