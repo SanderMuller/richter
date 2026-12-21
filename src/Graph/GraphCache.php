@@ -218,7 +218,9 @@ final class GraphCache
      * 41 → 42: a view links the app members and classes it names with `::`. A 41 entry lacks those
      * edges, so a change to an enum or a helper that only a view uses selects no test. The same
      * version reads an event name given as another class's or an interface's string constant: a 41
-     * entry lists that Livewire dispatch as unfollowable.
+     * entry lists that Livewire dispatch as unfollowable. It also links a model, its factory and
+     * the calls on its queries and lists to its custom collection and query builder: a 41 entry lacks
+     * those edges, so a change to either reaches nothing through them.
      */
     private const int FORMAT_VERSION = 42;
 

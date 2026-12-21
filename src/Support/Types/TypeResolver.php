@@ -126,7 +126,13 @@ final class TypeResolver
 
             return $relation !== null
                 ? [ReceiverType::relation($on->class, $relation['related'])]
-                : $this->classes->returnOf($on->class, $method) ?? FrameworkReturns::of($on, $method);
+                : $this->classes->returnOf($on->class, $method) ?? $this->forwarded($on->class, $method) ?? FrameworkReturns::of($on, $method);
+        }
+
+        $custom = $this->customResult($on, $method);
+
+        if ($custom !== []) {
+            return $custom;
         }
 
         // A scope hands the query back, whatever it is called on.
@@ -159,6 +165,33 @@ final class TypeResolver
             return [ReceiverType::builder($class)];
         }
 
-        return $this->classes->returnOf($class, $method) ?? FrameworkReturns::of(ReceiverType::object($class), $method);
+        return $this->classes->returnOf($class, $method) ?? $this->forwarded($class, $method) ?? FrameworkReturns::of(ReceiverType::object($class), $method);
+    }
+
+    /**
+     * What a method of the custom builder or collection returns. Its own class is the query or the
+     * list it was called on, so the chain keeps the model.
+     *
+     * @return list<ReceiverType>
+     */
+    private function customResult(ReceiverType $on, string $method): array
+    {
+        $custom = $this->classes->customClassOf($on);
+        $returned = $custom === null ? [] : $this->classes->returnOf($custom, $method) ?? [];
+
+        return array_map(static fn (ReceiverType $type): ReceiverType => $type->kind === ReceiverType::OBJECT && $type->class === $custom ? $on : $type, $returned);
+    }
+
+    /**
+     * The result of a builder method that the model passes on. Null when it passes on none, or when
+     * the method states no app type, so that the framework's type can still count.
+     *
+     * @return list<ReceiverType>|null
+     */
+    private function forwarded(string $model, string $method): ?array
+    {
+        $result = $this->classes->forwardedTo($model, $method) === null ? [] : $this->customResult(ReceiverType::builder($model), $method);
+
+        return $result === [] ? null : $result;
     }
 }

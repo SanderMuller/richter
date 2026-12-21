@@ -2,8 +2,10 @@
 
 namespace SanderMuller\Richter\Tests\Unit;
 
+use Iterator;
 use PhpParser\Node\Stmt\ClassLike;
 use PhpParser\NodeFinder;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use SanderMuller\Richter\Support\AppFiles;
 use SanderMuller\Richter\Support\HydrationSurface;
@@ -22,6 +24,18 @@ final class HydrationSurfaceTest extends TestCase
         <?php
         namespace App\Enums;
         enum Status: string { case Open = 'open'; }
+        PHP;
+
+    private const string COLLECTION = <<<'PHP'
+        <?php
+        namespace App\Collections;
+        class CommentCollection extends \Illuminate\Database\Eloquent\Collection {}
+        PHP;
+
+    private const string BUILDER = <<<'PHP'
+        <?php
+        namespace App\Builders;
+        class CommentBuilder extends \Illuminate\Database\Eloquent\Builder {}
         PHP;
 
     #[Test]
@@ -176,12 +190,111 @@ final class HydrationSurfaceTest extends TestCase
         $this->assertSame(['App\\Models\\Comment casts App\\Casts\\Markdown'], $edges);
     }
 
+    /** @return Iterator<string, array{0: string, 1?: list<string>}> */
+    public static function namedCollectionsAndBuilders(): Iterator
+    {
+        yield 'attributes' => [<<<'PHP'
+            #[\Illuminate\Database\Eloquent\Attributes\CollectedBy(\App\Collections\CommentCollection::class)]
+            #[UseEloquentBuilder(CommentBuilder::class)]
+            class Comment
+            {
+            }
+            PHP];
+        yield 'strings' => [<<<'PHP'
+            #[\Illuminate\Database\Eloquent\Attributes\CollectedBy('App\Collections\CommentCollection')]
+            #[UseEloquentBuilder('\App\Builders\CommentBuilder')]
+            class Comment
+            {
+            }
+            PHP];
+        yield 'static properties' => [<<<'PHP'
+            class Comment
+            {
+                protected static string $collectionClass = \App\Collections\CommentCollection::class;
+                protected static string $builder = CommentBuilder::class;
+            }
+            PHP];
+        yield 'methods that build them' => [<<<'PHP'
+            class Comment
+            {
+                public function newCollection(array $models = []): \App\Collections\CommentCollection {}
+                public function newEloquentBuilder($query): CommentBuilder {}
+            }
+            PHP, ['App\\Models\\Post::comments hydrates App\\Models\\Comment::newCollection', 'App\\Models\\Post::comments hydrates App\\Models\\Comment::newEloquentBuilder']];
+    }
+
+    /** @param  list<string>  $hooks  the `hydrates` edges to the model's own methods */
+    #[Test]
+    #[DataProvider('namedCollectionsAndBuilders')]
+    public function a_model_links_the_collection_and_builder_it_names_and_a_relation_loads_them(string $model, array $hooks = []): void
+    {
+        $edges = $this->edges([self::COLLECTION, self::BUILDER, "<?php\nnamespace App\\Models;\nuse App\\Builders\\CommentBuilder;\nuse Illuminate\\Database\\Eloquent\\Attributes\\UseEloquentBuilder;\n{$model}\n"], [['source' => 'App\\Models\\Post::comments', 'target' => 'App\\Models\\Comment', 'type' => 'relation-to-model']]);
+
+        $this->assertSame([
+            'App\\Models\\Comment eloquent-class App\\Builders\\CommentBuilder',
+            'App\\Models\\Comment eloquent-class App\\Collections\\CommentCollection',
+            'App\\Models\\Post::comments hydrates App\\Builders\\CommentBuilder',
+            'App\\Models\\Post::comments hydrates App\\Collections\\CommentCollection',
+            ...$hooks,
+        ], $edges);
+    }
+
+    #[Test]
+    public function a_model_takes_the_collection_and_builder_its_ancestors_name_apart_from_its_load_surface(): void
+    {
+        $surface = $this->surface([self::COLLECTION, self::BUILDER, <<<'PHP'
+            <?php
+            namespace App\Models;
+            abstract class BaseModel
+            {
+                protected static string $builder = \App\Builders\CommentBuilder::class;
+            }
+            #[\Illuminate\Database\Eloquent\Attributes\CollectedBy(\App\Collections\CommentCollection::class)]
+            class Comment extends BaseModel
+            {
+                protected static function booted(): void {}
+            }
+            PHP]);
+
+        $this->assertSame(['App\\Models\\Comment::booted'], $surface->surfaceOf('App\\Models\\Comment'));
+        $this->assertSame(['App\\Collections\\CommentCollection', 'App\\Builders\\CommentBuilder'], $surface->eloquentClassesOf('App\\Models\\Comment'));
+    }
+
+    #[Test]
+    public function a_framework_collection_a_class_no_file_declares_or_an_instance_property_links_nothing(): void
+    {
+        $edges = $this->edges([self::BUILDER, <<<'PHP'
+            <?php
+            namespace App\Models;
+            #[\Illuminate\Database\Eloquent\Attributes\CollectedBy(\Illuminate\Database\Eloquent\Collection::class)]
+            class Comment
+            {
+                protected static string $builder = \App\Builders\MissingBuilder::class;
+            }
+            final class CommentReport
+            {
+                protected string $builder = \App\Builders\CommentBuilder::class;
+            }
+            PHP]);
+
+        $this->assertSame([], $edges);
+    }
+
     /**
      * @param  list<string>  $sources
      * @param  list<array{source: string, target: string, type: string}>  $relationEdges
      * @return list<string>
      */
     private function edges(array $sources, array $relationEdges = []): array
+    {
+        $lines = array_map(static fn (array $edge): string => "{$edge['source']} {$edge['type']} {$edge['target']}", $this->surface($sources)->edges($relationEdges));
+        sort($lines);
+
+        return $lines;
+    }
+
+    /** @param  list<string>  $sources */
+    private function surface(array $sources): HydrationSurface
     {
         $surface = new HydrationSurface();
 
@@ -191,9 +304,6 @@ final class HydrationSurfaceTest extends TestCase
             $surface->collect(array_values(new NodeFinder()->findInstanceOf($ast, ClassLike::class)));
         }
 
-        $lines = array_map(static fn (array $edge): string => "{$edge['source']} {$edge['type']} {$edge['target']}", $surface->edges($relationEdges));
-        sort($lines);
-
-        return $lines;
+        return $surface;
     }
 }

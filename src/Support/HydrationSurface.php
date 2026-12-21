@@ -21,15 +21,18 @@ use SanderMuller\Richter\Tracers\ModelFactoryTracer;
 use SanderMuller\Richter\Tracers\ModelWrites;
 
 /**
- * The code that runs when a model is loaded or saved, and the two edge kinds that follow from it.
+ * The code that runs when a model is loaded or saved, and the edge kinds that follow from it.
  *
  * - `casts`: a model's `casts()` method (or the class, for a `$casts` property) to each app cast
  *   class it names. `Foo::class` in that array is a class literal, and no other lane draws an edge
  *   for one, so without this a change to a cast class reached nothing.
+ * - `eloquent-class`: a model to the custom collection and query builder that Eloquent builds for
+ *   it ({@see EloquentClasses}). Every list and every query of the model runs that class, and no
+ *   call site names it.
  * - `hydrates`: a relation method to the hydration surface of the model it returns: casts,
  *   accessors and mutators, `boot*`/`booted`/`initialize*`, the cast classes a `$casts`
- *   property names, and the `retrieved` method of its observers ({@see observerEdges()}).
- *   Loading the relation runs that code with no call site to trace.
+ *   property names, the `eloquent-class` targets, and the `retrieved` method of its observers
+ *   ({@see observerEdges()}). Loading the relation runs that code with no call site to trace.
  *
  * `hydrates` is what lets test selection skip `relation-to-model`: a change to an ordinary model
  * method no longer reaches every class that relates to the model, and a change to code that runs
@@ -55,7 +58,7 @@ final class HydrationSurface
     private const string HYDRATION_METHOD = '/^(?:__construct|getTable|casts|getCasts|get\w*Attribute|set\w*Attribute|getAttributeValue|boot\w*|booted|initialize\w+|newCollection|newEloquentBuilder|newFromBuilder|newInstance|setRawAttributes|newQuery\w*|newModelQuery|getDateFormat|getKeyName|getMorphClass|getConnectionName|serializeDate|toArray|jsonSerialize)$/';
 
     /**
-     * @var array<string, array{enum: bool, parent: string|null, traits: list<string>, members: list<string>, methodCasts: list<string>, propertyCasts: list<string>}>
+     * @var array<string, array{enum: bool, parent: string|null, traits: list<string>, members: list<string>, methodCasts: list<string>, propertyCasts: list<string>, eloquentClasses: list<string>}>
      *   keyed by FQCN
      */
     private array $records = [];
@@ -77,13 +80,14 @@ final class HydrationSurface
                 'members' => $this->hydrationMembers($node),
                 'methodCasts' => $this->methodCasts($node),
                 'propertyCasts' => $this->propertyCasts($node),
+                'eloquentClasses' => EloquentClasses::all($node),
             ];
         }
     }
 
     /**
-     * The `casts` edges, plus one `hydrates` edge from each relation method to each piece of the
-     * hydration surface of the model it returns.
+     * The `casts` and `eloquent-class` edges, plus one `hydrates` edge from each relation method to
+     * each piece of the hydration surface of the model it returns.
      *
      * @param  list<array{source: string, target: string, type: string}>  $relationEdges  the `relation-to-model` edges
      * @return list<array{source: string, target: string, type: string}>
@@ -93,19 +97,23 @@ final class HydrationSurface
         $edges = [];
 
         foreach ($this->records as $fqcn => $record) {
-            foreach ($this->castClasses($record['methodCasts']) as $cast) {
+            foreach ($this->classesWithNodes($record['methodCasts']) as $cast) {
                 $edges[] = ['source' => "{$fqcn}::casts", 'target' => $cast, 'type' => 'casts'];
             }
 
-            foreach ($this->castClasses($record['propertyCasts']) as $cast) {
+            foreach ($this->classesWithNodes($record['propertyCasts']) as $cast) {
                 $edges[] = ['source' => $fqcn, 'target' => $cast, 'type' => 'casts'];
+            }
+
+            foreach ($this->classesWithNodes($record['eloquentClasses']) as $class) {
+                $edges[] = ['source' => $fqcn, 'target' => $class, 'type' => 'eloquent-class'];
             }
         }
 
         $surfaces = [];
 
         foreach ($relationEdges as $relation) {
-            $surfaces[$relation['target']] ??= $this->surfaceOf($relation['target']);
+            $surfaces[$relation['target']] ??= [...$this->surfaceOf($relation['target']), ...$this->eloquentClassesOf($relation['target'])];
 
             foreach ($surfaces[$relation['target']] as $target) {
                 $edges[] = ['source' => $relation['source'], 'target' => $target, 'type' => 'hydrates'];
@@ -155,42 +163,70 @@ final class HydrationSurface
     public function surfaceOf(string $model): array
     {
         $nodes = [];
-        $pending = [$model];
-        $seen = [];
 
-        while ($pending !== []) {
-            $fqcn = array_shift($pending);
-
-            if (isset($seen[$fqcn]) || ! isset($this->records[$fqcn])) {
-                continue;
-            }
-
-            $seen[$fqcn] = true;
-            $record = $this->records[$fqcn];
-
-            foreach ($record['members'] as $member) {
+        foreach ($this->lineage($model) as $fqcn) {
+            foreach ($this->records[$fqcn]['members'] as $member) {
                 $nodes[] = "{$fqcn}::{$member}";
             }
 
-            array_push($nodes, ...$this->castClasses($record['propertyCasts']));
-            array_push($pending, ...$record['traits']);
-
-            if ($record['parent'] !== null) {
-                $pending[] = $record['parent'];
-            }
+            array_push($nodes, ...$this->classesWithNodes($this->records[$fqcn]['propertyCasts']));
         }
 
         return $nodes;
     }
 
     /**
-     * The named classes that are app cast classes this index can see: an enum cast runs only the
-     * native `from()`, and a class no file declares has no node to reach.
+     * The custom collection and query builder that the model, its traits or its ancestors name.
+     *
+     * @return list<string>
+     */
+    public function eloquentClassesOf(string $model): array
+    {
+        $classes = [];
+
+        foreach ($this->lineage($model) as $fqcn) {
+            array_push($classes, ...$this->classesWithNodes($this->records[$fqcn]['eloquentClasses']));
+        }
+
+        return array_values(array_unique($classes));
+    }
+
+    /**
+     * The model, then its traits and its ancestors, each one the index has a record of.
+     *
+     * @return list<string>
+     */
+    private function lineage(string $model): array
+    {
+        $lineage = [];
+        $pending = [$model];
+
+        while ($pending !== []) {
+            $fqcn = array_shift($pending);
+
+            if (isset($lineage[$fqcn]) || ! isset($this->records[$fqcn])) {
+                continue;
+            }
+
+            $lineage[$fqcn] = $fqcn;
+            array_push($pending, ...$this->records[$fqcn]['traits']);
+
+            if ($this->records[$fqcn]['parent'] !== null) {
+                $pending[] = $this->records[$fqcn]['parent'];
+            }
+        }
+
+        return array_values($lineage);
+    }
+
+    /**
+     * The classes that have a node: an enum cast runs only the native `from()`, and a class no file
+     * declares has no node to reach.
      *
      * @param  list<string>  $classes
      * @return list<string>
      */
-    private function castClasses(array $classes): array
+    private function classesWithNodes(array $classes): array
     {
         return array_values(array_filter(
             $classes,

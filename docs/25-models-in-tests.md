@@ -12,7 +12,7 @@ Building the model also runs code. Richter links `Post::factory()` to:
 
 - the members that `definition()` and `configure()` call;
 - the factories of the models it creates for its attributes;
-- the code that runs when those models are built: casts, boot hooks, mutators, and the create and save handlers of their observers;
+- the code that runs when those models are built: casts, boot hooks, mutators, the create and save handlers of their observers, and the package methods that a custom query builder or collection overrides;
 - the methods that a package trait calls back, such as `transformAudit()`.
 
 So when one of those changes, a test that imports `Post` is selected. A factory state method is not followed.
@@ -23,9 +23,9 @@ A change to the factory file itself selects tests too. See [Changes outside `app
 
 A model that only relates to the changed model does not run the change, so a relation alone selects nothing. The same holds for a model that a changed policy governs. Through one central model, a single change otherwise selected most of a real suite.
 
-Loading a relation does run some code of the related model: its casts, accessors, mutators and boot hooks, and the `retrieved` method of its observers. A change to one of those selects the tests of the code that loads the relation.
+Loading a relation does run some code of the related model: its casts, accessors, mutators and boot hooks, its custom collection and query builder, and the `retrieved` method of its observers. A change to one of those selects the tests of the code that loads the relation. A change to the custom collection or query builder also selects every test that imports the model.
 
-A change to any other method of the model selects only the code that calls it. When richter cannot see the type of the value, as with an untyped parameter or a Blade view, it misses that call. An [import of the class](24-selection-rules.md#when-every-import-counts) then still counts.
+A change to any other method of the model selects only the code that calls it. A call on the model, a query, a relation or a list of the model counts for its custom query builder and collection: `Post::wherePublished()` and `Post::query()->wherePublished()` both call `PostBuilder::wherePublished()`. When richter cannot see the type of the value, as with an untyped parameter or a Blade view, it misses that call. An [import of the class](24-selection-rules.md#when-every-import-counts) then still counts.
 
 When the report reaches an entry point only through a relation, the tests of that entry point are not selected.
 

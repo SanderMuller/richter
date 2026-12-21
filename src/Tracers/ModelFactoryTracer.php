@@ -16,6 +16,7 @@ use ReflectionClass;
 use ReflectionMethod;
 use SanderMuller\Richter\Support\AppFiles;
 use SanderMuller\Richter\Support\AppNamespace;
+use SanderMuller\Richter\Support\FrameworkHooks;
 use SanderMuller\Richter\Support\HydrationSurface;
 use Symfony\Component\Finder\Finder;
 use Throwable;
@@ -44,7 +45,7 @@ final readonly class ModelFactoryTracer
     /** The Eloquent observer events that a factory fires when it creates a model. */
     public const array CREATE_EVENTS = ['creating', 'created', 'saving', 'saved'];
 
-    private const string READ_ONLY_HOOK = '/::(?:get\\w+Attribute|getAttributeValue|newCollection|newEloquentBuilder|newQuery\\w*|newModelQuery|getMorphClass|toArray|jsonSerialize|serializeDate)$/';
+    private const string READ_ONLY_HOOK = '/::(?:get\\w+Attribute|getAttributeValue|newQuery\\w*|getMorphClass|toArray|jsonSerialize|serializeDate)$/';
 
     public function __construct(private string $projectRoot) {}
 
@@ -80,7 +81,7 @@ final readonly class ModelFactoryTracer
                 }
             }
 
-            foreach ([...array_filter($surface->surfaceOf($model), $this->runsOnCreate(...)), ...self::packageCallbacks($model)] as $target) {
+            foreach ([...array_filter($surface->surfaceOf($model), $this->runsOnCreate(...)), ...$this->constructorsOf($surface->eloquentClassesOf($model)), ...self::packageCallbacks($model)] as $target) {
                 $edges[] = ['source' => $source, 'target' => $target, 'type' => self::EDGE_TYPE];
             }
         }
@@ -90,11 +91,25 @@ final readonly class ModelFactoryTracer
 
     /**
      * Whether a hydration-surface node runs when a factory builds the model. Accessors and the
-     * serialisation and query hooks run only when a test reads the model, so they stay out.
+     * serialisation and query hooks run only when a test reads the model, so they stay out. A save
+     * does build the query builder, and a factory with a count the collection.
      */
     private function runsOnCreate(string $node): bool
     {
         return preg_match(self::READ_ONLY_HOOK, $node) !== 1;
+    }
+
+    /**
+     * The custom collection and query builder run their constructor when a factory builds the model,
+     * and through it the package methods they override ({@see FrameworkHooks}). The methods such a
+     * class adds run only when a test queries the model or reads a list of it.
+     *
+     * @param  list<string>  $classes
+     * @return list<string>
+     */
+    private function constructorsOf(array $classes): array
+    {
+        return array_map(static fn (string $class): string => "{$class}::__construct", $classes);
     }
 
     /**

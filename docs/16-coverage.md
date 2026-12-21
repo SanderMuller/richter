@@ -28,6 +28,7 @@ This page lists what richter follows, and [what it misses](#known-limits).
 | Form requests | A controller action with a `StorePostRequest` parameter |
 | Policies | `$user->can(PostPolicy::UPDATE, $post)`, and `@can` in Blade |
 | Validation rules, API resources and casts | `casts()` with `Markdown::class` |
+| A model's custom collection and query builder | `#[CollectedBy(PostCollection::class)]`, `$builder` |
 | Old route actions | `'PostController@show'` |
 | MCP servers | `Mcp::web()`, to the `handle()` of each tool, resource and prompt |
 

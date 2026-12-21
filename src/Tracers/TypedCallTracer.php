@@ -28,7 +28,8 @@ use SanderMuller\Richter\Support\Types\TypeTerm;
  *
  * Emits `instance-call` to `Class::method`, which {@see InstanceCallResolution} keeps when the app
  * declares the method, and `loads-relation` when the method is a relation. A scope called on a query
- * links the scope method.
+ * links the scope method. A method of the model's custom query builder or collection links that
+ * method, called on a query, a relation or a list of the model, or on the model itself.
  *
  * A call that saves or deletes a model runs the handlers of its model events, with no call to trace.
  * {@see ModelWrites} turns each such call into edges.
@@ -98,7 +99,7 @@ final class TypedCallTracer
         foreach ($this->calls as $source => $calls) {
             foreach ($calls as $call) {
                 foreach ($resolver->typesOf($call['on']) as $type) {
-                    $edges[] = $call['onThis'] ? null : $this->callEdge($source, $type, $call['method'], $relations);
+                    $edges[] = $call['onThis'] ? $this->forwardedEdge($source, $type, $call['method']) : $this->callEdge($source, $type, $call['method'], $relations);
                     $edges[] = ModelWrites::marker($source, $type, $call['method']);
                 }
             }
@@ -110,6 +111,12 @@ final class TypedCallTracer
     /** @return array{source: string, target: string, type: string}|null */
     private function callEdge(string $source, ReceiverType $type, string $method, RelationIndex $relations): ?array
     {
+        $custom = $this->classes->customClassOf($type);
+
+        if ($custom !== null && $this->classes->returnOf($custom, $method) !== null) {
+            return ['source' => $source, 'target' => "{$custom}::{$method}", 'type' => 'instance-call'];
+        }
+
         if ($type->kind === ReceiverType::MANY) {
             return null;
         }
@@ -129,8 +136,26 @@ final class TypedCallTracer
         $target = "{$type->class}::{$method}";
 
         // Recursion is not reach, as in InstanceCallEdgeTracer.
-        return $target === $source || $this->classes->returnOf($type->class, $method) === null
-            ? null
+        if ($target === $source) {
+            return null;
+        }
+
+        return $this->classes->returnOf($type->class, $method) === null
+            ? $this->forwardedEdge($source, $type, $method)
             : ['source' => $source, 'target' => $target, 'type' => 'instance-call'];
+    }
+
+    /**
+     * A builder method called on the model itself, as `Post::published()` or `$post->published()`.
+     * {@see StaticCallEdgeTracer} and {@see InstanceCallEdgeTracer} draw the call to the model, where
+     * no such method is.
+     *
+     * @return array{source: string, target: string, type: string}|null
+     */
+    private function forwardedEdge(string $source, ReceiverType $type, string $method): ?array
+    {
+        $builder = $type->kind === ReceiverType::OBJECT ? $this->classes->forwardedTo($type->class, $method) : null;
+
+        return $builder === null ? null : ['source' => $source, 'target' => "{$builder}::{$method}", 'type' => 'instance-call'];
     }
 }

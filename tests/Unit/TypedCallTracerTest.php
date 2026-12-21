@@ -39,8 +39,10 @@ final class TypedCallTracerTest extends TestCase
             public function rename(string $title): static { return $this; }
         }
 
+        #[\Illuminate\Database\Eloquent\Attributes\UseEloquentBuilder(\App\Builders\CommentBuilder::class)]
         class Comment
         {
+            protected static string $collectionClass = \App\Collections\CommentCollection::class;
             public function publish(): void {}
             public function post() { return $this->belongsTo(Post::class); }
         }
@@ -48,6 +50,48 @@ final class TypedCallTracerTest extends TestCase
         class User
         {
             public function notify(): void {}
+            public function newEloquentBuilder($query): \App\Builders\UserBuilder { return new \App\Builders\UserBuilder($query); }
+        }
+
+        #[\Illuminate\Database\Eloquent\Attributes\UseEloquentBuilder(\App\Builders\NamedBuilder::class)]
+        abstract class Listed {}
+
+        class Tag extends Listed
+        {
+            protected static string $builder = \App\Builders\UserBuilder::class;
+        }
+
+        class Review extends Tag
+        {
+            public function newEloquentBuilder($query): \App\Builders\CommentBuilder { return new \App\Builders\CommentBuilder($query); }
+        }
+
+        namespace App\Builders;
+
+        class CommentBuilder
+        {
+            public function whereApproved(): static { return $this; }
+            public function delete() {}
+            public function latest($column = null) { return $this; }
+        }
+
+        class NamedBuilder
+        {
+            public function whereNamed(): static { return $this; }
+        }
+
+        class UserBuilder
+        {
+            public function whereActive(): static { return $this; }
+        }
+
+        namespace App\Collections;
+
+        class CommentCollection
+        {
+            public function approved(): static { return $this; }
+            public function firstApproved(): ?\App\Models\Comment { return null; }
+            public function reverse() { return $this; }
         }
 
         namespace App\Enums;
@@ -162,10 +206,34 @@ final class TypedCallTracerTest extends TestCase
         yield 'a scope on a query' => ['public function run() { Post::query()->published()->first()->archive(); }', ['App\\Models\\Post::scopePublished instance-call', self::ARCHIVE]];
     }
 
+    /**
+     * A model's query, a relation and a list run the custom builder and collection the model names.
+     *
+     * @return Iterator<string, array{string, list<string>}>
+     */
+    public static function customQueriesAndLists(): Iterator
+    {
+        $publish = 'App\\Models\\Comment::publish instance-call';
+
+        yield 'a builder method on a query, which hands the query back' => ['public function run() { Comment::query()->oldest()->whereApproved()->first()->publish(); }', ['App\\Builders\\CommentBuilder::whereApproved instance-call', $publish]];
+        yield 'a builder method on a relation' => ['public function run(Post $post) { $post->comments()->whereApproved(); }', ['App\\Models\\Post::comments loads-relation', 'App\\Builders\\CommentBuilder::whereApproved instance-call']];
+        yield 'collection methods on a list' => ['public function run(Post $post) { $post->comments->approved()->firstApproved()->publish(); }', ['App\\Collections\\CommentCollection::approved instance-call', 'App\\Collections\\CommentCollection::firstApproved instance-call', $publish]];
+        yield 'an override with no return type, which the framework type continues' => ['public function run(Post $post) { $post->comments->reverse()->first()->publish(); }', ['App\\Collections\\CommentCollection::reverse instance-call', $publish]];
+        yield 'a builder the model returns from newEloquentBuilder()' => ['public function run() { \\App\\Models\\User::query()->whereActive(); }', ['App\\Builders\\UserBuilder::whereActive instance-call']];
+        yield 'a model that names no builder' => ['public function run() { Post::query()->whereApproved(); }', []];
+        yield 'a builder method called on the model, which passes it to a query' => ['public function run() { Comment::whereApproved()->first()->publish(); }', ['App\\Builders\\CommentBuilder::whereApproved instance-call', $publish]];
+        yield 'a builder method called on a model' => ['public function run(Comment $comment) { $comment->whereApproved(); }', ['App\\Builders\\CommentBuilder::whereApproved instance-call']];
+        yield 'an override with no return type, called on the model' => ['public function run() { Comment::latest()->first()->publish(); }', ['App\\Builders\\CommentBuilder::latest instance-call', $publish]];
+        yield 'a method the base model has, which it does not pass on' => ['public function run(Comment $comment) { $comment->delete(); }', []];
+        yield "an ancestor's attribute, which wins over the static property" => ["/** @param Builder<\\App\\Models\\Tag> \$query */\npublic function run(\$query) { \$query->whereNamed()->whereActive(); }", ['App\\Builders\\NamedBuilder::whereNamed instance-call']];
+        yield 'an override of newEloquentBuilder(), which wins over the names' => ["/** @param Builder<\\App\\Models\\Review> \$query */\npublic function run(\$query) { \$query->whereApproved()->whereNamed(); }", ['App\\Builders\\CommentBuilder::whereApproved instance-call']];
+    }
+
     /** @param  list<string>  $expected */
     #[Test]
     #[DataProvider('typedReceivers')]
     #[DataProvider('frameworkResults')]
+    #[DataProvider('customQueriesAndLists')]
     public function a_call_on_a_value_with_a_stated_type_links_the_method(string $members, array $expected): void
     {
         $this->assertEqualsCanonicalizing($expected, $this->targets($members));

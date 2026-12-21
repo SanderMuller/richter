@@ -11,6 +11,8 @@ use PhpParser\Node\Stmt\TraitUseAdaptation\Alias;
 use PhpParser\Node\Stmt\TraitUseAdaptation\Precedence;
 use SanderMuller\Richter\Graph\CodeGraphBuilder;
 use SanderMuller\Richter\Support\AppFiles;
+use SanderMuller\Richter\Support\EloquentClasses;
+use SanderMuller\Richter\Support\LoadableClass;
 
 /**
  * The app types that each class states about its own members: what its properties hold and what its
@@ -24,8 +26,10 @@ use SanderMuller\Richter\Support\AppFiles;
  */
 final class ClassTypeIndex
 {
+    private const string MODEL = 'Illuminate\\Database\\Eloquent\\Model';
+
     /**
-     * @var array<string, array{isTrait: bool, from: list<string>, renamed: array<string, true>, excluded: array<string, array<string, true>>, cases: array<string, true>, properties: array<string, list<ReceiverType>>, methods: array<string, list<ReceiverType>>}>
+     * @var array<string, array{isTrait: bool, from: list<string>, renamed: array<string, true>, excluded: array<string, array<string, true>>, cases: array<string, true>, properties: array<string, list<ReceiverType>>, methods: array<string, list<ReceiverType>>, eloquent: array{builder: array{built: ?string, attribute: ?string, property: ?string}, collection: array{built: ?string, attribute: ?string, property: ?string}}}>
      *   keyed by FQCN; `from` holds the traits, the parent and the interfaces, in lookup order, `renamed`
      *   the names the class gives to trait methods, and `excluded` the trait methods it leaves out
      */
@@ -43,7 +47,55 @@ final class ClassTypeIndex
             'cases' => $this->casesOf($node),
             'properties' => $this->propertiesOf($node, $reader),
             'methods' => $this->methodsOf($node, $reader),
+            'eloquent' => EloquentClasses::namedBy($node),
         ];
+    }
+
+    /**
+     * The app class that Eloquent builds for a query, a relation or a list of the model: its custom
+     * query builder or its custom collection. Null when the model has none.
+     */
+    public function customClassOf(ReceiverType $type): ?string
+    {
+        $built = match ($type->kind) {
+            ReceiverType::BUILDER, ReceiverType::RELATION => ['builder', 'newEloquentBuilder'],
+            ReceiverType::MANY => ['collection', 'newCollection'],
+            default => null,
+        };
+
+        if ($built === null) {
+            return null;
+        }
+
+        [$kind, $hook] = $built;
+
+        // An app `newEloquentBuilder()` or `newCollection()` replaces the base method that reads the names.
+        $class = array_find($this->returnOf($type->class, $hook) ?? [], static fn (ReceiverType $returned): bool => $returned->kind === ReceiverType::OBJECT)?->class;
+        $lineage = $this->lineage($type->class);
+
+        // Laravel looks for the attribute up the whole chain before it reads the static property.
+        foreach (['attribute', 'property'] as $form) {
+            foreach ($lineage as $fqcn) {
+                $class ??= $this->records[$fqcn]['eloquent'][$kind][$form];
+            }
+        }
+
+        return $class;
+    }
+
+    /**
+     * The custom query builder that a model passes a method to, because the model has no method of
+     * that name itself: `Post::published()` and `$post->published()` run `newQuery()->published()`.
+     */
+    public function forwardedTo(string $model, string $method): ?string
+    {
+        $builder = $this->customClassOf(ReceiverType::builder($model));
+
+        if ($builder === null || $this->returnOf($builder, $method) === null || $this->returnOf($model, $method) !== null) {
+            return null;
+        }
+
+        return method_exists(LoadableClass::exists($model) ? $model : self::MODEL, $method) ? null : $builder;
     }
 
     /** @return list<ReceiverType> */
