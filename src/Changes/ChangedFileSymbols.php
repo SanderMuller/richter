@@ -84,6 +84,8 @@ final readonly class ChangedFileSymbols
         public array $guardArrivals = [],
         /** @var list<string> the `richter.tests.tooling_attributes` entries whose attributes this diff changed ({@see ToolingAttributes}) */
         public array $toolingAttributes = [],
+        /** @var bool whether the diff changed only listed attributes, their imports and blank lines, so the tests that run the tool stand in for the tests that import the class */
+        public bool $onlyToolingAttributes = false,
     ) {}
 
     /**

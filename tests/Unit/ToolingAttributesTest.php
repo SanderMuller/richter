@@ -213,6 +213,58 @@ final class ToolingAttributesTest extends TestCase
     }
 
     #[Test]
+    public function a_class_whose_diff_changed_only_listed_attributes_and_their_imports_leaves_the_import_axis(): void
+    {
+        $result = $this->classify($this->orderStatus(), $this->orderStatus("#[TypeScript]\n", imports: "\nuse " . self::TYPE_SCRIPT . ";\n"));
+
+        $this->assertSame([], ToolingAttributes::withoutAttributeOnlyFiles([$result]));
+    }
+
+    #[Test]
+    public function a_listed_attribute_beside_another_import_keeps_the_class_on_the_import_axis(): void
+    {
+        $result = $this->classify($this->orderStatus(), $this->orderStatus("#[TypeScript]\n", imports: "\nuse " . self::TYPE_SCRIPT . ";\nuse App\\Support\\Money;\n"));
+
+        $this->assertSame([$result], ToolingAttributes::withoutAttributeOnlyFiles([$result]));
+    }
+
+    #[Test]
+    public function a_listed_attribute_beside_a_whitespace_change_in_a_string_keeps_the_class_on_the_import_axis(): void
+    {
+        $label = static fn (string $text): string => "    public function label(): string\n    {\n        return '{$text}';\n    }";
+        $base = "<?php\nnamespace App\\Enums;\n\nenum OrderStatus: string\n{\n    case Open = 'open';\n\n" . $label('Open order') . "\n}\n";
+        $head = "<?php\nnamespace App\\Enums;\n\n#[\\" . self::TYPE_SCRIPT . "]\nenum OrderStatus: string\n{\n    case Open = 'open';\n\n" . $label('Openorder') . "\n}\n";
+        $hunk = [
+            'added' => [['line' => 4, 'text' => '#[\\' . self::TYPE_SCRIPT . ']'], ['line' => 11, 'text' => "        return 'Openorder';"]],
+            'removed' => [['line' => 10, 'text' => "        return 'Open order';"]],
+        ];
+
+        $result = ChangedSymbols::classifyFile('app/Enums/OrderStatus.php', $head, $base, $hunk, toolingAttributes: [self::TYPE_SCRIPT]);
+
+        $this->assertSame([$result], ToolingAttributes::withoutAttributeOnlyFiles([$result]));
+    }
+
+    #[Test]
+    public function a_listed_attribute_beside_a_changed_class_docblock_keeps_the_class_on_the_import_axis(): void
+    {
+        $result = $this->classify($this->orderStatus(), $this->orderStatus("/** @property-read string \$label */\n#[\\" . self::TYPE_SCRIPT . "]\n"));
+
+        $this->assertSame([$result], ToolingAttributes::withoutAttributeOnlyFiles([$result]));
+    }
+
+    #[Test]
+    public function a_new_class_with_a_listed_attribute_keeps_its_place_on_the_import_axis(): void
+    {
+        $source = "<?php\nnamespace App\\Contracts;\n\n#[\\" . self::TYPE_SCRIPT . "]\ninterface HasLabel\n{\n}\n";
+        $lines = explode("\n", $source);
+        $added = array_map(static fn (int $index, string $text): array => ['line' => $index + 1, 'text' => $text], array_keys($lines), $lines);
+
+        $result = ChangedSymbols::classifyFile('app/Contracts/HasLabel.php', $source, null, ['added' => $added, 'removed' => []], isNew: true, toolingAttributes: [self::TYPE_SCRIPT]);
+
+        $this->assertSame([$result], ToolingAttributes::withoutAttributeOnlyFiles([$result]));
+    }
+
+    #[Test]
     public function the_tests_of_a_changed_entry_join_the_selection(): void
     {
         $changed = [new ChangedFileSymbols('app/Enums/OrderStatus.php', 'App\\Enums\\OrderStatus', [], cosmeticOnly: true, toolingAttributes: [self::TYPE_SCRIPT])];

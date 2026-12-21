@@ -647,9 +647,6 @@ final class AffectedTests
      * that only relates to the changed model does not call it, and through the related models of one
      * hub model a single change selected most of a real suite.
      *
-     * A class whose only change is an attribute that a tool reads is not passed in: the tests that run
-     * the tool are selected instead ({@see ToolingAttributes::withoutAttributeOnlyFiles()}).
-     *
      * @param  array{entryPoints: list<string>, selectionCallers?: list<array{depth: int, node: string, via: string}>, ...}  $result
      * @param  list<ChangedFileSymbols>  $changed
      * @param  list<string>  $readers  classes that name a changed file no analysis reads (a config

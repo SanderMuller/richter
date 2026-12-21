@@ -18,7 +18,7 @@ Find the printed reason below. No option turns a reason off, because a wrong "ha
 | The reason says | Cause | What you can do |
 |---|---|---|
 | `no analysis reads can change test results` | Richter cannot list the tests of a config file, a fixture, `composer.lock` or another file outside `app/`. | See [Changes outside `app/`](26-changes-outside-app.md) |
-| `whose globs match no runnable test` | A listed attribute changed, and its globs match no test that the runner can execute | The reason names each one as `file (entry)`. Correct the globs of that entry in [`tests.tooling_attributes`](29-tune-selection.md#attributes-that-only-a-tool-reads) |
+| `whose globs match no runnable test` | A listed attribute changed, and its globs match no test that the runner can execute | The reason names each file with the entries whose globs match no test. Correct the globs of those entries in [`tests.tooling_attributes`](29-tune-selection.md#attributes-that-only-a-tool-reads) |
 | `whose effect on tests is not traced` | A route file, `bootstrap/app.php` or a migration changed | Nothing. A route decides what a request test gets, and `RefreshDatabase` runs every migration |
 | `lost an include` | The diff removes or rewrites an `include` in a file under `tests/` | Nothing. [The next diff](26-changes-outside-app.md#includes) that keeps the includes is determinable |
 | `could not be placed in the graph (UNRESOLVED)` | Nothing that richter follows leads to the changed file | See [A changed file reads UNRESOLVED](19-troubleshooting.md#a-changed-file-reads-unresolved) |

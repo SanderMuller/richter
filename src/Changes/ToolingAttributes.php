@@ -36,13 +36,14 @@ final class ToolingAttributes
     /**
      * @param  array{added: list<array{line: int, text: string}>, removed: list<array{line: int, text: string}>}  $hunk
      * @param  list<string>  $entries  attribute classes, or namespaces that end in `\`
-     * @return array{hunk: array{added: list<array{line: int, text: string}>, removed: list<array{line: int, text: string}>}, entries: list<string>}
-     *   the hunk without the listed attribute lines, and the entries whose attributes it changed
+     * @return array{hunk: array{added: list<array{line: int, text: string}>, removed: list<array{line: int, text: string}>}, entries: list<string>, onlyAttributes: bool}
+     *   the hunk without the listed attribute lines, the entries whose attributes it changed, and
+     *   whether nothing but listed attributes changed ({@see leftOnlyImports()})
      */
     public static function strip(array $hunk, string $headSrc, ?string $baseSrc, array $entries): array
     {
         if ($entries === []) {
-            return ['hunk' => $hunk, 'entries' => []];
+            return ['hunk' => $hunk, 'entries' => [], 'onlyAttributes' => false];
         }
 
         $head = self::listedGroups($headSrc, $entries);
@@ -55,19 +56,34 @@ final class ToolingAttributes
             ? [...array_merge(...array_column($head, 'entries')), ...array_merge(...array_column($base, 'entries'))]
             : [...self::touched($head, $hunk['added']), ...self::touched($base, $hunk['removed'])];
 
-        return ['hunk' => $stripped, 'entries' => array_values(array_unique($changed))];
+        $changed = array_values(array_unique($changed));
+
+        return ['hunk' => $stripped, 'entries' => $changed, 'onlyAttributes' => $changed !== [] && self::leftOnlyImports($stripped, $entries)];
     }
 
     /**
-     * The changed files without those that changed only in listed attributes. The tests that run
-     * the tool stand in for the tests that import such a class.
+     * Whether the hunk that {@see strip()} left holds only blank lines and imports of listed
+     * attributes. A comment counts as a change, because a package can read a docblock at runtime.
+     *
+     * @param  array{added: list<array{line: int, text: string}>, removed: list<array{line: int, text: string}>}  $hunk
+     * @param  list<string>  $entries
+     */
+    private static function leftOnlyImports(array $hunk, array $entries): bool
+    {
+        return array_all([...$hunk['added'], ...$hunk['removed']], static fn (array $line): bool => trim($line['text']) === ''
+            || (preg_match('/^\s*use\s+\\\\?([\w\\\\]+)(?:\s+as\s+\w+)?\s*;\s*$/', $line['text'], $import) === 1 && self::entriesNaming($import[1], $entries) !== []));
+    }
+
+    /**
+     * The changed files without those whose diff changed only listed attributes, their imports and
+     * blank lines ({@see ChangedFileSymbols::$onlyToolingAttributes}).
      *
      * @param  list<ChangedFileSymbols>  $changed
      * @return list<ChangedFileSymbols>
      */
     public static function withoutAttributeOnlyFiles(array $changed): array
     {
-        return array_values(array_filter($changed, static fn (ChangedFileSymbols $file): bool => ! $file->cosmeticOnly || $file->toolingAttributes === []));
+        return array_values(array_filter($changed, static fn (ChangedFileSymbols $file): bool => ! $file->cosmeticOnly || ! $file->onlyToolingAttributes));
     }
 
     /**
@@ -227,8 +243,15 @@ final class ToolingAttributes
      */
     private static function entriesFor(Attribute $attribute, array $entries): array
     {
-        $name = AppFiles::resolveName($attribute->name);
+        return self::entriesNaming(AppFiles::resolveName($attribute->name), $entries);
+    }
 
-        return array_values(array_filter($entries, static fn (string $entry): bool => $entry === $name || (str_ends_with($entry, '\\') && str_starts_with($name, $entry))));
+    /**
+     * @param  list<string>  $entries
+     * @return list<string>
+     */
+    private static function entriesNaming(string $class, array $entries): array
+    {
+        return array_values(array_filter($entries, static fn (string $entry): bool => $entry === $class || (str_ends_with($entry, '\\') && str_starts_with($class, $entry))));
     }
 }

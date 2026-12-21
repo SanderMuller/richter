@@ -351,7 +351,7 @@ final class ChangedSymbols
             return new ChangedFileSymbols($file, Fqcn::fromPath($file), [self::coarseClassChange()], cosmeticOnly: false);
         }
 
-        ['hunk' => $hunk, 'entries' => $changedAttributes] = ToolingAttributes::strip($hunk, $headSrc, $baseSrc, $toolingAttributes);
+        ['hunk' => $hunk, 'entries' => $changedAttributes, 'onlyAttributes' => $onlyAttributes] = ToolingAttributes::strip($hunk, $headSrc, $baseSrc, $toolingAttributes);
         $head = MemberResolver::resolve($headSrc);
         $base = $baseSrc !== null ? MemberResolver::resolve($baseSrc) : ['parsed' => true, 'members' => [], 'classRanges' => []];
 
@@ -429,7 +429,7 @@ final class ChangedSymbols
 
         ['members' => $members, 'seeds' => $serverSeeds, 'cosmeticOnly' => $cosmeticOnly] = McpServerListChange::split($members, Fqcn::fromPath($file), $headSrc, $baseSrc);
 
-        return new ChangedFileSymbols($file, Fqcn::fromPath($file), $members, $cosmeticOnly, directSeeds: $serverSeeds, findings: [...self::sourceFindings($members, $head['members'], $headSrc, $eagerLoadChecker, $featureGateChecker, $inertiaPageChecker), ...$hazardFindings], modelFieldSet: $modelFieldSet, addedModelFields: $addedModelFields, isNewFile: $isNew, removedResourceKeys: $removedResourceKeys, addedResourceKeys: $addedResourceKeys, removedRequestFields: $removedRequestFields, addedRequestFields: $addedRequestFields, inlineRequestFields: $inlineRequestFields, hazards: $hazards, addedHazardTokens: $addedHazardTokens, siblingReads: SiblingReads::forChangedMembers($file, $headSrc, $members), guardArrivals: GuardCalls::arrivals($file, $headSrc, $baseSrc, $isNew), toolingAttributes: $changedAttributes);
+        return new ChangedFileSymbols($file, Fqcn::fromPath($file), $members, $cosmeticOnly, directSeeds: $serverSeeds, findings: [...self::sourceFindings($members, $head['members'], $headSrc, $eagerLoadChecker, $featureGateChecker, $inertiaPageChecker), ...$hazardFindings], modelFieldSet: $modelFieldSet, addedModelFields: $addedModelFields, isNewFile: $isNew, removedResourceKeys: $removedResourceKeys, addedResourceKeys: $addedResourceKeys, removedRequestFields: $removedRequestFields, addedRequestFields: $addedRequestFields, inlineRequestFields: $inlineRequestFields, hazards: $hazards, addedHazardTokens: $addedHazardTokens, siblingReads: SiblingReads::forChangedMembers($file, $headSrc, $members), guardArrivals: GuardCalls::arrivals($file, $headSrc, $baseSrc, $isNew), toolingAttributes: $changedAttributes, onlyToolingAttributes: $onlyAttributes);
     }
 
     /**

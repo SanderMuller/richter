@@ -394,6 +394,14 @@ final class UnreadFileImpactTest extends TestCase
     }
 
     #[Test]
+    public function the_reason_for_untested_attributes_names_each_file_with_its_entries(): void
+    {
+        $impact = [...UnreadFileImpact::none(), 'untestedAttributes' => ['app/Enums/OrderStatus.php' => ['App\\Docs\\', 'App\\Types\\Exported'], 'app/Data/OrderData.php' => ['App\\Docs\\']]];
+
+        $this->assertSame(['changed file(s) change an attribute in tests.tooling_attributes whose globs match no runnable test: app/Enums/OrderStatus.php (`App\\Docs\\`, `App\\Types\\Exported`), app/Data/OrderData.php (`App\\Docs\\`)'], UnreadFileImpact::reasons($impact));
+    }
+
+    #[Test]
     public function a_reader_the_diff_also_changed_is_seeded_whole(): void
     {
         // The diff changed one member, and the config read sits in another. Seeding only what the
