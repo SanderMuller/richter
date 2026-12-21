@@ -59,6 +59,18 @@ final class ToolingAttributes
     }
 
     /**
+     * The changed files without those that changed only in listed attributes. The tests that run
+     * the tool stand in for the tests that import such a class.
+     *
+     * @param  list<ChangedFileSymbols>  $changed
+     * @return list<ChangedFileSymbols>
+     */
+    public static function withoutAttributeOnlyFiles(array $changed): array
+    {
+        return array_values(array_filter($changed, static fn (ChangedFileSymbols $file): bool => ! $file->cosmeticOnly || $file->toolingAttributes === []));
+    }
+
+    /**
      * The unread impact with the tests that the changed attributes select, each with the file the
      * attribute changed in. A glob matches as `tests.unrunnable_paths` does: its `*` crosses `/`.
      * A file with a changed entry that selects no test the runner can execute goes to

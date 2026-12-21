@@ -576,7 +576,7 @@ final class AffectedTests
         // file that names it, counts too. Where the change is to known members, a class counts for
         // the tests that use one of them ({@see ImportAxis}). A class that extends one of these runs
         // what it inherits, so it counts the same way.
-        $classesConsidered = self::classesToMatch($result, $changed, array_map(Fqcn::fromPath(...), array_keys($unread['readers'])));
+        $classesConsidered = self::classesToMatch($result, ToolingAttributes::withoutAttributeOnlyFiles($changed), array_map(Fqcn::fromPath(...), array_keys($unread['readers'])));
         // Which members reach the change is only known when the graph shows every way to it. With a
         // reason against that, every import counts: a user may still run this selection.
         $reachedMembers = new ReachedMembers([...$result['seeds'] ?? [], ...array_column($result['selectionCallers'] ?? [], 'node')], $reasons === [] ? $graph : null, $changed, $uses);
@@ -646,6 +646,9 @@ final class AffectedTests
      * The caller half reads the walk without `model-relationship` and `model-to-policy` edges. A model
      * that only relates to the changed model does not call it, and through the related models of one
      * hub model a single change selected most of a real suite.
+     *
+     * A class whose only change is an attribute that a tool reads is not passed in: the tests that run
+     * the tool are selected instead ({@see ToolingAttributes::withoutAttributeOnlyFiles()}).
      *
      * @param  array{entryPoints: list<string>, selectionCallers?: list<array{depth: int, node: string, via: string}>, ...}  $result
      * @param  list<ChangedFileSymbols>  $changed
