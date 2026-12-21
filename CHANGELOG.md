@@ -5,6 +5,29 @@ All notable changes to `sandermuller/richter` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.92.0 - 2026-12-21
+
+## Added
+
+- A new `tests.tooling_attributes` key lists attributes that only a dev tool reads, such as a TypeScript generator, with the globs of the tests that run the tool. A change to a listed attribute selects those tests and no longer makes the selection not determinable. See [Attributes that only a tool reads](https://sandermuller.github.io/richter/tune-selection#attributes-that-only-a-tool-reads).
+
+## Changed
+
+- The graph cache format moved to 42, so the first run after the upgrade rebuilds the graph.
+
+## Fixed
+
+- A deleted class no longer makes the selection not determinable when the diff also removes the last PHP code that names it. A class that Laravel or a package can reach without its name, such as a listener, a policy or a guessed JSON resource, stays UNRESOLVED.
+- A model's custom query builder and collection now link to the model, so a change to one no longer falls back to the full suite.
+- A static model query such as `Post::find()` now links to the model's casts, accessors and boot hooks.
+- A one-line change to an enum no longer selects the tests of every enum that shares its interface.
+- Blade views now link the app classes that they name with `::`, and read grouped imports such as `@use('App\X\{A, B}')`.
+- A test that names a support class without an import, or only in a type declaration, an attribute or an anonymous subclass, now counts as a user of that class.
+- Three more property changes keep the selection determinable: a property of a Livewire component that no class extends, a default with the same value on both sides, and model `$attributes` defaults for fields that the same diff adds.
+- An event name given as the string constant of another class or an interface is now an event, not an unfollowable job dispatch.
+
+**Full Changelog**: https://github.com/SanderMuller/richter/compare/v0.91.4...v0.92.0
+
 ## v0.91.4 - 2026-12-16
 
 ## Changed
