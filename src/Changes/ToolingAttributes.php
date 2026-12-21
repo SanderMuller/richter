@@ -10,6 +10,7 @@ use PhpParser\Node\Stmt\Namespace_;
 use PhpParser\Node\Stmt\Use_;
 use PhpParser\NodeFinder;
 use PhpParser\PrettyPrinter\Standard;
+use PhpToken;
 use SanderMuller\Richter\Analysis\UnreadFileImpact;
 use SanderMuller\Richter\Support\AppFiles;
 use SanderMuller\Richter\Support\RichterConfig;
@@ -58,20 +59,57 @@ final class ToolingAttributes
 
         $changed = array_values(array_unique($changed));
 
-        return ['hunk' => $stripped, 'entries' => $changed, 'onlyAttributes' => $changed !== [] && self::leftOnlyImports($stripped, $entries)];
+        return ['hunk' => $stripped, 'entries' => $changed, 'onlyAttributes' => $changed !== [] && self::leftOnlyImports($stripped, $headSrc, $baseSrc ?? '', $entries)];
     }
 
     /**
      * Whether the hunk that {@see strip()} left holds only blank lines and imports of listed
-     * attributes. A comment counts as a change, because a package can read a docblock at runtime.
+     * attributes, outside every string. A comment counts as a change, because a package can read a
+     * docblock at runtime.
      *
      * @param  array{added: list<array{line: int, text: string}>, removed: list<array{line: int, text: string}>}  $hunk
      * @param  list<string>  $entries
      */
-    private static function leftOnlyImports(array $hunk, array $entries): bool
+    private static function leftOnlyImports(array $hunk, string $headSrc, string $baseSrc, array $entries): bool
     {
-        return array_all([...$hunk['added'], ...$hunk['removed']], static fn (array $line): bool => trim($line['text']) === ''
-            || (preg_match('/^\s*use\s+\\\\?([\w\\\\]+)(?:\s+as\s+\w+)?\s*;\s*$/', $line['text'], $import) === 1 && self::entriesNaming($import[1], $entries) !== []));
+        $headStrings = self::stringLines($headSrc);
+        $baseStrings = self::stringLines($baseSrc);
+
+        return array_all($hunk['added'], static fn (array $line): bool => self::isBlankOrImport($line, $headStrings, $entries))
+            && array_all($hunk['removed'], static fn (array $line): bool => self::isBlankOrImport($line, $baseStrings, $entries));
+    }
+
+    /**
+     * @param  array{line: int, text: string}  $line
+     * @param  array<int, true>  $strings
+     * @param  list<string>  $entries
+     */
+    private static function isBlankOrImport(array $line, array $strings, array $entries): bool
+    {
+        if (isset($strings[$line['line']])) {
+            return false;
+        }
+
+        return trim($line['text']) === ''
+            || (preg_match('/^\s*use\s+\\\\?([\w\\\\]+)(?:\s+as\s+\w+)?\s*;\s*$/', $line['text'], $import) === 1 && self::entriesNaming($import[1], $entries) !== []);
+    }
+
+    /**
+     * The lines that a string spans, a heredoc or a nowdoc included.
+     *
+     * @return array<int, true>
+     */
+    private static function stringLines(string $source): array
+    {
+        $lines = [];
+
+        foreach (PhpToken::tokenize($source) as $token) {
+            if ($token->is([T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE, T_START_HEREDOC, T_END_HEREDOC])) {
+                $lines += array_fill_keys(range($token->line, $token->line + substr_count($token->text, "\n")), true);
+            }
+        }
+
+        return $lines;
     }
 
     /**

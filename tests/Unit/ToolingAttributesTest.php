@@ -245,6 +245,20 @@ final class ToolingAttributesTest extends TestCase
     }
 
     #[Test]
+    public function a_listed_attribute_beside_a_blank_line_changed_inside_a_nowdoc_keeps_the_class_on_the_import_axis(): void
+    {
+        $source = static fn (string $attribute, string $blank): string => "<?php\nnamespace App\\Enums;\n\n{$attribute}enum OrderStatus: string\n{\n    case Open = 'open';\n\n    public function label(): string\n    {\n        return <<<'TXT'\nOpen\n{$blank}\nTXT;\n    }\n}\n";
+        $hunk = [
+            'added' => [['line' => 4, 'text' => '#[\\' . self::TYPE_SCRIPT . ']'], ['line' => 13, 'text' => ' ']],
+            'removed' => [['line' => 12, 'text' => '']],
+        ];
+
+        $result = ChangedSymbols::classifyFile('app/Enums/OrderStatus.php', $source('#[\\' . self::TYPE_SCRIPT . "]\n", ' '), $source('', ''), $hunk, toolingAttributes: [self::TYPE_SCRIPT]);
+
+        $this->assertSame([$result], ToolingAttributes::withoutAttributeOnlyFiles([$result]));
+    }
+
+    #[Test]
     public function a_listed_attribute_beside_a_changed_class_docblock_keeps_the_class_on_the_import_axis(): void
     {
         $result = $this->classify($this->orderStatus(), $this->orderStatus("/** @property-read string \$label */\n#[\\" . self::TYPE_SCRIPT . "]\n"));
