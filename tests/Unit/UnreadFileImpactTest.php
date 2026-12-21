@@ -104,6 +104,26 @@ final class UnreadFileImpactTest extends TestCase
         $this->assertSame([['file' => 'tests/Support/BuildsPosts.php', 'via' => 'support']], $impact['selected']['tests/Feature/PostTest.php']);
     }
 
+    #[Test]
+    public function a_support_class_that_tests_in_its_namespace_name_without_an_import_selects_them(): void
+    {
+        $impact = $this->assess(['tests/Feature/Mail/FakeMessage.php'], [
+            'tests/Feature/Mail/FakeMessage.php' => "<?php\nnamespace Tests\\Feature\\Mail;\nclass FakeMessage {}\n",
+            'tests/Feature/Mail/QuietMessage.php' => "<?php\nnamespace Tests\\Feature\\Mail;\nfinal class QuietMessage extends FakeMessage {}\n",
+            'tests/Feature/Mail/SendTest.php' => "<?php\nnamespace Tests\\Feature\\Mail;\nfinal class SendTest\n{\n    public function test_it_sends(): void { \$message = new FakeMessage(); }\n}\n",
+            'tests/Feature/Mail/QueueTest.php' => "<?php\nnamespace Tests\\Feature\\Mail;\nfinal class QueueTest\n{\n    public function test_it_queues(): void { \$this->assertTrue(QuietMessage::class !== ''); }\n}\n",
+            'tests/Feature/Mail/CheckTest.php' => "<?php\nnamespace Tests\\Feature\\Mail;\nfinal class CheckTest\n{\n    public function test_it_checks(mixed \$value): void { \$this->assertTrue(\$value instanceof \\Tests\\Feature\\Mail\\FakeMessage); }\n}\n",
+            'tests/Feature/Mail/RetryTest.php' => "<?php\nnamespace Tests\\Feature\\Mail;\nfinal class RetryTest\n{\n    public function test_it_retries(): void { \$message = NEW FakeMessage(); }\n}\n",
+            'tests/Feature/Mail/NameTest.php' => "<?php\nnamespace Tests\\Feature\\Mail;\nfinal class NameTest\n{\n    public function test_it_names(): void { \$name = FakeMessage ::class; }\n}\n",
+            'tests/Feature/Mail/LocalTest.php' => "<?php\nnamespace Tests\\Feature\\Mail;\nuse Tests\\Feature\\OtherMessage as FakeMessage;\nfinal class LocalTest\n{\n    public function test_it_builds(): void { \$message = new namespace\\FakeMessage(); }\n}\n",
+            'tests/Feature/Mail/NoteTest.php' => "<?php\nnamespace Tests\\Feature\\Mail;\nfinal class NoteTest\n{\n    // A new FakeMessage() is built elsewhere.\n    public function test_it_notes(): void { \$text = 'see FakeMessage::class'; }\n}\n",
+            'tests/Feature/OtherTest.php' => "<?php\nnamespace Tests\\Feature;\nfinal class OtherTest\n{\n    public function test_it_runs(): void { \$message = new FakeMessage(); }\n}\n",
+        ]);
+
+        $this->assertSame([], $impact['vetoed']);
+        $this->assertEqualsCanonicalizing(['tests/Feature/Mail/SendTest.php', 'tests/Feature/Mail/QueueTest.php', 'tests/Feature/Mail/CheckTest.php', 'tests/Feature/Mail/RetryTest.php', 'tests/Feature/Mail/NameTest.php', 'tests/Feature/Mail/LocalTest.php'], array_keys($impact['selected']));
+    }
+
     /**
      * The answers a support file gives that are NOT a mapping. Each one read as "these are its users"
      * would select too few tests and call the selection determined.
@@ -123,6 +143,11 @@ final class UnreadFileImpactTest extends TestCase
             'tests/Support/BuildsPosts.php' => "<?php\nnamespace Tests\\Support;\ntrait BuildsPosts {}\n",
             'tests/Datasets/Posts.php' => "<?php\nuse Tests\\Support\\BuildsPosts;\ndataset('posts', [[BuildsPosts::class]]);\n",
             'tests/Feature/PostTest.php' => "<?php\nnamespace Tests\\Feature;\nfinal class PostTest extends \\Tests\\TestCase\n{\n    use \\Tests\\Support\\BuildsPosts;\n}\n",
+        ]];
+        yield 'a support class the Pest bootstrap names without an import' => ['tests/Support/FakeClock.php', [
+            'tests/Support/FakeClock.php' => "<?php\nnamespace Tests\\Support;\nfinal class FakeClock {}\n",
+            'tests/Pest.php' => "<?php\nbeforeEach(fn () => \\Tests\\Support\\FakeClock::freeze());\n",
+            'tests/Feature/ClockTest.php' => "<?php\nnamespace Tests\\Feature;\nuse Tests\\Support\\FakeClock;\nfinal class ClockTest {}\n",
         ]];
         yield 'the Pest bootstrap declares no class' => ['tests/Pest.php', [
             'tests/Pest.php' => "<?php\npest()->extend(Tests\\TestCase::class)->in('Feature');\n",

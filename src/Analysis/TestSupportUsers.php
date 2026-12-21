@@ -4,9 +4,10 @@ namespace SanderMuller\Richter\Analysis;
 
 /**
  * Which test classes use a support file under `tests/`: a trait or base class the tests `use` or
- * extend, a class they import (a browser test's page object), or one they name in a Pest `uses()`
- * call or a `pest()->extend()->use()` chain. A route that only such a file names is still driven by
- * each test that uses it, so {@see AffectedTests} can select those tests instead of the whole suite.
+ * extend, a class they import (a browser test's page object) or name in `new`, `instanceof` or
+ * `::`, or one they name in a Pest `uses()` call or a `pest()->extend()->use()` chain. A route
+ * that only such a file names is still driven by each test that uses it, so {@see AffectedTests}
+ * can select those tests instead of the whole suite.
  *
  * A file of helper functions is used by the files that call its functions or include it. A helper
  * file with top-level code is not followed. That code runs wherever the file is loaded, and Pest
@@ -14,9 +15,10 @@ namespace SanderMuller\Richter\Analysis;
  * lists the exceptions a project states: scripts a test starts as a process, and files whose
  * top-level code is harmless.
  *
- * A regex scan, like the rest of {@see TestReferenceIndex}. Class names resolve against the file's
- * namespace and its `use` imports. Function calls match on the last part of the name, and only a
- * file that declares functions is parsed.
+ * A regex scan, like the rest of {@see TestReferenceIndex}, apart from {@see ClassReferences}. A
+ * test can name a support class in its own namespace without importing it. Class names resolve
+ * against the file's namespace and its `use` imports. Function calls match on the last part of the
+ * name, and only a file that declares functions is parsed.
  *
  * @internal
  */
@@ -110,8 +112,8 @@ final class TestSupportUsers
             $this->usedBy[$imported][] = $file;
         }
 
-        foreach ($used as $name) {
-            $this->usedBy[$resolve($name)][] = $file;
+        foreach (array_unique(array_map($resolve, [...$used, ...ClassReferences::in($source, $namespace)])) as $class) {
+            $this->usedBy[$class][] = $file;
         }
 
         if (! $declares && $used !== [] && TestReferenceIndex::runnableOnly([$file]) === []) {

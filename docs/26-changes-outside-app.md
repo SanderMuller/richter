@@ -58,7 +58,7 @@ The full suite runs when nothing names one of the changed keys.
 
 ## Support files under `tests/`
 
-A test uses a support file when it `use`s its trait, extends or imports its class, calls its function, reads its constant or includes the file. The link can go through another support file.
+A test uses a support file when it `use`s its trait, extends, imports or names its class, calls its function, reads its constant or includes the file. A name counts in `new`, `instanceof` and `::`, also without an import when the test is in the class's namespace. The link can go through another support file.
 
 Richter cannot list the users, and the full suite runs, when:
 
