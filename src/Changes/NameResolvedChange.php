@@ -51,20 +51,24 @@ final class NameResolvedChange
      * the header, and pins some header edits more precisely than a coarse change
      * ({@see McpMetadataChange}). The header is compared here only when that check did not fire.
      *
+     * An attribute group that only `$toolingAttributes` fills is left out of every print, as the
+     * line diff leaves it out ({@see ToolingAttributes}).
+     *
      * @param  list<MemberChange>  $members
      * @param  array{added: list<array{line: int, text: string}>, removed: list<array{line: int, text: string}>}  $hunk
      * @param  array{members: list<array{name: string, kind: string, resolvable: bool, start: int, end: int}>, classRanges: list<array{start: int, end: int}>, ...}  $head
      * @param  array{classRanges: list<array{start: int, end: int}>, ...}  $base
+     * @param  list<string>  $toolingAttributes  the `richter.tests.tooling_attributes` entries
      * @return list<MemberChange>
      */
-    public static function addTo(array $members, array $hunk, array $head, array $base, string $headSrc, ?string $baseSrc, bool $classLevelChange): array
+    public static function addTo(array $members, array $hunk, array $head, array $base, string $headSrc, ?string $baseSrc, bool $classLevelChange, array $toolingAttributes): array
     {
         if ($baseSrc === null || (! self::touchesOutside($hunk['added'], $head['classRanges']) && ! self::touchesOutside($hunk['removed'], $base['classRanges']))) {
             return $members;
         }
 
-        $headUnits = self::units($headSrc);
-        $baseUnits = self::units($baseSrc);
+        $headUnits = self::units($headSrc, $toolingAttributes);
+        $baseUnits = self::units($baseSrc, $toolingAttributes);
 
         if ($headUnits === null || $baseUnits === null) {
             return $members;
@@ -117,9 +121,10 @@ final class NameResolvedChange
      * class (its declaration, attributes and trait uses), and `outside` for the namespace names
      * and all code outside every class except imports. Null when the source does not parse.
      *
+     * @param  list<string>  $toolingAttributes
      * @return array<string, string>|null
      */
-    private static function units(string $src): ?array
+    private static function units(string $src, array $toolingAttributes): ?array
     {
         $ast = AppFiles::parse($src);
 
@@ -137,6 +142,23 @@ final class NameResolvedChange
         })->traverse($ast);
 
         new NodeTraverser(new NameResolver(options: ['replaceNodes' => true]))->traverse($ast);
+
+        if ($toolingAttributes !== []) {
+            new NodeTraverser(new class ($toolingAttributes) extends NodeVisitorAbstract {
+                /** @param  list<string>  $entries */
+                public function __construct(private readonly array $entries) {}
+
+                public function enterNode(Node $node): null
+                {
+                    if (property_exists($node, 'attrGroups') && is_array($node->attrGroups)) {
+                        $node->attrGroups = array_values(array_filter($node->attrGroups, fn (mixed $group): bool => ! $group instanceof AttributeGroup || ! ToolingAttributes::listsEvery($group, $this->entries)));
+                    }
+
+                    return null;
+                }
+            })->traverse($ast);
+        }
+
         $printer = new Standard();
         $classes = new NodeFinder()->findInstanceOf($ast, ClassLike::class);
         $units = [...self::headers($classes, $printer), self::OUTSIDE => $printer->prettyPrint(self::outsideStatements($ast))];

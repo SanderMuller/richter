@@ -66,6 +66,7 @@ See [Frontend changes](13-frontend.md).
 | `tests.subprocess_scripts` | `[]` | Scripts under `tests/` that a test starts as a separate process |
 | `tests.harmless_top_level_paths` | `[]` | Support files whose top-level code reaches only the tests that use them |
 | `tests.tooling_packages` | `[]` | Dev packages that no test loads |
+| `tests.tooling_attributes` | `[]` | Attributes that only a tool reads, each with the tests that run the tool |
 
 ## Speed and accuracy
 

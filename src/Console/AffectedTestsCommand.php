@@ -353,6 +353,7 @@ final class AffectedTestsCommand extends Command
                 'seeder' => "it runs the changed seeder {$file}",
                 'path' => "it names the path of the changed file {$file}",
                 'class' => "it names, or runs the type generator for, the changed class in {$file}, which no application code names",
+                'attribute' => "it runs the tool that reads a changed attribute in {$file} (tests.tooling_attributes)",
                 default => "it uses the changed support file {$file}",
             };
         }

@@ -157,6 +157,16 @@ return [
         // registers commands, config and an MCP server, so it can be listed unless a test names
         // its commands or config.
         'tooling_packages' => [],
+
+        // Attributes that only a tool reads, such as a TypeScript or an API docs generator, each
+        // with the tests that run that tool. Keys are attribute classes, or namespaces that end
+        // in `\`. Values are test globs whose `*` crosses `/`, as in `unrunnable_paths`. A change
+        // to a listed attribute selects those tests, and the class or member it sits on reads as
+        // unchanged. Globs that match no runnable test make the selection not determinable. With
+        // no entry, a changed attribute on a class makes the selection not determinable. Never
+        // list an attribute that the application, the framework or a package reads at runtime,
+        // such as `#[ObservedBy]` or `#[CollectedBy]`.
+        'tooling_attributes' => [],
     ],
 
     /*

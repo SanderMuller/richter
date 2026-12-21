@@ -66,6 +66,20 @@ A file under `tests/` that runs code when it loads can reach any test, so a chan
 
 **`harmless_top_level_paths`** lists files whose top-level code, such as a `define()`, reaches only the tests that load the file or use what it declares. Never list a file that changes global state other tests see. The key does not apply to files that Pest loads for every test, such as `tests/Pest.php`, `tests/Helpers.php` and `Datasets/`.
 
+## Attributes that only a tool reads
+
+A changed attribute on a class makes the selection not determinable, because richter cannot see who reads it. When only a tool reads it, such as a TypeScript or an API docs generator, list it with the tests that run the tool:
+
+```php
+'tests' => [
+    'tooling_attributes' => [
+        'Spatie\TypeScriptTransformer\Attributes\TypeScript' => ['tests/Feature/TypeScriptExportTest.php'],
+    ],
+],
+```
+
+A key is an attribute class, or a namespace that ends in `\`. A change to a listed attribute selects those tests. The class or member it sits on reads as unchanged, unless the same `#[...]` also holds an attribute that is not listed. When the globs of a changed attribute match no test that the runner can execute, the selection is not determinable. Never list an attribute that your app, Laravel or a package reads at runtime, such as `#[ObservedBy]`.
+
 ## Dev tools in the lock file
 
 A change to `composer.lock` needs the full suite. When your tests never load a dev package, such as a PHPStan or Rector extension, list it:

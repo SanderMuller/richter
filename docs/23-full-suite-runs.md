@@ -17,11 +17,12 @@ Find the printed reason below. No option turns a reason off, because a wrong "ha
 
 | The reason says | Cause | What you can do |
 |---|---|---|
-| `no analysis reads can change test results` | Richter cannot list the tests of a config file, a fixture, `composer.lock` or another file outside `app/` | See [Changes outside `app/`](26-changes-outside-app.md) |
+| `no analysis reads can change test results` | Richter cannot list the tests of a config file, a fixture, `composer.lock` or another file outside `app/`. | See [Changes outside `app/`](26-changes-outside-app.md) |
+| `whose globs match no runnable test` | A listed attribute changed, and its globs match no test that the runner can execute | Correct the globs in [`tests.tooling_attributes`](29-tune-selection.md#attributes-that-only-a-tool-reads) |
 | `whose effect on tests is not traced` | A route file, `bootstrap/app.php` or a migration changed | Nothing. A route decides what a request test gets, and `RefreshDatabase` runs every migration |
 | `lost an include` | The diff removes or rewrites an `include` in a file under `tests/` | Nothing. [The next diff](26-changes-outside-app.md#includes) that keeps the includes is determinable |
 | `could not be placed in the graph (UNRESOLVED)` | Nothing that richter follows leads to the changed file | See [A changed file reads UNRESOLVED](19-troubleshooting.md#a-changed-file-reads-unresolved) |
-| `could not be pinned to a graph node (low confidence)` | A `property`, a trait `constant` or a `class declaration` changed. None has a place in the graph. Not counted: a Livewire component that no class extends, a default that keeps its value, a model default for a new field | Nothing. The reason names each one as `file (Class::member, kind)` |
+| `could not be pinned to a graph node (low confidence)` | A `property`, a trait `constant` or a `class declaration` changed. None has a place in the graph. Not counted: a Livewire component that no class extends, a default that keeps its value, a model default for a new field | The reason names each one as `file (Class::member, kind)`. For an attribute that only a tool reads, see [`tooling_attributes`](29-tune-selection.md#attributes-that-only-a-tool-reads) |
 | `can build a changed class that reaches no entry point and no test` | Laravel or a package can run the class where richter cannot look | Add a test of the class. See [Classes the framework builds](#classes-the-framework-builds) |
 
 ## Reasons about the rest of the code

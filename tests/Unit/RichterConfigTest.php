@@ -114,6 +114,14 @@ final class RichterConfigTest extends TestCase
     }
 
     #[Test]
+    public function tooling_attributes_default_to_an_empty_map(): void
+    {
+        config()->offsetUnset('richter.tests.tooling_attributes');
+
+        $this->assertSame([], RichterConfig::toolingAttributes());
+    }
+
+    #[Test]
     public function configured_feature_gate_methods_are_returned_as_a_list(): void
     {
         config()->set('richter.feature_gate_methods', ['App\\Enums\\FeatureToggle::isActive']);
@@ -162,6 +170,25 @@ final class RichterConfigTest extends TestCase
         $this->expectExceptionMessage('richter.entry_point_roots');
 
         RichterConfig::entryPointRoots();
+    }
+
+    #[Test]
+    public function tooling_attributes_drop_the_leading_slash_of_a_class(): void
+    {
+        config()->set('richter.tests.tooling_attributes', ['\\Vendor\\Attributes\\Exported' => ['tests/Feature/Types/*']]);
+
+        $this->assertSame(['Vendor\\Attributes\\Exported' => ['tests/Feature/Types/*']], RichterConfig::toolingAttributes());
+    }
+
+    #[Test]
+    public function a_tooling_attribute_without_a_list_of_globs_throws(): void
+    {
+        config()->set('richter.tests.tooling_attributes', ['Vendor\\Attributes\\Exported' => ['tests/Feature/Types/*', 3]]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('richter.tests.tooling_attributes');
+
+        RichterConfig::toolingAttributes();
     }
 
     #[Test]

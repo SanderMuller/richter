@@ -82,6 +82,8 @@ final readonly class ChangedFileSymbols
         public array $droppedSentFields = [],
         /** @var list<GuardArrival> where this file gained a guard, so a removal it answers can name the place */
         public array $guardArrivals = [],
+        /** @var list<string> the `richter.tests.tooling_attributes` entries whose attributes this diff changed ({@see ToolingAttributes}) */
+        public array $toolingAttributes = [],
     ) {}
 
     /**
@@ -132,6 +134,7 @@ final readonly class ChangedFileSymbols
             siblingReads: $this->siblingReads,
             droppedSentFields: $this->droppedSentFields,
             guardArrivals: $this->guardArrivals,
+            toolingAttributes: $this->toolingAttributes,
         );
     }
 

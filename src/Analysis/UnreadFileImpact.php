@@ -4,6 +4,7 @@ namespace SanderMuller\Richter\Analysis;
 
 use Closure;
 use SanderMuller\Richter\Changes\ChangedFileSymbols;
+use SanderMuller\Richter\Changes\ToolingAttributes;
 use SanderMuller\Richter\Graph\CodeGraph;
 use SanderMuller\Richter\Support\Fqcn;
 use SanderMuller\Richter\Tracers\FactoryModels;
@@ -32,10 +33,14 @@ use SanderMuller\Richter\Tracers\FactoryModels;
  * file names that the analysis would have read as changed: what they reach is withheld as well.
  * `droppedIncludes` holds, for the reason, each vetoed file that lost an include, with what it lost.
  *
- * @phpstan-type UnreadReason array{file: string, via: 'support'|'factory'|'config'|'seeder'|'path'|'class'}
+ * {@see ToolingAttributes::addTo()} also writes to `selected` for an application file that a lane
+ * did read: a changed attribute that only a tool reads. `untestedAttributes` holds, for a reason of
+ * its own, each such file whose attribute selects no test.
+ *
+ * @phpstan-type UnreadReason array{file: string, via: 'support'|'factory'|'config'|'seeder'|'path'|'class'|'attribute'}
  * @phpstan-type UnreadBlocker array{file: string, cause: 'reader'|'support'|'key'}
  * @phpstan-type UnreadWithheld array{file: string, via: 'factory'|'config'|'seeder'|'path', blockers: list<UnreadBlocker>, reader?: string}
- * @phpstan-type UnreadImpact array{selected: array<string, list<UnreadReason>>, vetoed: list<string>, readers: array<string, list<UnreadReason>>, withheld?: array<string, list<UnreadWithheld>>, withheldReaders?: array<string, list<UnreadWithheld>>, droppedIncludes?: array<string, list<string>>}
+ * @phpstan-type UnreadImpact array{selected: array<string, list<UnreadReason>>, vetoed: list<string>, readers: array<string, list<UnreadReason>>, withheld?: array<string, list<UnreadWithheld>>, withheldReaders?: array<string, list<UnreadWithheld>>, droppedIncludes?: array<string, list<string>>, untestedAttributes?: list<string>}
  *
  * @internal
  */
@@ -331,6 +336,7 @@ final class UnreadFileImpact
         return [
             ...self::reason('changed file(s) under tests/ lost an include, so a test that used what it loaded is found only in the base revision: ', $named),
             ...self::reason('changed file(s) no analysis reads can change test results: ', $unreadFiles),
+            ...self::reason('changed file(s) change an attribute in tests.tooling_attributes whose globs match no runnable test: ', $unread['untestedAttributes'] ?? []),
         ];
     }
 

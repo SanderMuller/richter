@@ -162,6 +162,39 @@ final class RichterConfig
         return self::stringList('richter.tests.tooling_packages') ?? [];
     }
 
+    /**
+     * The attributes that only a tool reads, each with the globs of the tests that run the tool.
+     *
+     * @return array<string, list<string>> attribute class, or namespace that ends in `\` => test globs
+     */
+    public static function toolingAttributes(): array
+    {
+        $key = 'richter.tests.tooling_attributes';
+        $value = config($key);
+
+        if ($value === null) {
+            return [];
+        }
+
+        if (! is_array($value)) {
+            throw new InvalidArgumentException("The {$key} config value must map attribute classes to lists of test globs.");
+        }
+
+        $attributes = [];
+
+        foreach ($value as $attribute => $globs) {
+            $strings = is_array($globs) ? array_values(array_filter($globs, is_string(...))) : null;
+
+            if (! is_string($attribute) || $strings === null || count($strings) !== count($globs)) {
+                throw new InvalidArgumentException("Every {$key} entry must map an attribute class to a list of test globs.");
+            }
+
+            $attributes[ltrim($attribute, '\\')] = $strings;
+        }
+
+        return $attributes;
+    }
+
     /** @return list<string> project-custom callees merged with the scanner's built-in HTTP/route defaults */
     public static function frontendHttpCallees(): array
     {

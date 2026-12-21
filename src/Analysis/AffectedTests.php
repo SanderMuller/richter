@@ -8,6 +8,7 @@ use RuntimeException;
 use SanderMuller\Richter\Changes\ChangedFileSymbols;
 use SanderMuller\Richter\Changes\ChangedPathFilter;
 use SanderMuller\Richter\Changes\ChangedSymbols;
+use SanderMuller\Richter\Changes\ToolingAttributes;
 use SanderMuller\Richter\Graph\CodeGraph;
 use SanderMuller\Richter\Graph\GraphCache;
 use SanderMuller\Richter\Support\AppNamespace;
@@ -242,6 +243,8 @@ final class AffectedTests
         foreach ($wireOnly['selected'] as $test => $reasons) {
             $unread['selected'][$test] = [...$unread['selected'][$test] ?? [], ...$reasons];
         }
+
+        $unread = ToolingAttributes::addTo($unread, $changed, RichterConfig::toolingAttributes(), self::partitionUnrunnable($suiteRunnable, $unrunnable)['kept']);
 
         $selection = self::select(
             $selectionAnalysis,

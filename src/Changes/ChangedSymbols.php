@@ -120,6 +120,7 @@ final class ChangedSymbols
 
         $eagerLoadChecker = new EagerLoadStringChecker();
         $featureGateChecker = new FeatureGateChecker(RichterConfig::featureGateMethods());
+        $toolingAttributes = array_keys(RichterConfig::toolingAttributes());
         $classSource = ClassSources::reader(
             static fn (string $file): ?string => self::baseSource($mergeBase, $file, $prefix),
             static fn (string $file): ?string => self::headSource($head, $file, $prefix),
@@ -139,7 +140,7 @@ final class ChangedSymbols
             ));
 
             if (str_starts_with($file, 'app/') && str_ends_with($file, '.php')) {
-                $changed[] = self::appPhpChange($file, $hunk, $head, $mergeBase, $prefix, $eagerLoadChecker, $featureGateChecker, $inertiaPageChecker, $classSource);
+                $changed[] = self::appPhpChange($file, $hunk, $head, $mergeBase, $prefix, $eagerLoadChecker, $featureGateChecker, $inertiaPageChecker, $classSource, $toolingAttributes);
 
                 continue;
             }
@@ -305,8 +306,9 @@ final class ChangedSymbols
      *
      * @param  array{added: list<array{line: int, text: string}>, removed: list<array{line: int, text: string}>, oldPath: string, isNew: bool}  $hunk
      * @param  Closure(string, bool): ?string  $classSource
+     * @param  list<string>  $toolingAttributes  the `richter.tests.tooling_attributes` entries
      */
-    private static function appPhpChange(string $file, array $hunk, string $head, string $mergeBase, string $prefix, EagerLoadStringChecker $eagerLoadChecker, FeatureGateChecker $featureGateChecker, InertiaPageChecker $inertiaPageChecker, Closure $classSource): ChangedFileSymbols
+    private static function appPhpChange(string $file, array $hunk, string $head, string $mergeBase, string $prefix, EagerLoadStringChecker $eagerLoadChecker, FeatureGateChecker $featureGateChecker, InertiaPageChecker $inertiaPageChecker, Closure $classSource, array $toolingAttributes): ChangedFileSymbols
     {
         // A 100%-similarity rename emits no hunks, but the old FQCN disappears — every caller of it
         // breaks. Never cosmetic: seed the vanished old FQCN directly (head-tree callers still
@@ -329,14 +331,15 @@ final class ChangedSymbols
         // Use the pre-change path so a rename still resolves the base-side members.
         return self::classifyFile($file, $headSrc ?? '', self::baseSource($mergeBase, $hunk['oldPath'], $prefix),
             ['added' => $hunk['added'], 'removed' => $hunk['removed']],
-            $eagerLoadChecker, $featureGateChecker, $inertiaPageChecker, isNew: $hunk['isNew'], classSource: $classSource);
+            $eagerLoadChecker, $featureGateChecker, $inertiaPageChecker, isNew: $hunk['isNew'], classSource: $classSource, toolingAttributes: $toolingAttributes);
     }
 
     /**
      * @param  array{added: list<array{line: int, text: string}>, removed: list<array{line: int, text: string}>}  $hunk
      * @param  (Closure(string, bool): ?string)|null  $classSource  another app class's source on the base side (true) or the head side (false)
+     * @param  list<string>  $toolingAttributes  the `richter.tests.tooling_attributes` entries ({@see ToolingAttributes})
      */
-    public static function classifyFile(string $file, string $headSrc, ?string $baseSrc, array $hunk, ?EagerLoadStringChecker $eagerLoadChecker = null, ?FeatureGateChecker $featureGateChecker = null, ?InertiaPageChecker $inertiaPageChecker = null, bool $isNew = false, ?Closure $classSource = null): ChangedFileSymbols
+    public static function classifyFile(string $file, string $headSrc, ?string $baseSrc, array $hunk, ?EagerLoadStringChecker $eagerLoadChecker = null, ?FeatureGateChecker $featureGateChecker = null, ?InertiaPageChecker $inertiaPageChecker = null, bool $isNew = false, ?Closure $classSource = null, array $toolingAttributes = []): ChangedFileSymbols
     {
         // A null base on a file that is NOT genuinely new is an unreadable base — an I/O failure (a
         // transient `git show` error, or a mis-rooted path in a nested-app repo). Classifying its head
@@ -348,6 +351,7 @@ final class ChangedSymbols
             return new ChangedFileSymbols($file, Fqcn::fromPath($file), [self::coarseClassChange()], cosmeticOnly: false);
         }
 
+        ['hunk' => $hunk, 'entries' => $changedAttributes] = ToolingAttributes::strip($hunk, $headSrc, $baseSrc, $toolingAttributes);
         $head = MemberResolver::resolve($headSrc);
         $base = $baseSrc !== null ? MemberResolver::resolve($baseSrc) : ['parsed' => true, 'members' => [], 'classRanges' => []];
 
@@ -408,7 +412,7 @@ final class ChangedSymbols
             $members = McpMetadataChange::pinnedTo($members, $headSrc, $baseSrc) ?? [...$members, self::coarseClassChange()];
         }
 
-        $members = NameResolvedChange::addTo($members, $hunk, $head, $base, $headSrc, $baseSrc, $classLevelChange);
+        $members = NameResolvedChange::addTo($members, $hunk, $head, $base, $headSrc, $baseSrc, $classLevelChange, $toolingAttributes);
 
         // An unparseable changed side must not read as cosmetic — a real change we can't map to a member falls back to a coarse class seed rather than seeding nothing.
         $parseFailed = (! $head['parsed'] && $hunk['added'] !== []) || ($baseSrc !== null && ! $base['parsed'] && $hunk['removed'] !== []);
@@ -425,7 +429,7 @@ final class ChangedSymbols
 
         ['members' => $members, 'seeds' => $serverSeeds, 'cosmeticOnly' => $cosmeticOnly] = McpServerListChange::split($members, Fqcn::fromPath($file), $headSrc, $baseSrc);
 
-        return new ChangedFileSymbols($file, Fqcn::fromPath($file), $members, $cosmeticOnly, directSeeds: $serverSeeds, findings: [...self::sourceFindings($members, $head['members'], $headSrc, $eagerLoadChecker, $featureGateChecker, $inertiaPageChecker), ...$hazardFindings], modelFieldSet: $modelFieldSet, addedModelFields: $addedModelFields, isNewFile: $isNew, removedResourceKeys: $removedResourceKeys, addedResourceKeys: $addedResourceKeys, removedRequestFields: $removedRequestFields, addedRequestFields: $addedRequestFields, inlineRequestFields: $inlineRequestFields, hazards: $hazards, addedHazardTokens: $addedHazardTokens, siblingReads: SiblingReads::forChangedMembers($file, $headSrc, $members), guardArrivals: GuardCalls::arrivals($file, $headSrc, $baseSrc, $isNew));
+        return new ChangedFileSymbols($file, Fqcn::fromPath($file), $members, $cosmeticOnly, directSeeds: $serverSeeds, findings: [...self::sourceFindings($members, $head['members'], $headSrc, $eagerLoadChecker, $featureGateChecker, $inertiaPageChecker), ...$hazardFindings], modelFieldSet: $modelFieldSet, addedModelFields: $addedModelFields, isNewFile: $isNew, removedResourceKeys: $removedResourceKeys, addedResourceKeys: $addedResourceKeys, removedRequestFields: $removedRequestFields, addedRequestFields: $addedRequestFields, inlineRequestFields: $inlineRequestFields, hazards: $hazards, addedHazardTokens: $addedHazardTokens, siblingReads: SiblingReads::forChangedMembers($file, $headSrc, $members), guardArrivals: GuardCalls::arrivals($file, $headSrc, $baseSrc, $isNew), toolingAttributes: $changedAttributes);
     }
 
     /**

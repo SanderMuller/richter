@@ -30,7 +30,7 @@ final class SelectionProvenance
     /** A file that imports, or builds through a factory or a support file, a changed class or one that reaches the change. */
     public const string AXIS_IMPORT = 'import';
 
-    /** A file reached from a changed file that no analysis lane reads: a support class, a model factory. */
+    /** A file reached from a changed file that no analysis lane reads, such as a support class or a model factory, or from a changed attribute that only a tool reads. */
     public const string AXIS_UNREAD_FILE = 'unread-file';
 
     /** A file that calls a changed method by a name only that method has ({@see ChangedMethodNames}). */
@@ -123,10 +123,10 @@ final class SelectionProvenance
     }
 
     /**
-     * @param  'support'|'factory'|'config'|'seeder'|'path'|'class'  $via  how the changed file reaches the test: the
-     *   test uses the support class or calls the helper functions it declares, imports the model or
-     *   the factory class, names the config key, the seeder or the path, or names the changed
-     *   wire-only class or runs its type generator
+     * @param  'support'|'factory'|'config'|'seeder'|'path'|'class'|'attribute'  $via  how the changed file reaches the
+     *   test: the test uses the support class or calls the helper functions it declares, imports the
+     *   model or the factory class, names the config key, the seeder or the path, names the changed
+     *   wire-only class or runs its type generator, or runs the tool that reads a changed attribute
      */
     public function reachedFromUnreadFile(string $test, string $file, string $via): void
     {
