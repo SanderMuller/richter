@@ -2,6 +2,8 @@
 
 namespace SanderMuller\Richter\Tests\Unit;
 
+use Iterator;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use SanderMuller\Richter\Changes\ChangedFileSymbols;
 use SanderMuller\Richter\Changes\ChangedSymbols;
@@ -251,6 +253,30 @@ final class ToolingAttributesTest extends TestCase
         $hunk = [
             'added' => [['line' => 4, 'text' => '#[\\' . self::TYPE_SCRIPT . ']'], ['line' => 13, 'text' => ' ']],
             'removed' => [['line' => 12, 'text' => '']],
+        ];
+
+        $result = ChangedSymbols::classifyFile('app/Enums/OrderStatus.php', $source('#[\\' . self::TYPE_SCRIPT . "]\n", ' '), $source('', ''), $hunk, toolingAttributes: [self::TYPE_SCRIPT]);
+
+        $this->assertSame([$result], ToolingAttributes::withoutAttributeOnlyFiles([$result]));
+    }
+
+    /** @return Iterator<string, array{string}> */
+    public static function blankLinesInsideComments(): Iterator
+    {
+        yield 'a docblock' => ["    /**\n     * The label.\n{blank}\n     */\n    public function label(): string\n    {\n        return 'Open';\n    }"];
+        yield 'a block comment' => ["    /*\n     * The label.\n{blank}\n     */\n    public function label(): string\n    {\n        return 'Open';\n    }"];
+    }
+
+    #[Test]
+    #[DataProvider('blankLinesInsideComments')]
+    public function a_listed_attribute_beside_a_blank_line_changed_inside_a_comment_keeps_the_class_on_the_import_axis(string $body): void
+    {
+        $source = static fn (string $attribute, string $blank): string => "<?php\nnamespace App\\Enums;\n\n{$attribute}enum OrderStatus: string\n{\n    case Open = 'open';\n\n" . str_replace('{blank}', $blank, $body) . "\n}\n";
+        $line = array_search('{blank}', explode("\n", $source('', '{blank}')), true);
+        $this->assertIsInt($line);
+        $hunk = [
+            'added' => [['line' => 4, 'text' => '#[\\' . self::TYPE_SCRIPT . ']'], ['line' => $line + 2, 'text' => ' ']],
+            'removed' => [['line' => $line + 1, 'text' => '']],
         ];
 
         $result = ChangedSymbols::classifyFile('app/Enums/OrderStatus.php', $source('#[\\' . self::TYPE_SCRIPT . "]\n", ' '), $source('', ''), $hunk, toolingAttributes: [self::TYPE_SCRIPT]);

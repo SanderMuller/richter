@@ -64,29 +64,29 @@ final class ToolingAttributes
 
     /**
      * Whether the hunk that {@see strip()} left holds only blank lines and imports of listed
-     * attributes, outside every string. A comment counts as a change, because a package can read a
-     * docblock at runtime.
+     * attributes, outside every string, comment and inline HTML. A comment counts as a change,
+     * because a package can read a docblock at runtime.
      *
      * @param  array{added: list<array{line: int, text: string}>, removed: list<array{line: int, text: string}>}  $hunk
      * @param  list<string>  $entries
      */
     private static function leftOnlyImports(array $hunk, string $headSrc, string $baseSrc, array $entries): bool
     {
-        $headStrings = self::stringLines($headSrc);
-        $baseStrings = self::stringLines($baseSrc);
+        $headText = self::textLines($headSrc);
+        $baseText = self::textLines($baseSrc);
 
-        return array_all($hunk['added'], static fn (array $line): bool => self::isBlankOrImport($line, $headStrings, $entries))
-            && array_all($hunk['removed'], static fn (array $line): bool => self::isBlankOrImport($line, $baseStrings, $entries));
+        return array_all($hunk['added'], static fn (array $line): bool => self::isBlankOrImport($line, $headText, $entries))
+            && array_all($hunk['removed'], static fn (array $line): bool => self::isBlankOrImport($line, $baseText, $entries));
     }
 
     /**
      * @param  array{line: int, text: string}  $line
-     * @param  array<int, true>  $strings
+     * @param  array<int, true>  $text  the lines a string, a comment or inline HTML spans
      * @param  list<string>  $entries
      */
-    private static function isBlankOrImport(array $line, array $strings, array $entries): bool
+    private static function isBlankOrImport(array $line, array $text, array $entries): bool
     {
-        if (isset($strings[$line['line']])) {
+        if (isset($text[$line['line']])) {
             return false;
         }
 
@@ -95,16 +95,16 @@ final class ToolingAttributes
     }
 
     /**
-     * The lines that a string spans, a heredoc or a nowdoc included.
+     * The lines that a string, a comment or inline HTML spans, where a blank line is text.
      *
      * @return array<int, true>
      */
-    private static function stringLines(string $source): array
+    private static function textLines(string $source): array
     {
         $lines = [];
 
         foreach (PhpToken::tokenize($source) as $token) {
-            if ($token->is([T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE, T_START_HEREDOC, T_END_HEREDOC])) {
+            if ($token->is([T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE, T_START_HEREDOC, T_END_HEREDOC, T_COMMENT, T_DOC_COMMENT, T_INLINE_HTML])) {
                 $lines += array_fill_keys(range($token->line, $token->line + substr_count($token->text, "\n")), true);
             }
         }
