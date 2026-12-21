@@ -93,12 +93,30 @@ final readonly class ChangedFileSymbols
      */
     public function alsoSeeding(array $seeds): self
     {
+        return $this->copy($this->members, array_values(array_unique([...$this->directSeeds, ...$seeds])));
+    }
+
+    /**
+     * The same file with no member change, for a deleted class that nothing can still reach
+     * ({@see DeletedClass}). It keeps its direct seeds and what every other lane read.
+     */
+    public function withoutMembers(): self
+    {
+        return $this->copy([], $this->directSeeds);
+    }
+
+    /**
+     * @param  list<MemberChange>  $members
+     * @param  list<string>  $directSeeds
+     */
+    private function copy(array $members, array $directSeeds): self
+    {
         return new self(
             $this->file,
             $this->fqcn,
-            $this->members,
+            $members,
             cosmeticOnly: false,
-            directSeeds: array_values(array_unique([...$this->directSeeds, ...$seeds])),
+            directSeeds: $directSeeds,
             findings: $this->findings,
             unresolvedFrontendReferences: $this->unresolvedFrontendReferences,
             modelFieldSet: $this->modelFieldSet,

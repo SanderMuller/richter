@@ -16,6 +16,7 @@ Richter could not place the file. **This does not mean that the change has no im
 
 - **The class name is wrong.** Set `root_namespace` in [the config](17-configuration.md).
 - **The class name is right.** Nothing that richter follows leads to the class. Add its directory to `entry_point_roots`, as narrow as possible.
+- **The diff deletes the class.** It is placed when the diff removes a PHP line that names it and no PHP file names it now. A listener or a policy stays UNRESOLVED. A package that scans a directory goes unseen.
 - **It still reads UNRESOLVED.** Check the [known limits](16-coverage.md#known-limits).
 
 ### An `app/` directory holds classes but none reach the graph

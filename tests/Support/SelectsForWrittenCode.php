@@ -82,8 +82,57 @@ trait SelectsForWrittenCode
             $diff .= "diff --git a/{$file} b/{$file}\n--- a/{$file}\n+++ b/{$file}\n@@ -{$number},1 +{$number},1 @@\n-{$baseLines[$line]}\n+{$headLines[$line]}\n";
         }
 
-        $bases = array_map(static fn (array $pair): string => $pair[0], $changes);
+        $this->fakeDiff(array_map(static fn (array $pair): string => $pair[0], $changes), $diff);
+    }
 
+    /**
+     * Like {@see change()}, but the lines that differ can be several, and a null head deletes the
+     * file. Each file gets one hunk, from the first line that differs to the last.
+     *
+     * @param  array<string, array{0: string, 1: ?string}>  $changes  file => [base, head]
+     */
+    private function rewrite(array $changes): void
+    {
+        $diff = '';
+
+        foreach ($changes as $file => [$base, $head]) {
+            if ($head !== null) {
+                $this->write($file, $head);
+            }
+
+            $baseLines = explode("\n", rtrim($base, "\n"));
+            $headLines = $head === null ? [] : explode("\n", rtrim($head, "\n"));
+            $prefix = 0;
+
+            while ($prefix < min(count($baseLines), count($headLines)) && $baseLines[$prefix] === $headLines[$prefix]) {
+                ++$prefix;
+            }
+
+            $suffix = 0;
+
+            while ($suffix < min(count($baseLines), count($headLines)) - $prefix && $baseLines[count($baseLines) - 1 - $suffix] === $headLines[count($headLines) - 1 - $suffix]) {
+                ++$suffix;
+            }
+
+            $removed = array_slice($baseLines, $prefix, count($baseLines) - $prefix - $suffix);
+            $added = array_slice($headLines, $prefix, count($headLines) - $prefix - $suffix);
+            $diff .= "diff --git a/{$file} b/{$file}\n" . ($head === null ? "deleted file mode 100644\n" : '')
+                . "--- a/{$file}\n+++ " . ($head === null ? '/dev/null' : "b/{$file}") . "\n"
+                . sprintf("@@ -%d,%d +%d,%d @@\n", $removed === [] ? $prefix : $prefix + 1, count($removed), $added === [] ? $prefix : $prefix + 1, count($added))
+                . implode('', array_map(static fn (string $line): string => "-{$line}\n", $removed))
+                . implode('', array_map(static fn (string $line): string => "+{$line}\n", $added));
+        }
+
+        $this->fakeDiff(array_map(static fn (array $pair): string => $pair[0], $changes), $diff);
+    }
+
+    /**
+     * Fakes git for a diff from the base sources to the files on disk.
+     *
+     * @param  array<string, string>  $bases  file => base source
+     */
+    private function fakeDiff(array $bases, string $diff): void
+    {
         $this->fakeGit([
             '*merge-base*' => Process::result("abc123\n"),
             '*show-prefix*' => Process::result(),
@@ -103,11 +152,14 @@ trait SelectsForWrittenCode
         ]);
     }
 
-    /** @return array{exit: int, tests: list<string>, reasons: list<string>} */
-    private function select(): array
+    /**
+     * @param  array<string, mixed>  $options  more command options, such as `--diff-path`
+     * @return array{exit: int, tests: list<string>, reasons: list<string>}
+     */
+    private function select(array $options = []): array
     {
         $this->withoutMockingConsoleOutput();
-        $exit = Artisan::call('richter:affected-tests', ['--base' => 'some-base', '--json' => true, '--no-cache' => true]);
+        $exit = Artisan::call('richter:affected-tests', ['--base' => 'some-base', '--json' => true, '--no-cache' => true, ...$options]);
         $output = Artisan::output();
         $document = json_decode(substr($output, (int) strpos($output, '{')), associative: true);
         $this->assertIsArray($document);

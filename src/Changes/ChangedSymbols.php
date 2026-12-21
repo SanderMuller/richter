@@ -127,7 +127,9 @@ final class ChangedSymbols
         $inertiaPageChecker = new InertiaPageChecker();
         $frontendChanges = new FrontendChanges();
 
-        foreach ($diffPaths->diff(UnifiedDiffParser::parse($diff->output())) as $file => $hunk) {
+        $hunks = $diffPaths->diff(UnifiedDiffParser::parse($diff->output()));
+
+        foreach ($hunks as $file => $hunk) {
             // Before every branch: the new path can be any file kind, the old one still went away.
             array_push($changed, ...NonPhpFileChange::renamedAway(
                 $file,
@@ -191,6 +193,8 @@ final class ChangedSymbols
                 $outOfScopeNew[$file] = $hunk['isNew'];
             }
         }
+
+        $changed = DeletedClass::settle($changed, $hunks, $head, $classSource);
 
         // HEAD mode only: an explicit head names a committed tree that a file which was never
         // `git add`-ed cannot be part of. {@see MigrationChanges::resolveUntracked()} says why a
