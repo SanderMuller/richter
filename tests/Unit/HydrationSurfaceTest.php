@@ -261,6 +261,32 @@ final class HydrationSurfaceTest extends TestCase
     }
 
     #[Test]
+    public function a_method_that_builds_the_model_links_its_load_surface_and_the_constructors_of_its_builder_and_collection(): void
+    {
+        $surface = $this->surface([self::COLLECTION, self::BUILDER, <<<'PHP'
+            <?php
+            namespace App\Models;
+            #[\Illuminate\Database\Eloquent\Attributes\CollectedBy(\App\Collections\CommentCollection::class)]
+            class Comment
+            {
+                protected static string $builder = \App\Builders\CommentBuilder::class;
+
+                protected static function booted(): void {}
+
+                protected function casts(): array { return []; }
+            }
+            PHP]);
+
+        $lines = array_map(static fn (array $edge): string => "{$edge['source']} {$edge['type']} {$edge['target']}", $surface->loadedBy('App\\Models\\Comment::booted', 'App\\Models\\Comment'));
+
+        $this->assertSame([
+            'App\\Models\\Comment::booted hydrates App\\Models\\Comment::casts',
+            'App\\Models\\Comment::booted hydrates App\\Builders\\CommentBuilder::__construct',
+            'App\\Models\\Comment::booted hydrates App\\Collections\\CommentCollection::__construct',
+        ], $lines);
+    }
+
+    #[Test]
     public function a_framework_collection_a_class_no_file_declares_or_an_instance_property_links_nothing(): void
     {
         $edges = $this->edges([self::BUILDER, <<<'PHP'

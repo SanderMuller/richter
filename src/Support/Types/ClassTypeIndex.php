@@ -9,6 +9,7 @@ use PhpParser\Node\Stmt\EnumCase;
 use PhpParser\Node\Stmt\Trait_;
 use PhpParser\Node\Stmt\TraitUseAdaptation\Alias;
 use PhpParser\Node\Stmt\TraitUseAdaptation\Precedence;
+use ReflectionMethod;
 use SanderMuller\Richter\Graph\CodeGraphBuilder;
 use SanderMuller\Richter\Support\AppFiles;
 use SanderMuller\Richter\Support\EloquentClasses;
@@ -27,6 +28,9 @@ use SanderMuller\Richter\Support\LoadableClass;
 final class ClassTypeIndex
 {
     private const string MODEL = 'Illuminate\\Database\\Eloquent\\Model';
+
+    /** The static methods of the base model that build an instance of it. */
+    private const array BUILDING_STATICS = ['query', 'on', 'onWriteConnection', 'all', 'with', 'destroy'];
 
     /**
      * @var array<string, array{isTrait: bool, from: list<string>, renamed: array<string, true>, excluded: array<string, array<string, true>>, cases: array<string, true>, properties: array<string, list<ReceiverType>>, methods: array<string, list<ReceiverType>>, eloquent: array{builder: array{built: ?string, attribute: ?string, property: ?string}, collection: array{built: ?string, attribute: ?string, property: ?string}}}>
@@ -96,6 +100,20 @@ final class ClassTypeIndex
         }
 
         return method_exists(LoadableClass::exists($model) ? $model : self::MODEL, $method) ? null : $builder;
+    }
+
+    /**
+     * Whether a static call of the method builds an instance of the model, as `Post::find()` and
+     * `Post::query()` do. Laravel passes a method that the model does not have, or hides, to a new
+     * instance.
+     */
+    public function buildsModel(string $class, string $method): bool
+    {
+        if (! LoadableClass::exists($class) || ! is_subclass_of($class, self::MODEL)) {
+            return false;
+        }
+
+        return in_array($method, self::BUILDING_STATICS, true) || ! method_exists($class, $method) || ! new ReflectionMethod($class, $method)->isPublic();
     }
 
     /** @return list<ReceiverType> */

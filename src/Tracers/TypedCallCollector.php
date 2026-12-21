@@ -55,7 +55,7 @@ use SanderMuller\Richter\Support\Types\VariableScope;
  */
 final class TypedCallCollector extends NodeVisitorAbstract
 {
-    /** @var list<array{on: TypeTerm, method: string, onThis: bool}> */
+    /** @var list<array{on: TypeTerm, method: string, onThis: bool, static: bool}> */
     public array $calls = [];
 
     /** @var list<TypeTerm|null> the value of each `return` of the method itself */
@@ -172,6 +172,7 @@ final class TypedCallCollector extends NodeVisitorAbstract
                 'on' => $receiver,
                 'method' => $call->name->toString(),
                 'onThis' => $call instanceof StaticCall || ($call->var instanceof Variable && $call->var->name === 'this'),
+                'static' => $call instanceof StaticCall,
             ];
         }
     }

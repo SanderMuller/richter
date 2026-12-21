@@ -220,7 +220,9 @@ final class GraphCache
      * version reads an event name given as another class's or an interface's string constant: a 41
      * entry lists that Livewire dispatch as unfollowable. It also links a model, its factory and
      * the calls on its queries and lists to its custom collection and query builder: a 41 entry lacks
-     * those edges, so a change to either reaches nothing through them.
+     * those edges, so a change to either reaches nothing through them. A static query such as
+     * `Post::find()` links the code that loads the model: a 41 entry misses the tests of that query
+     * when a cast or a boot hook changes.
      */
     private const int FORMAT_VERSION = 42;
 

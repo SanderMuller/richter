@@ -9,6 +9,7 @@ use PhpParser\NodeFinder;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use SanderMuller\Richter\Support\AppFiles;
+use SanderMuller\Richter\Support\HydrationSurface;
 use SanderMuller\Richter\Support\RelationIndex;
 use SanderMuller\Richter\Tests\TestCase;
 use SanderMuller\Richter\Tracers\TypedCallTracer;
@@ -311,7 +312,7 @@ final class TypedCallTracerTest extends TestCase
 
         $targets = [];
 
-        foreach ($tracer->edges($relations) as $edge) {
+        foreach ($tracer->edges($relations, new HydrationSurface()) as $edge) {
             if (str_starts_with($edge['source'], 'App\\Actions\\ArchivePosts::') && ! str_contains($edge['type'], ':')) {
                 $targets[] = "{$edge['target']} {$edge['type']}";
             }

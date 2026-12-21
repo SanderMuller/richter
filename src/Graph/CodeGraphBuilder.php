@@ -620,7 +620,7 @@ final class CodeGraphBuilder
         array_push($edges, ...$traversalTracer->edges($relationIndex));
 
         // Calls on typed values, and a marker for each call that writes a model.
-        $typedCallEdges = ModelWrites::withSubclasses($typedCallTracer->edges($relationIndex), $hierarchyTracer->inheritanceMap());
+        $typedCallEdges = ModelWrites::withSubclasses($typedCallTracer->edges($relationIndex, $hydrationSurface), $hierarchyTracer->inheritanceMap());
         array_push($edges, ...$typedCallEdges);
 
         // Each relation method to the model it returns, so a change to that model reaches the code

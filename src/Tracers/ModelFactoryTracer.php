@@ -45,7 +45,7 @@ final readonly class ModelFactoryTracer
     /** The Eloquent observer events that a factory fires when it creates a model. */
     public const array CREATE_EVENTS = ['creating', 'created', 'saving', 'saved'];
 
-    private const string READ_ONLY_HOOK = '/::(?:get\\w+Attribute|getAttributeValue|newQuery\\w*|getMorphClass|toArray|jsonSerialize|serializeDate)$/';
+    private const string READ_ONLY_HOOK = '/::(?:get\\w+Attribute|getAttributeValue|newQuery(?!WithoutScopes$)\\w*|getMorphClass|toArray|jsonSerialize|serializeDate)$/';
 
     public function __construct(private string $projectRoot) {}
 
@@ -92,7 +92,8 @@ final readonly class ModelFactoryTracer
     /**
      * Whether a hydration-surface node runs when a factory builds the model. Accessors and the
      * serialisation and query hooks run only when a test reads the model, so they stay out. A save
-     * does build the query builder, and a factory with a count the collection.
+     * does build the query builder, and a factory with a count the collection. A create also asks
+     * `newQueryWithoutScopes()` for the connection.
      */
     private function runsOnCreate(string $node): bool
     {

@@ -7,6 +7,7 @@ use PhpParser\Node\Stmt\Use_;
 use SanderMuller\Richter\Graph\CodeGraphBuilder;
 use SanderMuller\Richter\Graph\InstanceCallResolution;
 use SanderMuller\Richter\Support\AppFiles;
+use SanderMuller\Richter\Support\HydrationSurface;
 use SanderMuller\Richter\Support\ImportedNames;
 use SanderMuller\Richter\Support\RelationIndex;
 use SanderMuller\Richter\Support\Types\ClassTypeIndex;
@@ -32,7 +33,8 @@ use SanderMuller\Richter\Support\Types\TypeTerm;
  * method, called on a query, a relation or a list of the model, or on the model itself.
  *
  * A call that saves or deletes a model runs the handlers of its model events, with no call to trace.
- * {@see ModelWrites} turns each such call into edges.
+ * {@see ModelWrites} turns each such call into edges. A static call that builds the model, as
+ * `Post::find()` does, runs the code that loads it ({@see HydrationSurface::loadedBy()}).
  *
  * Cross-file, so it accumulates via {@see collect()} across the consolidated AST pass in
  * {@see CodeGraphBuilder} and answers after it.
@@ -43,7 +45,7 @@ final class TypedCallTracer
 {
     private readonly ClassTypeIndex $classes;
 
-    /** @var array<string, list<array{on: TypeTerm, method: string, onThis: bool}>> calling member => its calls */
+    /** @var array<string, list<array{on: TypeTerm, method: string, onThis: bool, static: bool}>> calling member => its calls */
     private array $calls = [];
 
     public function __construct()
@@ -91,7 +93,7 @@ final class TypedCallTracer
     }
 
     /** @return list<array{source: string, target: string, type: string}> */
-    public function edges(RelationIndex $relations): array
+    public function edges(RelationIndex $relations, HydrationSurface $surface): array
     {
         $resolver = new TypeResolver($this->classes, $relations);
         $edges = [];
@@ -101,6 +103,10 @@ final class TypedCallTracer
                 foreach ($resolver->typesOf($call['on']) as $type) {
                     $edges[] = $call['onThis'] ? $this->forwardedEdge($source, $type, $call['method']) : $this->callEdge($source, $type, $call['method'], $relations);
                     $edges[] = ModelWrites::marker($source, $type, $call['method']);
+
+                    if ($call['static'] && $type->kind === ReceiverType::OBJECT && $this->classes->buildsModel($type->class, $call['method'])) {
+                        array_push($edges, ...$surface->loadedBy($source, $type->class));
+                    }
                 }
             }
         }

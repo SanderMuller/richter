@@ -19,6 +19,7 @@ use PhpParser\NodeFinder;
 use SanderMuller\Richter\Graph\CodeGraphBuilder;
 use SanderMuller\Richter\Tracers\ModelFactoryTracer;
 use SanderMuller\Richter\Tracers\ModelWrites;
+use SanderMuller\Richter\Tracers\TypedCallTracer;
 
 /**
  * The code that runs when a model is loaded or saved, and the edge kinds that follow from it.
@@ -33,6 +34,9 @@ use SanderMuller\Richter\Tracers\ModelWrites;
  *   accessors and mutators, `boot*`/`booted`/`initialize*`, the cast classes a `$casts`
  *   property names, the `eloquent-class` targets, and the `retrieved` method of its observers
  *   ({@see observerEdges()}). Loading the relation runs that code with no call site to trace.
+ *
+ * A method that builds the model itself, as `Post::find()` does, gets the same `hydrates` edges
+ * ({@see loadedBy()}).
  *
  * `hydrates` is what lets test selection skip `relation-to-model`: a change to an ordinary model
  * method no longer reaches every class that relates to the model, and a change to code that runs
@@ -121,6 +125,21 @@ final class HydrationSurface
         }
 
         return AppFiles::dedupeEdges($edges, byType: true);
+    }
+
+    /**
+     * The `hydrates` edges of a method that builds the model itself, as `Post::find()` does: to the
+     * hydration surface, as for a relation, and to the constructors of the custom query builder and
+     * collection. Their class nodes would link each query of the model to each method of the
+     * builder, and {@see TypedCallTracer} links those call by call.
+     *
+     * @return list<array{source: string, target: string, type: string}>
+     */
+    public function loadedBy(string $source, string $model): array
+    {
+        $targets = [...$this->surfaceOf($model), ...array_map(static fn (string $class): string => "{$class}::__construct", $this->eloquentClassesOf($model))];
+
+        return array_values(array_map(static fn (string $target): array => ['source' => $source, 'target' => $target, 'type' => 'hydrates'], array_diff($targets, [$source])));
     }
 
     /**

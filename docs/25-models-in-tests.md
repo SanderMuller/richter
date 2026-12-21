@@ -23,7 +23,7 @@ A change to the factory file itself selects tests too. See [Changes outside `app
 
 A model that only relates to the changed model does not run the change, so a relation alone selects nothing. The same holds for a model that a changed policy governs. Through one central model, a single change otherwise selected most of a real suite.
 
-Loading a relation does run some code of the related model: its casts, accessors, mutators and boot hooks, its custom collection and query builder, and the `retrieved` method of its observers. A change to one of those selects the tests of the code that loads the relation. A change to the custom collection or query builder also selects every test that imports the model.
+Loading a relation does run some code of the related model: its casts, accessors, mutators and boot hooks, its custom collection and query builder, and the `retrieved` method of its observers. A change to one of those selects the tests of the code that loads the relation. A query on the model itself, such as `Post::find()` or `Post::query()`, counts the same for its casts, accessors, mutators and boot hooks. A change to the custom collection or query builder also selects every test that imports the model.
 
 A change to any other method of the model selects only the code that calls it. A call on the model, a query, a relation or a list of the model counts for its custom query builder and collection: `Post::wherePublished()` and `Post::query()->wherePublished()` both call `PostBuilder::wherePublished()`. When richter cannot see the type of the value, as with an untyped parameter or a Blade view, it misses that call. An [import of the class](24-selection-rules.md#when-every-import-counts) then still counts.
 
