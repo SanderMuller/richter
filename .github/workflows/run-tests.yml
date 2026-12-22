@@ -47,6 +47,9 @@ jobs:
           - { php: '8.4', laravel: '13.*', testbench: '11.*', stability: prefer-stable }
           # Stability-axis sanity: prefer-lowest at the ceiling
           - { php: '8.5', laravel: '13.*', testbench: '11.*', stability: prefer-lowest }
+          # PHP 8.6 runs on Laravel 13 only: Laravel 12 raises a PHP 8.6 deprecation in
+          # its container, and this suite fails on deprecations.
+          - { php: '8.6', laravel: '13.*', testbench: '11.*', stability: prefer-stable }
 
     name: P${{ matrix.php }} - L${{ matrix.laravel }} - ${{ matrix.stability }}
 
