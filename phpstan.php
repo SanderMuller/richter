@@ -8,5 +8,7 @@ return Preset::package()
     ->withBootstrapFiles(['phpstan-bootstrap.php'])
     // Verbatim analysis input for Laravel Brain and the tracers — deliberately app-shaped
     // (framework-convention properties, blade files), not held to package strictness.
-    ->withExcludePaths(['tests/Fixtures'])
+    ->withExcludePaths([
+        'tests/Fixtures',
+    ])
     ->build();
