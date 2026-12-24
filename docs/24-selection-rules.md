@@ -59,11 +59,9 @@ Every import also counts when the selection is not determinable, because richter
 
 ### A removed or renamed enum case
 
-A removed case has no readers left in the graph. When you rename `Status::Closed` and change its readers in the same diff, the tests of the other cases are not selected.
+When the diff removes `Status::Closed` and changes its readers, the tests of the other cases are not selected.
 
-That holds only when every other mention of the enum in the app and its tests is an import or a read of a case, such as `Status::Open`. After `Status::cases()`, `Status::from()`, `Status::class`, a `Status` type or an alias, code can still ask for the old case. Richter then selects the tests behind every case.
-
-A call on a value, such as `$status::cases()`, is not seen.
+After `Status::cases()`, `Status::from()`, `Status::class`, a `Status` type or an alias, richter selects the tests behind every case. It does not see `$status::cases()`.
 
 ### A class the change calls
 
