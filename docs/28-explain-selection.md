@@ -20,7 +20,7 @@ The exit code stays that of the selection. When the selection is not determinabl
 |---|---|
 | `a configured tests.unrunnable_paths glob excludes it` | Your config says that [the runner cannot execute it](29-tune-selection.md#tests-the-runner-cannot-execute) |
 | `only conventionally-named *Test.php files …` | The file is a helper or a fixture, not a test |
-| `the changed file … would select it, but withdraws the selection` | A changed file leads to the test, and to something richter cannot follow. The next lines name it: a file, or a config key that nothing reads |
+| `the changed file … would select it, but withdraws the selection` | A changed file leads to the test, and to something richter cannot follow. The next lines name it: a file, a service provider that every test runs, or a config key that nothing reads |
 | `it imports or builds … but uses no member that reaches the change` | The test imports the class and [uses no member that matters](24-selection-rules.md#tests-that-import-a-class). The line names those members |
 | `no axis matched it` | Richter sees no link. The line counts the entry points, classes and methods it looked at |
 

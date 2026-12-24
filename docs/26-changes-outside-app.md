@@ -55,7 +55,7 @@ Richter takes every key as changed when it cannot compare the values one by one:
 
 One case is not detected: two values that share static state, such as two calls to one counter class.
 
-The full suite runs when nothing names one of the changed keys.
+The full suite runs when nothing names one of the changed keys, or when a [service provider](23-full-suite-runs.md#service-providers) under `app/` names one outside a `//` or `/* */` comment. A trait or a class that the provider uses is not checked.
 
 ## Support files under `tests/`
 

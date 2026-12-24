@@ -288,6 +288,7 @@ final class AffectedTestsCommand extends Command
             foreach ($withheld['blockers'] as $blocker) {
                 $this->line(match ($blocker['cause']) {
                     'reader' => "    {$blocker['file']} names it, and the analysis cannot place that file",
+                    'provider' => "    {$blocker['file']} names it, and each test that boots the app runs that service provider",
                     'key' => "    nothing names the changed key {$blocker['file']}, so its readers cannot be listed",
                     default => "    {$blocker['file']} names it, and the tests that use that file cannot be listed",
                 });

@@ -4,9 +4,12 @@ namespace SanderMuller\Richter\Analysis;
 
 use Closure;
 use SanderMuller\Richter\Changes\ChangedFileSymbols;
+use SanderMuller\Richter\Changes\ClassSources;
+use SanderMuller\Richter\Changes\ServiceProviderChange;
 use SanderMuller\Richter\Changes\ToolingAttributes;
 use SanderMuller\Richter\Graph\CodeGraph;
 use SanderMuller\Richter\Support\Fqcn;
+use SanderMuller\Richter\Support\RichterConfig;
 use SanderMuller\Richter\Tracers\FactoryModels;
 
 /**
@@ -28,9 +31,10 @@ use SanderMuller\Richter\Tracers\FactoryModels;
  * changed: a class that reads a changed config key runs differently, and what that reaches is the
  * ordinary question the analysis already answers. `withheld` holds, for `--explain` only, the
  * tests a file reached by name would select, and the files that made it withdraw the selection
- * instead: a reader the graph cannot place, or a support file whose users are not known or that
- * no test is seen to use. `withheldReaders` holds, for `--explain` too, the application files such a
- * file names that the analysis would have read as changed: what they reach is withheld as well.
+ * instead: a reader the graph cannot place, a service provider, or a support file whose users are
+ * not known or that no test is seen to use. `withheldReaders` holds, for `--explain` too, the
+ * application files such a file names that the analysis would have read as changed: what they reach
+ * is withheld as well.
  * `droppedIncludes` holds, for the reason, each vetoed file that lost an include, with what it lost.
  *
  * {@see ToolingAttributes::addTo()} also writes to `selected` for an application file that a lane
@@ -38,7 +42,7 @@ use SanderMuller\Richter\Tracers\FactoryModels;
  * its own, each such file with the entries whose globs select no test.
  *
  * @phpstan-type UnreadReason array{file: string, via: 'support'|'factory'|'config'|'seeder'|'path'|'class'|'attribute'}
- * @phpstan-type UnreadBlocker array{file: string, cause: 'reader'|'support'|'key'}
+ * @phpstan-type UnreadBlocker array{file: string, cause: 'reader'|'provider'|'support'|'key'}
  * @phpstan-type UnreadWithheld array{file: string, via: 'factory'|'config'|'seeder'|'path', blockers: list<UnreadBlocker>, reader?: string}
  * @phpstan-type UnreadImpact array{selected: array<string, list<UnreadReason>>, vetoed: list<string>, readers: array<string, list<UnreadReason>>, withheld?: array<string, list<UnreadWithheld>>, withheldReaders?: array<string, list<UnreadWithheld>>, droppedIncludes?: array<string, list<string>>, untestedAttributes?: array<string, list<string>>}
  *
@@ -169,10 +173,17 @@ final class UnreadFileImpact
             $configKeys,
         );
 
+        $classSource = ClassSources::reader($sourceOf, $sourceOf);
+        $readsInProvider = static fn (string $reader): bool => str_starts_with($reader, 'app/') && str_ends_with($reader, '.php')
+            && ServiceProviderChange::declaresProvider($sourceOf($reader) ?? '', false, $classSource);
+
         foreach ($answers as $file => $answer) {
             // What a seeder reaches because it builds through a changed factory is the factory's reach.
             $viaFactory = isset($seederOf[$file]) && ! in_array($file, $files, strict: true);
-            self::recordNamed($impact, $viaFactory ? $seederOf[$file] : $file, $viaFactory ? 'factory' : self::kindOf($file), $answer, $graph);
+            // Only a config key is matched closely enough to withdraw the selection for a provider:
+            // a path matches on its directory name, and a seeder on its class name in any text.
+            $isProvider = self::kindOf($file) === 'config' && $file !== RichterConfig::FILE ? $readsInProvider : static fn (string $reader): bool => false;
+            self::recordNamed($impact, $viaFactory ? $seederOf[$file] : $file, $viaFactory ? 'factory' : self::kindOf($file), $answer, $graph, $isProvider);
         }
 
         return self::sorted($impact, $includeRemoved);
@@ -214,16 +225,17 @@ final class UnreadFileImpact
 
     /**
      * Record one answer of {@see NamedFileImpact}: its tests and its readers, or a veto when there is
-     * no answer, when it names a reader the graph cannot place outside a comment, or a support file
-     * that blocks the mapping. A veto keeps the answer's tests as withheld, with the files that
-     * blocked them, and its readers the graph can place as withheld readers.
+     * no answer, when it names a reader the graph cannot place or a service provider, both outside a
+     * comment, or a support file that blocks the mapping. A veto keeps the answer's tests as withheld,
+     * with the files that blocked them, and its readers the graph can place as withheld readers.
      *
      * @param  UnreadImpact  $impact
      * @param  'factory'|'config'|'seeder'|'path'  $via
      * @param  array{tests: list<string>, readers: list<string>, inComments: list<string>, unmapped: list<string>, unnamed?: list<string>}|null  $answer
      * @param  Closure(): CodeGraph  $graph
+     * @param  Closure(string): bool  $isProvider  whether a reader is a service provider that withdraws the selection
      */
-    private static function recordNamed(array &$impact, string $file, string $via, ?array $answer, Closure $graph): void
+    private static function recordNamed(array &$impact, string $file, string $via, ?array $answer, Closure $graph, Closure $isProvider): void
     {
         if ($answer === null) {
             self::record($impact, $file, $via, null);
@@ -231,18 +243,7 @@ final class UnreadFileImpact
             return;
         }
 
-        $readers = [];
-        $blockers = [];
-
-        // A reader the graph cannot place withdraws the selection, unless it names the file only in
-        // a comment.
-        foreach ($answer['readers'] as $reader) {
-            if (self::canBeAnalysed($reader, $graph)) {
-                $readers[] = $reader;
-            } elseif (! in_array($reader, $answer['inComments'], true)) {
-                $blockers[] = ['file' => $reader, 'cause' => 'reader'];
-            }
-        }
+        [$readers, $blockers] = self::sortReaders($answer['readers'], $answer['inComments'], $graph, $isProvider);
 
         foreach ($answer['unmapped'] as $support) {
             $blockers[] = ['file' => $support, 'cause' => 'support'];
@@ -277,13 +278,48 @@ final class UnreadFileImpact
     }
 
     /**
+     * The readers to analyse as changed, and the ones that withdraw the selection: a reader the graph
+     * cannot place, and a service provider that names a changed config key, because each test that
+     * boots the app runs it, as {@see UntracedFiles} says of a changed one. A provider is in both
+     * lists. A reader that names the file only in a comment withdraws nothing.
+     *
+     * @param  list<string>  $readers
+     * @param  list<string>  $inComments
+     * @param  Closure(): CodeGraph  $graph
+     * @param  Closure(string): bool  $isProvider
+     * @return array{list<string>, list<UnreadBlocker>}
+     */
+    private static function sortReaders(array $readers, array $inComments, Closure $graph, Closure $isProvider): array
+    {
+        $analysable = [];
+        $blockers = [];
+
+        foreach ($readers as $reader) {
+            $inComment = in_array($reader, $inComments, true);
+
+            if (! $inComment && $isProvider($reader)) {
+                $blockers[] = ['file' => $reader, 'cause' => 'provider'];
+                // For `--explain`: the tests that name the provider are withheld through it.
+                $analysable[] = $reader;
+            } elseif (self::canBeAnalysed($reader, $graph)) {
+                $analysable[] = $reader;
+            } elseif (! $inComment) {
+                $blockers[] = ['file' => $reader, 'cause' => 'reader'];
+            }
+        }
+
+        return [$analysable, $blockers];
+    }
+
+    /**
      * Whether a reader can be analysed as changed.
      *
      * A PHP file under `app/` always can. Every node of an application class that is in an edge
      * carries its file, so a file the graph holds no node for is one nothing in the graph calls: it
      * reaches no entry point there, and the tests that import its class are still selected by name.
-     * Code the framework runs with no edge to it (a provider's `boot()`) is the gap this leaves. A
-     * route file or a view needs its nodes, and any other file (another config file) has none.
+     * Code the framework runs with no edge to it is the gap this leaves; the caller handles a
+     * service provider that names a config key first. A route file or a view needs its nodes, and any
+     * other file (another config file) has none.
      *
      * @param  Closure(): CodeGraph  $graph
      */

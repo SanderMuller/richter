@@ -339,10 +339,9 @@ final class NamedFileImpact
         $users = $support === [] ? [] : $usersOfSupportFiles($support);
 
         // A seeder's mentions come from the seeders that call it too, which another pattern found.
-        // A PHP file under `app/` is always placed, so its comments never decide anything.
         $inComments = str_starts_with($file, self::SEEDERS) ? [] : array_values(array_filter(
             $readers,
-            fn (string $reader): bool => (! str_starts_with($reader, 'app/') || ! str_ends_with($reader, '.php')) && $this->namesOnlyInComments($reader, $patterns),
+            fn (string $reader): bool => $this->namesOnlyInComments($reader, $patterns),
         ));
 
         if ($users !== null && ($support === [] || $users !== [])) {

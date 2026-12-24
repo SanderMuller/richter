@@ -163,4 +163,62 @@ final class ServiceProviderSelectionTest extends TestCase
 
         $this->assertNotContains(self::REASON, $this->select()['reasons']);
     }
+
+    /** @return Iterator<string, array{0: string, 1: bool, 2?: string}> */
+    public static function readersOfAConfigKey(): Iterator
+    {
+        yield 'a provider that reads the changed key' => ["config(['app.limit' => config('shop.limit')]);", false];
+        yield 'an app class that extends one' => ["config(['app.limit' => config('shop.limit')]);", false, 'BaseProvider'];
+        yield 'a provider that reads the whole file' => ["config(['app.shop' => config('shop')]);", false];
+        yield 'a provider that reads another key' => ["config(['app.mode' => config('shop.mode')]);", true];
+        yield 'a provider that names the key in a comment' => ["// config('shop.limit')", true];
+        yield 'a class that is no provider' => ["config(['app.limit' => config('shop.limit')]);", true, '\\Illuminate\\Support\\Fluent'];
+    }
+
+    #[Test]
+    #[DataProvider('readersOfAConfigKey')]
+    public function a_changed_config_key_that_a_provider_reads_withdraws_the_selection(string $line, bool $determinable, string $parent = '\\Illuminate\\Support\\ServiceProvider'): void
+    {
+        $config = static fn (int $limit): string => "<?php\nreturn [\n    'limit' => {$limit},\n    'mode' => 'strict',\n];\n";
+        $this->write('app/Providers/BaseProvider.php', "<?php\nnamespace App\\Providers;\n\nuse Illuminate\\Support\\ServiceProvider;\n\nabstract class BaseProvider extends ServiceProvider\n{\n}\n");
+        $this->write(self::FILE, "<?php\nnamespace App\\Providers;\n\nfinal class LimitProvider extends {$parent}\n{\n    public function boot(): void\n    {\n        {$line}\n    }\n}\n");
+        $this->write('tests/Feature/ShopTest.php', "<?php\nit('has a limit', fn () => expect(config('shop.limit'))->toBe(20));\n");
+        $this->change(['config/shop.php' => [$config(10), $config(20)]]);
+
+        $this->assertSame([
+            'exit' => $determinable ? 0 : 2,
+            'tests' => $determinable ? ['tests/Feature/ShopTest.php'] : [],
+            'reasons' => $determinable ? [] : ['changed file(s) no analysis reads can change test results: config/shop.php'],
+        ], $this->select());
+
+        $explanation = self::FILE . ' names it, and each test that boots the app runs that service provider';
+        $determinable
+            ? $this->assertStringNotContainsString($explanation, $this->explain('tests/Feature/ShopTest.php'))
+            : $this->assertStringContainsString($explanation, $this->explain('tests/Feature/ShopTest.php'));
+    }
+
+    #[Test]
+    public function one_changed_key_that_a_provider_reads_withdraws_what_the_other_keys_select(): void
+    {
+        $config = static fn (int $limit, string $mode): string => "<?php\nreturn [\n    'limit' => {$limit},\n    'mode' => '{$mode}',\n];\n";
+        $this->write(self::FILE, $this->provider("config('shop.limit')"));
+        $this->write('tests/Unit/LimitProviderTest.php', "<?php\nuse App\\Providers\\LimitProvider;\n\nit('boots', fn () => new LimitProvider(app())->boot());\n");
+        $this->write('tests/Feature/ShopTest.php', "<?php\nit('has a mode', fn () => expect(config('shop.mode'))->toBe('strict'));\n");
+        $this->rewrite(['config/shop.php' => [$config(10, 'loose'), $config(20, 'strict')]]);
+
+        $this->assertSame(2, $this->select()['exit']);
+        $this->assertStringContainsString('"cause": "provider"', $this->explain('tests/Feature/ShopTest.php', ['--json' => true]));
+        $this->assertStringContainsString('would select it through ' . self::FILE . ', but withdraws the selection', $this->explain('tests/Unit/LimitProviderTest.php'));
+    }
+
+    #[Test]
+    public function a_seeder_or_a_fixture_directory_that_a_provider_names_keeps_the_selection(): void
+    {
+        $this->write(self::FILE, $this->provider("'https://example.com/orders/list'", members: "    // PostSeeder fills this.\n"));
+        $this->write('tests/Feature/OrderTest.php', "<?php\nit('reads', function () {\n    \$this->seed(PostSeeder::class);\n    file_get_contents('tests/Fixtures/orders/one.json');\n});\n");
+        $seeder = static fn (string $title): string => "<?php\nnamespace Database\\Seeders;\n\nclass PostSeeder\n{\n    public string \$title = '{$title}';\n}\n";
+        $this->change(['tests/Fixtures/orders/one.json' => ["1\n", "2\n"], 'database/seeders/PostSeeder.php' => [$seeder('a'), $seeder('b')]]);
+
+        $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/OrderTest.php'], 'reasons' => []], $this->select());
+    }
 }

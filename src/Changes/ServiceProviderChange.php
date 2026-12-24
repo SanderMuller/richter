@@ -37,8 +37,7 @@ final class ServiceProviderChange
      */
     public static function mark(ChangedFileSymbols $change, ?string $headSrc, ?string $baseSrc, Closure $classSource, array $toolingAttributes): ChangedFileSymbols
     {
-        $isProvider = array_any(self::parents($headSrc ?? '') ?? [], static fn (string $parent): bool => self::isProvider($parent, false, $classSource))
-            || array_any(self::parents($baseSrc ?? '') ?? [], static fn (string $parent): bool => self::isProvider($parent, true, $classSource));
+        $isProvider = self::declaresProvider($headSrc ?? '', false, $classSource) || self::declaresProvider($baseSrc ?? '', true, $classSource);
 
         return match (true) {
             ! $isProvider => $change,
@@ -47,6 +46,17 @@ final class ServiceProviderChange
             $change->members !== [] => $change->withoutMembers(),
             default => $change,
         };
+    }
+
+    /**
+     * Whether a class in the source is a service provider.
+     *
+     * @param  bool  $atBase  whether the source is from the base side of the diff
+     * @param  Closure(string, bool): ?string  $classSource
+     */
+    public static function declaresProvider(string $source, bool $atBase, Closure $classSource): bool
+    {
+        return array_any(self::parents($source) ?? [], static fn (string $parent): bool => self::isProvider($parent, $atBase, $classSource));
     }
 
     /**
