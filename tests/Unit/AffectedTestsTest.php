@@ -192,7 +192,7 @@ final class AffectedTestsTest extends TestCase
         );
 
         $this->assertFalse($selection['determinable']);
-        $this->assertSame(['changed file(s) could not be placed in the graph (UNRESOLVED)'], $selection['reasons']);
+        $this->assertSame(['changed file(s) could not be placed in the graph (UNRESOLVED): app/Services/Lost.php'], $selection['reasons']);
         // The (incomplete) selection is still reported as context.
         $this->assertSame(['tests/Feature/ErrorLogTest.php'], $selection['tests']);
     }
@@ -1015,7 +1015,7 @@ final class AffectedTestsTest extends TestCase
         );
 
         $this->assertFalse($selection['determinable']);
-        $this->assertSame(['changed file(s) could not be placed in the graph (UNRESOLVED)'], $selection['reasons']);
+        $this->assertSame(['changed file(s) could not be placed in the graph (UNRESOLVED): resources/js/Pages/Errors.vue'], $selection['reasons']);
     }
 
     #[Test]
@@ -1034,7 +1034,7 @@ final class AffectedTestsTest extends TestCase
 
         $this->assertSame([
             'a changed member could not be pinned to a graph node (low confidence): '
-                . 'app/Models/Post.php (App\Models\Post::perPage, property)',
+                . 'app/Models/Post.php (property perPage)',
         ], $selection['reasons']);
         $this->assertFalse($selection['determinable']);
     }
@@ -1054,8 +1054,8 @@ final class AffectedTestsTest extends TestCase
 
         $this->assertSame([
             'a changed member could not be pinned to a graph node (low confidence): '
-                . 'app/Models/Post.php (App\Models\Post::perPage, property); '
-                . 'app/Models/Comment.php (App\Models\Comment::casts, property)',
+                . 'app/Models/Post.php (property perPage); '
+                . 'app/Models/Comment.php (property casts)',
         ], $selection['reasons']);
     }
 
@@ -1073,7 +1073,7 @@ final class AffectedTestsTest extends TestCase
 
         $this->assertSame([
             'a changed member could not be pinned to a graph node (low confidence): '
-                . 'app/Models/Post.php (App\Models\Post, class declaration)',
+                . 'app/Models/Post.php (class declaration)',
         ], $selection['reasons']);
     }
 
@@ -1093,7 +1093,63 @@ final class AffectedTestsTest extends TestCase
         );
 
         $this->assertStringNotContainsString('App\Services\X', $selection['reasons'][0]);
-        $this->assertStringContainsString('App\Models\Post::perPage', $selection['reasons'][0]);
+        $this->assertStringContainsString('app/Models/Post.php (property perPage)', $selection['reasons'][0]);
+    }
+
+    #[Test]
+    public function the_low_confidence_reason_names_each_file_once(): void
+    {
+        $post = new ChangedFileSymbols('app/Models/Post.php', 'App\Models\Post', [
+            new MemberChange('perPage', MemberChange::KIND_PROPERTY, MemberChange::CHANGE_MODIFIED, resolvable: false),
+            new MemberChange('', MemberChange::KIND_CLASS, MemberChange::CHANGE_MODIFIED, resolvable: false),
+        ], cosmeticOnly: false);
+
+        $selection = AffectedTests::select($this->detectResult([], lowConfidence: true), [$post], new TestReferenceIndex(), unresolvedDispatchSites: []);
+
+        $this->assertSame(['a changed member could not be pinned to a graph node (low confidence): app/Models/Post.php (property perPage, class declaration)'], $selection['reasons']);
+    }
+
+    #[Test]
+    public function a_deleted_file_is_named_once_and_apart_from_the_files_that_remain(): void
+    {
+        $deleted = static fn (string $name): ChangedFileSymbols => new ChangedFileSymbols("app/Support/{$name}.php", "App\\Support\\{$name}", [
+            new MemberChange('rate', MemberChange::KIND_PROPERTY, MemberChange::CHANGE_REMOVED, resolvable: false),
+            new MemberChange('', MemberChange::KIND_CLASS, MemberChange::CHANGE_MODIFIED, resolvable: false),
+        ], cosmeticOnly: false, isDeletedFile: true);
+
+        $selection = AffectedTests::select(
+            $this->detectResult([], coverage: ['app/Support/Rounding.php' => 'unresolved', 'app/Support/Totals.php' => 'analyzed', 'app/Services/Lost.php' => 'unresolved'], lowConfidence: true),
+            [$deleted('Rounding'), $deleted('Totals'), $this->unpinnable('app/Models/Post.php', 'App\Models\Post')],
+            new TestReferenceIndex(),
+            unresolvedDispatchSites: [],
+        );
+
+        $this->assertSame([
+            'the diff deletes file(s) whose class code or a package can still use, so the tests that ran it cannot be found: app/Support/Rounding.php, app/Support/Totals.php',
+            'changed file(s) could not be placed in the graph (UNRESOLVED): app/Services/Lost.php',
+            'a changed member could not be pinned to a graph node (low confidence): app/Models/Post.php (property perPage)',
+        ], $selection['reasons']);
+    }
+
+    #[Test]
+    public function a_long_list_of_files_ends_in_a_count(): void
+    {
+        $files = array_map(static fn (int $number): string => "app/Services/Lost{$number}.php", range(1, 17));
+
+        $selection = AffectedTests::select($this->detectResult([], coverage: array_fill_keys($files, 'unresolved')), [], new TestReferenceIndex(), unresolvedDispatchSites: []);
+
+        $this->assertStringEndsWith('app/Services/Lost15.php, … and 2 more', $selection['reasons'][0]);
+    }
+
+    #[Test]
+    public function a_placed_deleted_file_gives_no_reason(): void
+    {
+        $deleted = new ChangedFileSymbols('app/Support/Rounding.php', 'App\Support\Rounding', [], cosmeticOnly: false, isDeletedFile: true);
+
+        $selection = AffectedTests::select($this->detectResult([], coverage: ['app/Support/Rounding.php' => 'analyzed']), [$deleted], new TestReferenceIndex(), unresolvedDispatchSites: []);
+
+        $this->assertSame([], $selection['reasons']);
+        $this->assertTrue($selection['determinable']);
     }
 
     /**

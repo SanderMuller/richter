@@ -70,7 +70,7 @@ final class LivewireComponentSelectionTest extends TestCase
         $result = $this->select();
 
         $this->assertSame(2, $result['exit']);
-        $this->assertStringContainsString('App\Livewire\Notes\NotePanel::size, property', implode("\n", $result['reasons']));
+        $this->assertStringContainsString('app/Livewire/Notes/NotePanel.php (property size)', implode("\n", $result['reasons']));
     }
 
     #[Test]
@@ -85,6 +85,6 @@ final class LivewireComponentSelectionTest extends TestCase
         $result = $this->select();
 
         $this->assertSame(2, $result['exit']);
-        $this->assertStringContainsString('App\Livewire\Notes\NoteBoard::size, property', implode("\n", $result['reasons']));
+        $this->assertStringContainsString('app/Livewire/Notes/NoteBoard.php (property size)', implode("\n", $result['reasons']));
     }
 }

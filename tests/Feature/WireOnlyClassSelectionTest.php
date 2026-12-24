@@ -152,7 +152,7 @@ final class WireOnlyClassSelectionTest extends TestCase
         $result = $this->select();
 
         $this->assertFalse($result['determinable']);
-        $this->assertContains('changed file(s) could not be placed in the graph (UNRESOLVED)', $result['reasons']);
+        $this->assertStringContainsString('could not be placed in the graph (UNRESOLVED): ', implode("\n", $result['reasons']));
     }
 
     #[Test]
@@ -164,7 +164,7 @@ final class WireOnlyClassSelectionTest extends TestCase
         $result = $this->select();
 
         $this->assertFalse($result['determinable']);
-        $this->assertContains('changed file(s) could not be placed in the graph (UNRESOLVED)', $result['reasons']);
+        $this->assertStringContainsString('could not be placed in the graph (UNRESOLVED): ', implode("\n", $result['reasons']));
     }
 
     #[Test]
@@ -176,7 +176,7 @@ final class WireOnlyClassSelectionTest extends TestCase
         $result = $this->select();
 
         $this->assertFalse($result['determinable']);
-        $this->assertContains('changed file(s) could not be placed in the graph (UNRESOLVED)', $result['reasons']);
+        $this->assertStringContainsString('could not be placed in the graph (UNRESOLVED): ', implode("\n", $result['reasons']));
     }
 
     #[Test]
@@ -188,7 +188,7 @@ final class WireOnlyClassSelectionTest extends TestCase
         $result = $this->select();
 
         $this->assertFalse($result['determinable']);
-        $this->assertContains('changed file(s) could not be placed in the graph (UNRESOLVED)', $result['reasons']);
+        $this->assertStringContainsString('could not be placed in the graph (UNRESOLVED): ', implode("\n", $result['reasons']));
     }
 
     #[Test]
@@ -200,7 +200,7 @@ final class WireOnlyClassSelectionTest extends TestCase
         $result = $this->select();
 
         $this->assertFalse($result['determinable']);
-        $this->assertContains('changed file(s) could not be placed in the graph (UNRESOLVED)', $result['reasons']);
+        $this->assertStringContainsString('could not be placed in the graph (UNRESOLVED): ', implode("\n", $result['reasons']));
     }
 
     #[Test]
@@ -212,6 +212,6 @@ final class WireOnlyClassSelectionTest extends TestCase
         $result = $this->select();
 
         $this->assertFalse($result['determinable']);
-        $this->assertContains('changed file(s) could not be placed in the graph (UNRESOLVED)', $result['reasons']);
+        $this->assertStringContainsString('could not be placed in the graph (UNRESOLVED): ', implode("\n", $result['reasons']));
     }
 }

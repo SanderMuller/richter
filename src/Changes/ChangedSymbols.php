@@ -196,6 +196,7 @@ final class ChangedSymbols
         }
 
         $changed = DeletedClass::settle($changed, $hunks, $head, $classSource);
+        $changed = RemovedEnumCase::settle($changed, $hunks, $head, $classSource);
 
         // HEAD mode only: an explicit head names a committed tree that a file which was never
         // `git add`-ed cannot be part of. {@see MigrationChanges::resolveUntracked()} says why a
@@ -331,15 +332,16 @@ final class ChangedSymbols
         // Use the pre-change path so a rename still resolves the base-side members.
         return self::classifyFile($file, $headSrc ?? '', self::baseSource($mergeBase, $hunk['oldPath'], $prefix),
             ['added' => $hunk['added'], 'removed' => $hunk['removed']],
-            $eagerLoadChecker, $featureGateChecker, $inertiaPageChecker, isNew: $hunk['isNew'], classSource: $classSource, toolingAttributes: $toolingAttributes);
+            $eagerLoadChecker, $featureGateChecker, $inertiaPageChecker, isNew: $hunk['isNew'], classSource: $classSource, toolingAttributes: $toolingAttributes, isDeleted: $headSrc === null);
     }
 
     /**
      * @param  array{added: list<array{line: int, text: string}>, removed: list<array{line: int, text: string}>}  $hunk
      * @param  (Closure(string, bool): ?string)|null  $classSource  another app class's source on the base side (true) or the head side (false)
      * @param  list<string>  $toolingAttributes  the `richter.tests.tooling_attributes` entries ({@see ToolingAttributes})
+     * @param  bool  $isDeleted  whether the file is gone at head, which only the reason text reads
      */
-    public static function classifyFile(string $file, string $headSrc, ?string $baseSrc, array $hunk, ?EagerLoadStringChecker $eagerLoadChecker = null, ?FeatureGateChecker $featureGateChecker = null, ?InertiaPageChecker $inertiaPageChecker = null, bool $isNew = false, ?Closure $classSource = null, array $toolingAttributes = []): ChangedFileSymbols
+    public static function classifyFile(string $file, string $headSrc, ?string $baseSrc, array $hunk, ?EagerLoadStringChecker $eagerLoadChecker = null, ?FeatureGateChecker $featureGateChecker = null, ?InertiaPageChecker $inertiaPageChecker = null, bool $isNew = false, ?Closure $classSource = null, array $toolingAttributes = [], bool $isDeleted = false): ChangedFileSymbols
     {
         // A null base on a file that is NOT genuinely new is an unreadable base — an I/O failure (a
         // transient `git show` error, or a mis-rooted path in a nested-app repo). Classifying its head
@@ -348,7 +350,7 @@ final class ChangedSymbols
         // class change. `$isNew` (from the diff's `--- /dev/null`, {@see UnifiedDiffParser}) is the only
         // signal that distinguishes this from a real new file, which is legitimately additive.
         if ($baseSrc === null && ! $isNew) {
-            return new ChangedFileSymbols($file, Fqcn::fromPath($file), [self::coarseClassChange()], cosmeticOnly: false);
+            return new ChangedFileSymbols($file, Fqcn::fromPath($file), [self::coarseClassChange()], cosmeticOnly: false, isDeletedFile: $isDeleted);
         }
 
         ['hunk' => $hunk, 'entries' => $changedAttributes, 'onlyAttributes' => $onlyAttributes] = ToolingAttributes::strip($hunk, $headSrc, $baseSrc, $toolingAttributes);
@@ -429,7 +431,7 @@ final class ChangedSymbols
 
         ['members' => $members, 'seeds' => $serverSeeds, 'cosmeticOnly' => $cosmeticOnly] = McpServerListChange::split($members, Fqcn::fromPath($file), $headSrc, $baseSrc);
 
-        return new ChangedFileSymbols($file, Fqcn::fromPath($file), $members, $cosmeticOnly, directSeeds: $serverSeeds, findings: [...self::sourceFindings($members, $head['members'], $headSrc, $eagerLoadChecker, $featureGateChecker, $inertiaPageChecker), ...$hazardFindings], modelFieldSet: $modelFieldSet, addedModelFields: $addedModelFields, isNewFile: $isNew, removedResourceKeys: $removedResourceKeys, addedResourceKeys: $addedResourceKeys, removedRequestFields: $removedRequestFields, addedRequestFields: $addedRequestFields, inlineRequestFields: $inlineRequestFields, hazards: $hazards, addedHazardTokens: $addedHazardTokens, siblingReads: SiblingReads::forChangedMembers($file, $headSrc, $members), guardArrivals: GuardCalls::arrivals($file, $headSrc, $baseSrc, $isNew), toolingAttributes: $changedAttributes, onlyToolingAttributes: $onlyAttributes);
+        return new ChangedFileSymbols($file, Fqcn::fromPath($file), $members, $cosmeticOnly, directSeeds: $serverSeeds, findings: [...self::sourceFindings($members, $head['members'], $headSrc, $eagerLoadChecker, $featureGateChecker, $inertiaPageChecker), ...$hazardFindings], modelFieldSet: $modelFieldSet, addedModelFields: $addedModelFields, isNewFile: $isNew, removedResourceKeys: $removedResourceKeys, addedResourceKeys: $addedResourceKeys, removedRequestFields: $removedRequestFields, addedRequestFields: $addedRequestFields, inlineRequestFields: $inlineRequestFields, hazards: $hazards, addedHazardTokens: $addedHazardTokens, siblingReads: SiblingReads::forChangedMembers($file, $headSrc, $members), guardArrivals: GuardCalls::arrivals($file, $headSrc, $baseSrc, $isNew), toolingAttributes: $changedAttributes, onlyToolingAttributes: $onlyAttributes, isDeletedFile: $isDeleted);
     }
 
     /**

@@ -8,6 +8,7 @@ use RuntimeException;
 use SanderMuller\Richter\Changes\ChangedFileSymbols;
 use SanderMuller\Richter\Changes\ChangedPathFilter;
 use SanderMuller\Richter\Changes\ChangedSymbols;
+use SanderMuller\Richter\Changes\MemberChange;
 use SanderMuller\Richter\Changes\ToolingAttributes;
 use SanderMuller\Richter\Graph\CodeGraph;
 use SanderMuller\Richter\Graph\GraphCache;
@@ -47,7 +48,7 @@ use SanderMuller\Richter\Tracers\McpServerTracer;
 final class AffectedTests
 {
     /**
-     * Dispatch sites named in a reason before the rest collapses into a count. Matches the rendered
+     * Dispatch sites and files named in a reason before the rest collapses into a count. Matches the rendered
      * breadth cap the formatters already use, so a capped list reads the same wherever it appears.
      */
     private const int SITE_CAP = 15;
@@ -462,20 +463,7 @@ final class AffectedTests
     public static function select(array $result, array $changed, TestReferenceIndex $tests, array $unresolvedDispatchSites, ?CodeGraph $graph = null, ?FrontendTestIndex $frontendTests = null, bool $hasUnparseableFiles = false, array $changedTests = [], array $changedFrontendTests = [], array $suiteRunnableFiles = [], array $unrunnablePaths = [], ?SelectionProvenance &$provenance = null, array $unread = ['selected' => [], 'vetoed' => [], 'readers' => []], ?array $diffChanges = null): array
     {
         $provenance ??= new SelectionProvenance();
-        $reasons = [...UnreadFileImpact::reasons($unread), ...UntracedFiles::reasons($diffChanges ?? $changed), ...SupportedPlatform::reasons()];
-
-        if (in_array('unresolved', $result['coverage'], strict: true)) {
-            $reasons[] = 'changed file(s) could not be placed in the graph (UNRESOLVED)';
-        }
-
-        if ($result['lowConfidence']) {
-            // Named, for the reason the unfollowable-dispatch reason is named: a bare boolean withdraws
-            // a whole test selection and leaves the reader nothing to look at. The kind is the part that
-            // decides what to do about it — a property or a class-level modifier has no member node by
-            // design, so the veto is correct and there is nothing to restructure.
-            $reasons[] = 'a changed member could not be pinned to a graph node (low confidence): '
-                . self::renderUnpinnable($changed, $graph);
-        }
+        $reasons = [...UnreadFileImpact::reasons($unread), ...UntracedFiles::reasons($diffChanges ?? $changed), ...SupportedPlatform::reasons(), ...self::unplacedReasons($result, $changed, $graph)];
 
         // A file the parser could not read (S1) contributes zero edges, so it could hide a caller of
         // ANY change — could-be-anything taint, unscopeable. It blocks determination globally.
@@ -692,29 +680,66 @@ final class AffectedTests
     }
 
     /**
-     * The members a low-confidence run could not pin, as `file (Class::member, kind)`.
+     * The reasons for the changed files and members that have no place in the graph. Each names what
+     * it is about, because a bare "a member could not be pinned" withdraws a whole test selection and
+     * leaves the reader nothing to look at.
      *
-     * A class-level modifier change carries an EMPTY member name — there is no member, the declaration
-     * itself changed — so it reads as the class rather than as `Class::`. A self-contained component
-     * did not lower the confidence, so it is not named.
+     * A deleted file gets one reason of its own, that names the file once. Its class is unplaced as a
+     * whole, so listing every member it had would bury the members a reader can act on.
      *
+     * @param  array{coverage: array<string, 'analyzed'|'unresolved'>, lowConfidence: bool, ...}  $result
      * @param  list<ChangedFileSymbols>  $changed
+     * @return list<string>
      */
-    private static function renderUnpinnable(array $changed, ?CodeGraph $graph): string
+    private static function unplacedReasons(array $result, array $changed, ?CodeGraph $graph): array
     {
-        $named = [];
+        $unresolved = array_keys($result['coverage'], 'unresolved', strict: true);
+        // A self-contained component did not lower the confidence, so it is not named.
+        $unpinned = $result['lowConfidence']
+            ? array_filter(SelfContainedComponent::withoutComponents($changed, $graph), static fn (ChangedFileSymbols $file): bool => $file->needsCoarseSeed())
+            : [];
 
-        foreach (SelfContainedComponent::withoutComponents($changed, $graph) as $file) {
-            foreach ($file->unpinnableMembers() as $member) {
-                $named[] = $member->name === ''
-                    ? sprintf('%s (%s, class declaration)', $file->file, $file->fqcn)
-                    : sprintf('%s (%s::%s, %s)', $file->file, $file->fqcn, $member->name, $member->kind);
-            }
+        $deleted = array_column(array_filter($changed, static fn (ChangedFileSymbols $file): bool => $file->isDeletedFile), 'file');
+        $deleted = array_values(array_intersect($deleted, [...$unresolved, ...array_column($unpinned, 'file')]));
+
+        $unresolved = array_values(array_diff($unresolved, $deleted));
+        $members = self::renderUnpinnable(array_filter($unpinned, static fn (ChangedFileSymbols $file): bool => ! in_array($file->file, $deleted, strict: true)));
+        $reasons = [];
+
+        if ($deleted !== []) {
+            $reasons[] = 'the diff deletes file(s) whose class code or a package can still use, so the tests that ran it cannot be found: ' . self::renderCapped($deleted);
         }
 
-        // Never empty in practice — `lowConfidence` is set from these very members — but the fallback
-        // keeps the sentence whole rather than trailing off after a colon.
-        return $named === [] ? 'the member could not be named' : implode('; ', $named);
+        if ($unresolved !== []) {
+            $reasons[] = 'changed file(s) could not be placed in the graph (UNRESOLVED): ' . self::renderCapped($unresolved);
+        }
+
+        // `lowConfidence` is set from these very members, so an empty list without a deleted file does
+        // not happen in practice. The fallback keeps the veto when it does.
+        if ($members !== '' || ($result['lowConfidence'] && $deleted === [])) {
+            $reasons[] = 'a changed member could not be pinned to a graph node (low confidence): '
+                . ($members === '' ? 'the member could not be named' : $members);
+        }
+
+        return $reasons;
+    }
+
+    /**
+     * The members a low-confidence run could not pin, one entry per file: `file (property title,
+     * class declaration)`. The kind is the part that decides what to do about it: a property or a
+     * class-level modifier has no member node by design, so there is nothing to restructure.
+     *
+     * A class-level modifier change carries an EMPTY member name, because the declaration itself
+     * changed.
+     *
+     * @param  array<ChangedFileSymbols>  $files
+     */
+    private static function renderUnpinnable(array $files): string
+    {
+        return implode('; ', array_map(static fn (ChangedFileSymbols $file): string => sprintf('%s (%s)', $file->file, implode(', ', array_map(
+            static fn (MemberChange $member): string => $member->name === '' ? 'class declaration' : "{$member->kind} {$member->name}",
+            $file->unpinnableMembers(),
+        ))), $files));
     }
 
     /**
@@ -771,13 +796,18 @@ final class AffectedTests
      */
     private static function renderSites(array $sites): string
     {
-        $shown = array_slice($sites, 0, self::SITE_CAP);
-        $rendered = implode(', ', array_map(
+        return self::renderCapped(array_map(
             static fn (array $site): string => "{$site['file']}:{$site['line']} ({$site['dispatcher']})",
-            $shown,
+            $sites,
         ));
+    }
 
-        $rest = count($sites) - count($shown);
+    /** @param  list<string>  $entries */
+    private static function renderCapped(array $entries): string
+    {
+        $shown = array_slice($entries, 0, self::SITE_CAP);
+        $rendered = implode(', ', $shown);
+        $rest = count($entries) - count($shown);
 
         return $rest > 0 ? "{$rendered}, … and {$rest} more" : $rendered;
     }
