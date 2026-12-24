@@ -149,6 +149,19 @@ final class ConfigKeySelectionTest extends TestCase
     }
 
     #[Test]
+    public function a_changed_key_that_only_comments_name_withdraws_the_selection(): void
+    {
+        $this->write('tests/Feature/HeartbeatTest.php', "<?php\n// Reads config('shop.ops.max_seconds').\nit('warns', fn () => expect(true)->toBeTrue());\n");
+        $this->write('app/Support/OpsLimits.php', "<?php\nnamespace App\\Support;\n\nfinal class OpsLimits\n{\n    public function seconds(string \$group): mixed\n    {\n        // config('shop.ops.max_seconds')\n        return config(\$group . '.max_seconds');\n    }\n}\n");
+
+        $this->assertSame([self::CONFIG], $this->select($this->config(300))['unreadFiles']);
+        // Every key of a file that git cannot show at the base counts as changed.
+        $this->write('tests/Feature/LedgerTest.php', "<?php\nit('stores', fn () => expect(true)->toBeTrue());\n");
+        $this->write('tests/TestCase.php', "<?php\nnamespace Tests;\nabstract class TestCase\n{\n}\n");
+        $this->assertSame([self::CONFIG], $this->select(null)['unreadFiles']);
+    }
+
+    #[Test]
     public function a_diff_that_changes_no_value_selects_nothing(): void
     {
         $this->write(self::CONFIG, $this->config(300, "// The ops limits.\n"));

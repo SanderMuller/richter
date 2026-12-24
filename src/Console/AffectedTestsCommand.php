@@ -248,7 +248,7 @@ final class AffectedTestsCommand extends Command
      * "run the full suite" from an undeterminable run, and asking why one file was picked must never
      * change what the command says about the whole diff.
      *
-     * @param  array{test: string, selected: bool, determinable: bool, reasons?: list<array{axis: string, node?: string, class?: string, origin?: string, file?: string, via?: string}>, notSelected?: string, excludedBy?: string, withheld?: list<array{file: string, via: string, blockers: list<array{file: string, cause: string}>, reader?: string}>, unusedImports?: list<array{class: string, origin: string, members: list<string>}>, entryPointsConsidered: int, classesConsidered: int, methodsConsidered: int}  $explanation
+     * @param  array{test: string, selected: bool, determinable: bool, reasons?: list<array{axis: string, node?: string, class?: string, origin?: string, file?: string, via?: string}>, notSelected?: string, excludedBy?: string, withheld?: list<array{file: string, via: string, blockers: list<array{file: string, cause: string, provider?: string}>, reader?: string}>, unusedImports?: list<array{class: string, origin: string, members: list<string>}>, entryPointsConsidered: int, classesConsidered: int, methodsConsidered: int}  $explanation
      * @param  array{determinable: bool, reasons: list<string>, ...}  $selection
      */
     private function explain(bool $json, array $explanation, array $selection, bool $diffPathsGiven): int
@@ -286,12 +286,7 @@ final class AffectedTestsCommand extends Command
             $this->line("  - the changed file {$withheld['file']} would select it{$through} but withdraws the selection:");
 
             foreach ($withheld['blockers'] as $blocker) {
-                $this->line(match ($blocker['cause']) {
-                    'reader' => "    {$blocker['file']} names it, and the analysis cannot place that file",
-                    'provider' => "    {$blocker['file']} names it, and each test that boots the app runs that service provider",
-                    'key' => "    nothing names the changed key {$blocker['file']}, so its readers cannot be listed",
-                    default => "    {$blocker['file']} names it, and the tests that use that file cannot be listed",
-                });
+                $this->line($this->blockerLine($blocker));
             }
         }
 
@@ -324,6 +319,19 @@ final class AffectedTestsCommand extends Command
         }
 
         return $exit;
+    }
+
+    /** @param  array{file: string, cause: string, provider?: string}  $blocker */
+    private function blockerLine(array $blocker): string
+    {
+        $provider = $blocker['provider'] ?? $blocker['file'];
+
+        return '    ' . match ($blocker['cause']) {
+            'reader' => "{$blocker['file']} names it, and the analysis cannot place that file",
+            'provider' => "{$blocker['file']} names it, and each test that boots the app runs " . ($provider === $blocker['file'] ? 'that service provider' : "it through {$provider}"),
+            'key' => "nothing names the changed key {$blocker['file']}, so its readers cannot be listed",
+            default => "{$blocker['file']} names it, and the tests that use that file cannot be listed",
+        };
     }
 
     /** @param  array{axis: string, node?: string, class?: string, origin?: string, file?: string, via?: string}  $reason */

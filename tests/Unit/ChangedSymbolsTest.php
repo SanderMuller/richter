@@ -6,6 +6,8 @@ use Illuminate\Filesystem\Filesystem;
 use Illuminate\Foundation\Application;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Process;
+use Iterator;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use RuntimeException;
 use SanderMuller\Richter\Changes\ChangedFileSymbols;
@@ -758,6 +760,69 @@ final class ChangedSymbolsTest extends TestCase
         $this->assertCount(1, $resolvable);
         $this->assertSame('bar', $resolvable[0]->name);
         $this->assertFalse($result->needsCoarseSeed());
+    }
+
+    /** @return Iterator<string, array{string, string, list<string>}> [base, head, changed members as `kind|name`] */
+    public static function linesWithEqualTexts(): Iterator
+    {
+        $class = static fn (string $body, string $before = ''): string => "<?php\n{$before}class Foo\n{\n    public function bar(): void\n    {\n{$body}    }\n}\n";
+        $two = static fn (string $first, string $second): string => "<?php\nclass Foo\n{\n    public function bar(): void\n    {\n{$first}    }\n}\n\nclass Other\n{\n    public function bar(): void\n    {\n{$second}    }\n}\n";
+        $methods = static fn (string ...$names): string => "<?php\nclass Foo\n{\n" . implode("\n", array_map(static fn (string $name): string => "    public function {$name}(): string\n    {\n        return '{$name}';\n    }\n", $names)) . "}\n";
+
+        yield 'a space inside a string' => [$class("        \$this->say('a b');\n"), $class("        \$this->say('ab');\n"), ['method|bar']];
+        yield 'a space inside an interpolated string' => [$class("        \$this->say(\"a {\$b}\");\n"), $class("        \$this->say(\"a  {\$b}\");\n"), ['method|bar']];
+        yield 'a statement that moved' => [$class("        \$this->one();\n        \$this->two();\n        \$this->three();\n"), $class("        \$this->two();\n        \$this->three();\n        \$this->one();\n"), ['method|bar']];
+        yield 'a space inside an attribute string of the class' => [$class('', "#[Label('a b')]\n"), $class('', "#[Label('ab')]\n"), ['class|']];
+        yield 'other spaces' => [$class("        \$this->say( 'a b' );\n"), $class("            \$this->say('a b');\n"), []];
+        yield 'a method that moved' => [$methods('one', 'two', 'three'), $methods('two', 'three', 'one'), []];
+        yield 'a line deleted from the first of two methods with one name' => [$two("        \$this->one();\n        \$this->two();\n", "        \$this->one();\n"), $two("        \$this->one();\n", "        \$this->one();\n"), ['method|bar']];
+        yield 'a line deleted from the last of two methods with one name' => [$two("        \$this->one();\n", "        \$this->one();\n        \$this->two();\n"), $two("        \$this->one();\n", "        \$this->one();\n"), ['method|bar']];
+    }
+
+    /** @param  list<string>  $expected */
+    #[Test]
+    #[DataProvider('linesWithEqualTexts')]
+    public function lines_that_differ_only_in_their_spaces_or_place_are_compared_as_code(string $base, string $head, array $expected): void
+    {
+        [$added, $removed] = [$this->linesMissingFrom($base, $head), $this->linesMissingFrom($head, $base)];
+        $change = ChangedSymbols::classifyFile('app/Foo.php', $head, $base, $this->hunk($added, $removed));
+
+        $this->assertSame($expected, array_values(array_unique(array_map(static fn (MemberChange $member): string => "{$member->kind}|{$member->name}", $change->members))));
+        $this->assertSame($expected === [], $change->cosmeticOnly);
+    }
+
+    /**
+     * The lines of `$source` that a line diff from `$other` shows, by their longest common subsequence.
+     *
+     * @return list<array{int, string}>
+     */
+    private function linesMissingFrom(string $other, string $source): array
+    {
+        $a = explode("\n", $source);
+        $b = explode("\n", $other);
+        $length = array_fill(0, count($a) + 1, array_fill(0, count($b) + 1, 0));
+
+        for ($i = count($a) - 1; $i >= 0; --$i) {
+            for ($j = count($b) - 1; $j >= 0; --$j) {
+                $length[$i][$j] = $a[$i] === $b[$j] ? $length[$i + 1][$j + 1] + 1 : max($length[$i + 1][$j], $length[$i][$j + 1]);
+            }
+        }
+
+        $missing = [];
+
+        for ($i = 0, $j = 0; $i < count($a);) {
+            if ($j < count($b) && $a[$i] === $b[$j]) {
+                ++$i;
+                ++$j;
+            } elseif ($j < count($b) && $length[$i][$j + 1] >= $length[$i + 1][$j]) {
+                ++$j;
+            } else {
+                $missing[] = [$i + 1, $a[$i]];
+                ++$i;
+            }
+        }
+
+        return $missing;
     }
 
     #[Test]

@@ -35,13 +35,14 @@ use SplFileInfo;
  * the file withdraws the selection outright. A reader is any file that names the changed one and
  * is no test: application code, a route file, a view, another config file. Whether the graph can
  * place it is the caller's question. `inComments` lists the readers that name it only in a PHP
- * comment: a comment reads nothing, so the caller need not place one. `unmapped` lists the support
+ * comment: a comment reads nothing, so the caller need not place one. `closely` lists the readers
+ * under `app/` whose code names this very file ({@see closely()}). `unmapped` lists the support
  * files under `tests/` that name it and whose users are not known, or that no test is seen to use:
  * a non-empty list withdraws the selection too, and the tests are then what the other files reach.
  * `unnamed` lists the changed keys of a config file that nothing names: it withdraws the selection
  * the same way, and the tests are what names the other keys.
  *
- * @phpstan-type NamedImpact array{tests: list<string>, readers: list<string>, inComments: list<string>, unmapped: list<string>, unnamed?: list<string>}
+ * @phpstan-type NamedImpact array{tests: list<string>, readers: list<string>, inComments: list<string>, closely: list<string>, unmapped: list<string>, unnamed?: list<string>}
  *
  * @internal
  */
@@ -92,6 +93,12 @@ final class NamedFileImpact
     /** @var array<string, string>|false|null false when they are too large to read */
     private array|false|null $dataFiles = null;
 
+    /** @var array<string, list<string>> a changed seeder => the regexes that find what runs it */
+    private array $seederPatterns = [];
+
+    /** @var array<string, SourceCode> */
+    private array $code = [];
+
     public function __construct(private readonly string $projectRoot) {}
 
     /**
@@ -115,7 +122,7 @@ final class NamedFileImpact
 
         foreach ($files as $file) {
             $pattern = $this->patternFor($file);
-            $answers[$file] = $pattern === null ? null : ['tests' => [], 'readers' => [], 'inComments' => [], 'unmapped' => []];
+            $answers[$file] = $pattern === null ? null : ['tests' => [], 'readers' => [], 'inComments' => [], 'closely' => [], 'unmapped' => []];
             $keys = $pattern === null || $file === self::OWN_CONFIG ? null : $changedConfigKeys[$file] ?? null;
 
             if ($keys === null) {
@@ -149,14 +156,15 @@ final class NamedFileImpact
 
         foreach ($byKey as $file => $ids) {
             // Each changed key is read, or the file is not known: one key that only a computed key
-            // reaches is not covered by what names the others. A comment in a file the graph may
-            // not place reads nothing, so it covers no key.
+            // reaches is not covered by what names the others. A comment reads nothing, so it covers
+            // no key, but a file under `app/` or `tests/` that holds one can read the key through a
+            // computed one, so it stays in the answer.
             $perKey = array_map(fn (string $id): array => array_values(array_filter(
                 $mentioning($id, $file),
-                fn (string $mention): bool => str_starts_with($mention, 'tests/') || (str_starts_with($mention, 'app/') && str_ends_with($mention, '.php')) || ! $this->namesOnlyInComments($mention, [$patterns[$id]]),
+                fn (string $mention): bool => str_starts_with($mention, 'tests/') || (str_starts_with($mention, 'app/') && str_ends_with($mention, '.php')) || $this->codeOf($mention)->matches([$patterns[$id]]),
             )), $ids);
             $keyPatterns = array_values(array_map(static fn (string $id): string => $patterns[$id], $ids));
-            $unnamed = array_keys(array_filter($perKey, static fn (array $mentions): bool => $mentions === []));
+            $unnamed = array_keys(array_filter($perKey, fn (array $mentions, int|string $key): bool => ! $this->isNamed($mentions, [$patterns[$ids[$key]]]), ARRAY_FILTER_USE_BOTH));
             $root = str_replace('/', '.', substr($file, strlen(self::CONFIG), -4));
             $answer = $unnamed !== [] && count($unnamed) === count($perKey) ? null : $this->answer($file, $keyPatterns, array_values(array_unique(array_merge(...array_values($perKey)))), $usersOfSupportFiles, keyed: true);
 
@@ -270,11 +278,13 @@ final class NamedFileImpact
 
             for ($head = 0; isset($queue[$head]); ++$head) {
                 $current = $queue[$head];
+                $this->seederPatterns[$seeder][] = '/\b' . preg_quote(basename($current, '.php'), '/') . '\b/';
                 $found = $current === $seeder
                     ? $mentions[$seeder]
                     : SourceMentions::in($this->projectRoot, [$current => '/\b' . preg_quote(basename($current, '.php'), '/') . '\b/'], $this->autoloadPaths())[$current];
 
                 if (basename($current, '.php') === self::DEFAULT_SEEDER) {
+                    $this->seederPatterns[$seeder][] = self::RUNS_DEFAULT_SEEDER;
                     $found = [...$found, ...array_filter(
                         SourceMentions::in($this->projectRoot, ['default' => self::RUNS_DEFAULT_SEEDER])['default'],
                         static fn (string $file): bool => str_starts_with($file, 'tests/') || str_starts_with($file, 'app/') || str_starts_with($file, 'routes/'),
@@ -319,8 +329,8 @@ final class NamedFileImpact
         // A config key nothing names is read through a computed key, or not at all, and a fixture
         // nothing names is read through a directory listing. Not known. A seeder nothing runs, and
         // a file outside the application nothing reads, reach no test. A config file none of whose
-        // values changed is read by nothing either.
-        if ($mentions === [] && ! $keyed && (str_starts_with($file, self::CONFIG) || str_starts_with($file, 'tests/'))) {
+        // values changed is read by nothing either. A comment names nothing.
+        if (! $keyed && (str_starts_with($file, self::CONFIG) || str_starts_with($file, 'tests/')) && ! $this->isNamed($mentions, $patterns)) {
             return null;
         }
 
@@ -341,11 +351,13 @@ final class NamedFileImpact
         // A seeder's mentions come from the seeders that call it too, which another pattern found.
         $inComments = str_starts_with($file, self::SEEDERS) ? [] : array_values(array_filter(
             $readers,
-            fn (string $reader): bool => $this->namesOnlyInComments($reader, $patterns),
+            fn (string $reader): bool => ! $this->codeOf($reader)->matches($patterns),
         ));
 
+        $closely = $this->closely($file, $patterns, $readers);
+
         if ($users !== null && ($support === [] || $users !== [])) {
-            return ['tests' => array_values(array_unique([...$tests, ...$users])), 'readers' => $readers, 'inComments' => $inComments, 'unmapped' => []];
+            return ['tests' => array_values(array_unique([...$tests, ...$users])), 'readers' => $readers, 'inComments' => $inComments, 'closely' => $closely, 'unmapped' => []];
         }
 
         // Named by a support file whose users are unknown, or that no test uses. The answer still
@@ -362,36 +374,44 @@ final class NamedFileImpact
             }
         }
 
-        return ['tests' => array_values(array_unique($tests)), 'readers' => $readers, 'inComments' => $inComments, 'unmapped' => $unmapped === [] ? $support : $unmapped];
+        return ['tests' => array_values(array_unique($tests)), 'readers' => $readers, 'inComments' => $inComments, 'closely' => $closely, 'unmapped' => $unmapped === [] ? $support : $unmapped];
     }
 
     /**
-     * Whether every pattern stops matching the file once its line and block comments are blanked
-     * out. A docblock is kept, because code can read it through reflection, and so is text
-     * outside PHP tags, such as a Blade comment in a view.
+     * The readers under `app/` whose code names this very file, for {@see BootReaders}. The scan that
+     * found the readers also accepts a comment, a directory name in a URL, and a path to another file
+     * in the same directory. `config/richter.php` has none: only richter's commands read it.
      *
+     * @param  list<string>  $patterns  the regexes that found the readers
+     * @param  list<string>  $readers
+     * @return list<string>
+     */
+    private function closely(string $file, array $patterns, array $readers): array
+    {
+        $names = match (true) {
+            $file === self::OWN_CONFIG => static fn (SourceCode $code): bool => false,
+            str_starts_with($file, self::CONFIG) => static fn (SourceCode $code): bool => $code->matches($patterns),
+            str_starts_with($file, self::SEEDERS) => fn (SourceCode $code): bool => $code->matches($this->seederPatterns[$file] ?? $patterns),
+            default => static fn (SourceCode $code): bool => $code->namesPath(str_starts_with($file, 'resources/') ? substr($file, strlen('resources/')) : $file),
+        };
+
+        return array_values(array_filter($readers, fn (string $reader): bool => str_starts_with($reader, 'app/') && str_ends_with($reader, '.php') && $names($this->codeOf($reader))));
+    }
+
+    /**
+     * Whether the code of one of the files matches, and not only a comment.
+     *
+     * @param  list<string>  $files
      * @param  list<string>  $patterns
      */
-    private function namesOnlyInComments(string $file, array $patterns): bool
+    private function isNamed(array $files, array $patterns): bool
     {
-        $source = file_get_contents("{$this->projectRoot}/{$file}");
+        return array_any($files, fn (string $file): bool => $this->codeOf($file)->matches($patterns));
+    }
 
-        if ($source === false) {
-            return false;
-        }
-
-        $code = '';
-
-        foreach (token_get_all($source) as $token) {
-            $code .= match (true) {
-                ! is_array($token) => $token,
-                $token[0] === T_COMMENT => ' ',
-                default => $token[1],
-            };
-        }
-
-        // A failed match (false) is no proof the comment was the only mention.
-        return array_all($patterns, static fn (string $pattern): bool => preg_match($pattern, $code) === 0);
+    private function codeOf(string $file): SourceCode
+    {
+        return $this->code[$file] ??= SourceCode::of("{$this->projectRoot}/{$file}");
     }
 
     /**

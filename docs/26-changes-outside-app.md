@@ -21,6 +21,7 @@ A mapping holds only when richter can list everything it covers. The full suite 
 
 - a support file names the changed file, and [its users cannot be listed](#support-files-under-tests);
 - a file that richter cannot analyse names it, such as another config file. A mention in a `//` or `/* */` comment there does not count;
+- a [service provider](23-full-suite-runs.md#service-providers) under `app/` names it, or a trait or class that the provider runs does. A name in a `//` or `/* */` comment does not count here either;
 - richter cannot tell which model a factory builds, or code under `app/` builds models through that factory.
 
 ## Files that always need the full suite
@@ -55,7 +56,7 @@ Richter takes every key as changed when it cannot compare the values one by one:
 
 One case is not detected: two values that share static state, such as two calls to one counter class.
 
-The full suite runs when nothing names one of the changed keys, or when a [service provider](23-full-suite-runs.md#service-providers) under `app/` names one outside a `//` or `/* */` comment. A trait or a class that the provider uses is not checked.
+The full suite runs when nothing names one of the changed keys, or when only a `//` or `/* */` comment does.
 
 ## Support files under `tests/`
 

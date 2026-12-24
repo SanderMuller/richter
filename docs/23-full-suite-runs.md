@@ -51,7 +51,7 @@ With `--head` the check is off, because a committed tree cannot hold the file.
 
 Every test that boots the app runs your service providers, and most do not name them. So a changed provider under `app/` always asks for the full suite. A change to only comments, formatting or [attributes that only a tool reads](29-tune-selection.md#attributes-that-only-a-tool-reads) does not.
 
-A provider that names a [changed config key](26-changes-outside-app.md#config-files) asks for it too. The reason then names the config file.
+So does a [changed file outside `app/`](26-changes-outside-app.md), such as a config file, that a provider or the code it calls names.
 
 ## Classes the framework builds
 

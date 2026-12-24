@@ -638,6 +638,18 @@ final class CodeGraph
     }
 
     /**
+     * Every edge into one node, with no walk.
+     *
+     * @internal richter's own analyzers call it; it can change in a minor release
+     *
+     * @return list<array{node: string, via: string}>
+     */
+    public function edgesTo(string $node): array
+    {
+        return $this->upstream[$node] ?? [];
+    }
+
+    /**
      * Every distinct target of an edge of `$type` whose source is one of `$sources`, read straight
      * from the downstream adjacency — so ALL such edges are returned, unlike {@see dependencyEdgesOf()}
      * whose BFS tree keeps only the first edge reaching each node (an edge to an already-visited node

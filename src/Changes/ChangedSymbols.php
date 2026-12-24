@@ -121,14 +121,13 @@ final class ChangedSymbols
         $eagerLoadChecker = new EagerLoadStringChecker();
         $featureGateChecker = new FeatureGateChecker(RichterConfig::featureGateMethods());
         $toolingAttributes = array_keys(RichterConfig::toolingAttributes());
-        $classSource = ClassSources::reader(
-            static fn (string $file): ?string => self::baseSource($mergeBase, $file, $prefix),
-            static fn (string $file): ?string => self::headSource($head, $file, $prefix),
-        );
+        $baseOf = static fn (string $file): ?string => self::baseSource($mergeBase, $file, $prefix);
+        $headOf = static fn (string $file): ?string => self::headSource($head, $file, $prefix);
+        $classSource = ClassSources::reader($baseOf, $headOf);
         $inertiaPageChecker = new InertiaPageChecker();
         $frontendChanges = new FrontendChanges();
 
-        $hunks = $diffPaths->diff(UnifiedDiffParser::parse($diff->output()));
+        $hunks = MovedOutOfApp::addTo($diffPaths->diff(UnifiedDiffParser::parse($diff->output())), $baseOf, $headOf);
 
         foreach ($hunks as $file => $hunk) {
             // Before every branch: the new path can be any file kind, the old one still went away.
@@ -357,58 +356,12 @@ final class ChangedSymbols
         $head = MemberResolver::resolve($headSrc);
         $base = $baseSrc !== null ? MemberResolver::resolve($baseSrc) : ['parsed' => true, 'members' => [], 'classRanges' => []];
 
-        $baseByKey = self::byKey($base['members']);
-        $headByKey = self::byKey($head['members']);
-
-        $members = [];
-
-        // Modified/added: a HEAD member whose span a `+` line falls within, or whose BASE span a `-`
-        // line does, as when a line is deleted.
-        foreach ($head['members'] as $member) {
-            $key = self::memberKey($member);
-            $before = $baseByKey[$key] ?? null;
-
-            if (self::textsIn($hunk['added'], $member['start'], $member['end']) === [] && self::textsIn($hunk['removed'], $before['start'] ?? 1, $before['end'] ?? 0) === []) {
-                continue;
-            }
-
-            $existedBefore = $before !== null;
-
-            if (self::memberChangeIsCosmetic($hunk, $member, $before)) {
-                continue;
-            }
-
-            $members[] = new MemberChange(
-                $member['name'],
-                $member['kind'],
-                self::changeTypeFor($existedBefore, $headSrc, $baseSrc, $member, $file),
-                $member['resolvable'],
-            );
-        }
-
-        // Removed: a BASE member whose span a `-` line falls within and that is gone from HEAD.
-        foreach ($base['members'] as $member) {
-            $key = self::memberKey($member);
-            if (isset($headByKey[$key])) {
-                continue;
-            }
-
-            if (self::textsIn($hunk['removed'], $member['start'], $member['end']) === []) {
-                continue;
-            }
-
-            $members[] = new MemberChange(
-                $member['name'],
-                $member['kind'],
-                MemberChange::CHANGE_REMOVED,
-                $member['resolvable'],
-            );
-        }
-
+        $differs = NameResolvedChange::unitComparison($headSrc, $baseSrc, $toolingAttributes);
+        $members = self::changedMembers($file, $hunk, $head['members'], $base['members'], $headSrc, $baseSrc, $differs);
         $members = PropertyDefaultChange::refine($members, Fqcn::fromPath($file), $headSrc, $baseSrc, $classSource);
 
         // A new file ($baseSrc === null) is additive as a whole — its class header/braces must not read as a class-level modification.
-        $classLevelChange = $baseSrc !== null && self::hasClassLevelChange($hunk, $head, $base);
+        $classLevelChange = $baseSrc !== null && self::hasClassLevelChange($hunk, $head, $base, $differs);
 
         if ($classLevelChange) {
             $members = McpMetadataChange::pinnedTo($members, $headSrc, $baseSrc) ?? [...$members, self::coarseClassChange()];
@@ -432,6 +385,71 @@ final class ChangedSymbols
         ['members' => $members, 'seeds' => $serverSeeds, 'cosmeticOnly' => $cosmeticOnly] = McpServerListChange::split($members, Fqcn::fromPath($file), $headSrc, $baseSrc);
 
         return new ChangedFileSymbols($file, Fqcn::fromPath($file), $members, $cosmeticOnly, directSeeds: $serverSeeds, findings: [...self::sourceFindings($members, $head['members'], $headSrc, $eagerLoadChecker, $featureGateChecker, $inertiaPageChecker), ...$hazardFindings], modelFieldSet: $modelFieldSet, addedModelFields: $addedModelFields, isNewFile: $isNew, removedResourceKeys: $removedResourceKeys, addedResourceKeys: $addedResourceKeys, removedRequestFields: $removedRequestFields, addedRequestFields: $addedRequestFields, inlineRequestFields: $inlineRequestFields, hazards: $hazards, addedHazardTokens: $addedHazardTokens, siblingReads: SiblingReads::forChangedMembers($file, $headSrc, $members), guardArrivals: GuardCalls::arrivals($file, $headSrc, $baseSrc, $isNew), toolingAttributes: $changedAttributes, onlyToolingAttributes: $onlyAttributes, isDeletedFile: $isDeleted);
+    }
+
+    /**
+     * The members the diff touches, each with what the change did to it.
+     *
+     * @param  array{added: list<array{line: int, text: string}>, removed: list<array{line: int, text: string}>}  $hunk
+     * @param  list<array{name: string, kind: string, resolvable: bool, start: int, end: int}>  $headMembers
+     * @param  list<array{name: string, kind: string, resolvable: bool, start: int, end: int}>  $baseMembers
+     * @param  Closure(string): bool  $differs  {@see NameResolvedChange::unitComparison()}
+     * @return list<MemberChange>
+     */
+    private static function changedMembers(string $file, array $hunk, array $headMembers, array $baseMembers, string $headSrc, ?string $baseSrc, Closure $differs): array
+    {
+        $baseSpans = self::spansByKey($baseMembers);
+        $headSpans = self::spansByKey($headMembers);
+
+        $members = [];
+
+        // Modified/added: a HEAD member whose span a `+` line falls within, or whose BASE span a `-`
+        // line does, as when a line is deleted. A name that occurs twice in the file, in a second
+        // class or in an anonymous class inside the method, is one member with several spans.
+        foreach ($headMembers as $member) {
+            $key = self::memberKey($member);
+            $existedBefore = isset($baseSpans[$key]);
+            $added = self::textsIn($hunk['added'], $headSpans[$key]);
+            $removed = self::textsIn($hunk['removed'], $baseSpans[$key] ?? []);
+
+            if ($added === [] && $removed === []) {
+                continue;
+            }
+
+            // The line texts are compared without their whitespace, so equal texts can still hold a
+            // changed space inside a string, or a statement that moved.
+            if ($existedBefore && self::normalize($added) === self::normalize($removed) && ! $differs($key)) {
+                continue;
+            }
+
+            $members[] = new MemberChange(
+                $member['name'],
+                $member['kind'],
+                self::changeTypeFor($existedBefore, $headSrc, $baseSrc, $member, $file),
+                $member['resolvable'],
+            );
+        }
+
+        // Removed: a BASE member whose span a `-` line falls within and that is gone from HEAD.
+        foreach ($baseMembers as $member) {
+            $key = self::memberKey($member);
+            if (isset($headSpans[$key])) {
+                continue;
+            }
+
+            if (self::textsIn($hunk['removed'], [$member]) === []) {
+                continue;
+            }
+
+            $members[] = new MemberChange(
+                $member['name'],
+                $member['kind'],
+                MemberChange::CHANGE_REMOVED,
+                $member['resolvable'],
+            );
+        }
+
+        return $members;
     }
 
     /**
@@ -538,8 +556,9 @@ final class ChangedSymbols
      * @param  array{added: list<array{line: int, text: string}>, removed: list<array{line: int, text: string}>}  $hunk
      * @param  array{parsed: bool, members: list<array{name: string, kind: string, resolvable: bool, start: int, end: int}>, classRanges: list<array{start: int, end: int}>}  $head
      * @param  array{parsed: bool, members: list<array{name: string, kind: string, resolvable: bool, start: int, end: int}>, classRanges: list<array{start: int, end: int}>}  $base
+     * @param  Closure(string): bool  $differs  {@see NameResolvedChange::unitComparison()}
      */
-    private static function hasClassLevelChange(array $hunk, array $head, array $base): bool
+    private static function hasClassLevelChange(array $hunk, array $head, array $base, Closure $differs): bool
     {
         $addedOuter = self::outerLines($hunk['added'], $head['classRanges'], $head['members']);
         $removedOuter = self::outerLines($hunk['removed'], $base['classRanges'], $base['members']);
@@ -548,7 +567,8 @@ final class ChangedSymbols
             return false;
         }
 
-        return self::normalize($addedOuter, sort: true) !== self::normalize($removedOuter, sort: true);
+        // Equal texts can still hold a changed space inside a string, as in an attribute.
+        return self::normalize($addedOuter, sort: true) !== self::normalize($removedOuter, sort: true) || $differs(NameResolvedChange::HEADER);
     }
 
     /**
@@ -602,35 +622,16 @@ final class ChangedSymbols
     }
 
     /**
-     * @param  array{added: list<array{line: int, text: string}>, removed: list<array{line: int, text: string}>}  $hunk
-     * @param  array{name: string, kind: string, resolvable: bool, start: int, end: int}  $headMember
-     * @param  array{name: string, kind: string, resolvable: bool, start: int, end: int}|null  $baseMember
-     *   null for a member new in HEAD, whose BASE span is the empty range 1-0: its added declaration
-     *   is never cosmetic
-     */
-    private static function memberChangeIsCosmetic(array $hunk, array $headMember, ?array $baseMember): bool
-    {
-        $added = self::textsIn($hunk['added'], $headMember['start'], $headMember['end']);
-        $removed = self::textsIn($hunk['removed'], $baseMember['start'] ?? 1, $baseMember['end'] ?? 0);
-
-        return self::normalize($added) === self::normalize($removed);
-    }
-
-    /**
      * @param  list<array{line: int, text: string}>  $lines
-     * @return list<string>
+     * @param  list<array{start: int, end: int, ...}>  $spans
+     * @return list<string> the texts of the lines in any of the spans
      */
-    private static function textsIn(array $lines, int $start, int $end): array
+    private static function textsIn(array $lines, array $spans): array
     {
-        $texts = [];
-
-        foreach ($lines as $line) {
-            if ($line['line'] >= $start && $line['line'] <= $end) {
-                $texts[] = $line['text'];
-            }
-        }
-
-        return $texts;
+        return array_column(array_filter(
+            $lines,
+            static fn (array $line): bool => array_any($spans, static fn (array $span): bool => $line['line'] >= $span['start'] && $line['line'] <= $span['end']),
+        ), 'text');
     }
 
     /**
@@ -652,17 +653,17 @@ final class ChangedSymbols
 
     /**
      * @param  list<array{name: string, kind: string, resolvable: bool, start: int, end: int}>  $members
-     * @return array<string, array{name: string, kind: string, resolvable: bool, start: int, end: int}>
+     * @return array<string, list<array{start: int, end: int}>>
      */
-    private static function byKey(array $members): array
+    private static function spansByKey(array $members): array
     {
-        $keyed = [];
+        $spans = [];
 
         foreach ($members as $member) {
-            $keyed[self::memberKey($member)] = $member;
+            $spans[self::memberKey($member)][] = ['start' => $member['start'], 'end' => $member['end']];
         }
 
-        return $keyed;
+        return $spans;
     }
 
     /** @param  array{name: string, kind: string, resolvable: bool, start: int, end: int}  $member */

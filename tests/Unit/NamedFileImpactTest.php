@@ -41,7 +41,7 @@ final class NamedFileImpactTest extends TestCase
      * @param  list<string>  $changed
      * @param  array<string, string>  $project  path => source
      * @param  array<string, list<string>|null>  $configKeys  a changed config file => its changed keys
-     * @return array{selected: list<string>, vetoed: list<string>, readers: list<string>, withheld: array<string, list<array{file: string, via: string, blockers: list<array{file: string, cause: string}>, reader?: string}>>}
+     * @return array{selected: list<string>, vetoed: list<string>, readers: list<string>, withheld: array<string, list<array{file: string, via: string, blockers: list<array{file: string, cause: string, provider?: string}>, reader?: string}>>}
      */
     private function assess(array $changed, array $project, array $configKeys = []): array
     {

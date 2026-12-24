@@ -2,6 +2,7 @@
 
 namespace SanderMuller\Richter\Changes;
 
+use Closure;
 use PhpParser\Node;
 use PhpParser\Node\AttributeGroup;
 use PhpParser\Node\Stmt;
@@ -39,7 +40,8 @@ final class NameResolvedChange
 {
     private const string OUTSIDE = 'outside';
 
-    private const string HEADER = 'header|';
+    /** The start of the key of each class header. */
+    public const string HEADER = 'header|';
 
     /**
      * The members plus what an edit outside every class changed: each member whose resolved code
@@ -108,6 +110,46 @@ final class NameResolvedChange
         $headUnits = $headSrc === null ? null : self::units($headSrc, $toolingAttributes);
 
         return $headUnits === null || $baseSrc === null || $headUnits !== self::units($baseSrc, $toolingAttributes);
+    }
+
+    /**
+     * Tells whether a unit prints differently on the two sides: the unit of a `kind|name` key, or, for
+     * {@see self::HEADER} alone, any class header. The sides
+     * are printed at the first question, because most diffs ask none. A side that does not parse
+     * holds no unit.
+     *
+     * @param  list<string>  $toolingAttributes  the `richter.tests.tooling_attributes` entries
+     * @return Closure(string): bool
+     */
+    public static function unitComparison(string $headSrc, ?string $baseSrc, array $toolingAttributes): Closure
+    {
+        $head = null;
+        $base = null;
+
+        return static function (string $key) use (&$head, &$base, $headSrc, $baseSrc, $toolingAttributes): bool {
+            $head ??= self::units($headSrc, $toolingAttributes) ?? [];
+            $base ??= self::units($baseSrc ?? '', $toolingAttributes) ?? [];
+
+            if ($key !== self::HEADER) {
+                return ($head[$key] ?? null) !== ($base[$key] ?? null);
+            }
+
+            return self::headersOf($head) !== self::headersOf($base);
+        };
+    }
+
+    /**
+     * The class headers among the units, sorted, because two classes that swap places changed nothing.
+     *
+     * @param  array<string, string>  $units
+     * @return array<string, string>
+     */
+    private static function headersOf(array $units): array
+    {
+        $headers = array_filter($units, static fn (string $key): bool => str_starts_with($key, self::HEADER), ARRAY_FILTER_USE_KEY);
+        ksort($headers);
+
+        return $headers;
     }
 
     /**
