@@ -61,7 +61,7 @@ Every import also counts when the selection is not determinable, because richter
 
 When the diff removes `Status::Closed` and changes its readers, the tests of the other cases are not selected.
 
-After `Status::cases()`, `Status::from()`, `Status::class`, a `Status` type or an alias, richter selects the tests behind every case. It does not see `$status::cases()`.
+Richter selects the tests behind every case when code can still ask for the old one: through `Status::cases()`, a `Status` type or the old value `'closed'`, for example. It does not see `$status::cases()`.
 
 ### A class the change calls
 

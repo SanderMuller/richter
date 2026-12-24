@@ -141,7 +141,8 @@ trait SelectsForWrittenCode
 
                 foreach ($bases as $file => $base) {
                     if (str_contains($command, $file)) {
-                        return Process::result($base);
+                        // A run with `--head some-head` reads the head from git too.
+                        return Process::result(str_contains($command, 'some-head') ? (string) file_get_contents(base_path($file)) : $base);
                     }
                 }
 
