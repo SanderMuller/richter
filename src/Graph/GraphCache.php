@@ -223,8 +223,13 @@ final class GraphCache
      * those edges, so a change to either reaches nothing through them. A static query such as
      * `Post::find()` links the code that loads the model: a 41 entry misses the tests of that query
      * when a cast or a boot hook changes.
+     *
+     * 42 → 43: a job list that is first tested for emptiness, and a job built and dispatched in one
+     * closure, are followed. A 42 entry lists those dispatches as unfollowable, so a selection stays
+     * not determinable. A job that an array hands out by reference is no longer named: a 42 entry
+     * can name the wrong job there.
      */
-    private const int FORMAT_VERSION = 42;
+    private const int FORMAT_VERSION = 43;
 
     private ?CodeGraph $memoized = null;
 
