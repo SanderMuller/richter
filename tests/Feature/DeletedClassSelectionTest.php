@@ -122,6 +122,6 @@ final class DeletedClassSelectionTest extends TestCase
         $result = $this->select($options);
 
         $this->assertSame(2, $result['exit']);
-        $this->assertStringContainsString('UNRESOLVED', implode("\n", $result['reasons']));
+        $this->assertStringContainsString('the diff deletes file(s) whose class code or a package can still use', implode("\n", $result['reasons']));
     }
 }

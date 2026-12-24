@@ -9,6 +9,7 @@ use PhpParser\Node\Expr\ArrayItem;
 use PhpParser\Node\Expr\Assign;
 use PhpParser\Node\Expr\AssignOp;
 use PhpParser\Node\Expr\AssignRef;
+use PhpParser\Node\Expr\Closure;
 use PhpParser\Node\Expr\ClosureUse;
 use PhpParser\Node\Expr\Eval_;
 use PhpParser\Node\Expr\FuncCall;
@@ -69,6 +70,10 @@ final class LocallyConstructedJobs
      * name. The body of a top-level `try` counts as top level ({@see topLevelStatements()}). A conditional
      * assignment never qualifies: it sits below the top level.
      *
+     * A job built at the top level of a CLOSURE body qualifies too, as in an action's
+     * `->action(function (Order $record) { $job = new SomeJob($record); dispatch($job); })`, when no
+     * mention of the name stands outside that closure ({@see closureJobs()}).
+     *
      * A COLLECTION carries one more guard, because the two proofs claim different things. That a
      * variable is never rebound proves what it IS, which is the whole claim for a single job: no call
      * changes an object's class, so `$job->onQueue('high')` between the `new` and the dispatch is
@@ -100,11 +105,12 @@ final class LocallyConstructedJobs
         // count below walks the whole method, so asking the cheap questions first keeps that walk off
         // a method that could never qualify. The tracer only asks for a method that dispatches.
         $hasCandidate = self::hasCandidate($assignments);
+        $closureJobs = self::closureJobs($method);
         // An accumulator can live in ANY scope of the method, so the cheap top-level scan no longer
         // answers "could this method have one" — a single predicate-only pass does.
         $mayAccumulate = self::mayAccumulate($method);
 
-        if (! $hasCandidate && ! $mayAccumulate) {
+        if (! $hasCandidate && ! $mayAccumulate && $closureJobs === []) {
             return self::NOTHING;
         }
 
@@ -120,11 +126,20 @@ final class LocallyConstructedJobs
 
         $arrays = $mayAccumulate ? AccumulatedArrayJobs::in($method, $exposesLocals) : AccumulatedArrayJobs::NONE;
 
-        if (! $hasCandidate) {
-            return ['jobs' => [], 'collections' => [], 'arrays' => $arrays, 'calls' => []];
+        $jobs = [];
+
+        // One write in the whole method, and every mention inside the closure: another scope cannot
+        // read this name, so the map needs no scope of its own.
+        foreach ($closureJobs as ['name' => $name, 'pos' => $pos, 'job' => $job, 'mentions' => $mentions]) {
+            if (($writes[$name] ?? 0) === 1 && ($occurrences[$name] ?? 0) === $mentions) {
+                $jobs[$name] = ['pos' => $pos, 'jobs' => [$job]];
+            }
         }
 
-        $jobs = [];
+        if (! $hasCandidate) {
+            return ['jobs' => $jobs, 'collections' => [], 'arrays' => $arrays, 'calls' => []];
+        }
+
         $collections = [];
         $calls = [];
 
@@ -215,7 +230,7 @@ final class LocallyConstructedJobs
     }
 
     /**
-     * The `$x = …` assignments directly in the method's body, in source order.
+     * The `$x = …` assignments directly in the body of the method or closure, in source order.
      *
      * Top level only, and that is the whole point: an assignment inside a branch says nothing about
      * what the variable holds further down. Only the right-hand sides that can ever qualify are
@@ -223,11 +238,11 @@ final class LocallyConstructedJobs
      *
      * @return list<array{name: string, pos: int, expr: New_|MethodCall|StaticCall}>
      */
-    private static function topLevelAssignments(ClassMethod $method): array
+    private static function topLevelAssignments(ClassMethod|Closure $scope): array
     {
         $assignments = [];
 
-        foreach (self::topLevelStatements($method->stmts ?? []) as $stmt) {
+        foreach (self::topLevelStatements($scope->stmts ?? []) as $stmt) {
             if (! $stmt instanceof Expression) {
                 continue;
             }
@@ -255,7 +270,33 @@ final class LocallyConstructedJobs
     }
 
     /**
-     * The method's top-level statements, with the body of a top-level `try` read as top level too.
+     * The jobs that a closure anywhere in the method builds at the top level of its own body, each
+     * with how often that closure mentions the name. A closure body runs in order as a method body
+     * does, so the same reading holds inside it.
+     *
+     * @return list<array{name: string, pos: int, job: string, mentions: int}>
+     */
+    private static function closureJobs(ClassMethod $method): array
+    {
+        $finder = new NodeFinder();
+        $jobs = [];
+
+        foreach ($finder->findInstanceOf([$method], Closure::class) as $closure) {
+            foreach (self::topLevelAssignments($closure) as ['name' => $name, 'pos' => $pos, 'expr' => $expr]) {
+                $job = DispatchedElement::constructedTarget($expr);
+
+                if ($job !== null) {
+                    $mentions = count($finder->find([$closure], static fn (Node $node): bool => $node instanceof Variable && $node->name === $name));
+                    $jobs[] = ['name' => $name, 'pos' => $pos, 'job' => $job, 'mentions' => $mentions];
+                }
+            }
+        }
+
+        return $jobs;
+    }
+
+    /**
+     * The top-level statements of a body, with the body of a top-level `try` read as top level too.
      *
      * A `try` body runs in order like the method body does. A binding in it either completes or throws
      * to a catch, and a name the method writes exactly once has no other value to hold after the
@@ -396,6 +437,8 @@ final class LocallyConstructedJobs
                     ...($node->keyVar instanceof Expr ? self::assignedVariables($node->keyVar) : []),
                     ...self::assignedVariables($node->valueVar),
                 ]),
+                // `[&$job]` hands out the variable itself, so whoever gets the array can write it.
+                $node instanceof ArrayItem && $node->byRef => array_map($count, self::assignedVariables($node->value)),
                 // Every parameter, not only the method's: a closure's `$job` parameter shadows the
                 // outer `$job`, and a dispatch inside the closure sends whatever its caller passes.
                 $node instanceof Param => array_map($count, [$node->var]),

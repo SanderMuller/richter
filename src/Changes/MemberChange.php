@@ -36,10 +36,18 @@ final readonly class MemberChange
         public string $kind,
         public string $change,
         public bool $resolvable,
+        /** @var bool whether the diff removed this enum case and no code can read it now ({@see RemovedEnumCase}) */
+        public bool $unread = false,
     ) {}
 
     public function isAdditive(): bool
     {
         return $this->change === self::CHANGE_ADDED;
+    }
+
+    /** Whether no existing code can see the change, so there is nothing to walk from. */
+    public function reachesNothing(): bool
+    {
+        return $this->isAdditive() || $this->unread;
     }
 }

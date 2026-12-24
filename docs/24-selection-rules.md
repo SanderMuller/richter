@@ -57,6 +57,12 @@ Some members run while the test never names them. Every import of the class then
 
 Every import also counts when the selection is not determinable, because richter then does not know every way to the change.
 
+### A removed or renamed enum case
+
+When the diff removes `Status::Closed` and changes its readers, the tests of the other cases are not selected.
+
+Richter selects the tests behind every case when code can still ask for the old one: through `Status::cases()`, a `Status` type or the old value `'closed'`, for example. It does not see `$status::cases()`.
+
 ### A class the change calls
 
 A test that imports a class the change calls is not selected. That class did not change, and the test never runs the code that did.

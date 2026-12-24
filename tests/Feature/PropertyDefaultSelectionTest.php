@@ -57,6 +57,6 @@ final class PropertyDefaultSelectionTest extends TestCase
         $result = $this->select();
 
         $this->assertSame(2, $result['exit']);
-        $this->assertStringContainsString('App\Models\Canvas::attributes, property', implode("\n", $result['reasons']));
+        $this->assertStringContainsString('app/Models/Canvas.php (property attributes)', implode("\n", $result['reasons']));
     }
 }

@@ -36,9 +36,9 @@ No option marks a dispatch as harmless. A wrong mark would drop tests, and nothi
 
 | Shape | Example |
 |---|---|
-| A job built in the same method | `$job = new SendInvoice($order);` then `dispatch($job);` |
+| A job built in the same method, or in the same closure | `$job = new SendInvoice($order);` then `dispatch($job);` |
 | A queue setting on the job | `dispatch($job->delay(5))`, `dispatch((new SendInvoice($order))->onQueue('low'))` |
-| A list filled in the same method | `$chain[] = new FirstJob();` then `Bus::chain($chain)->dispatch();` |
+| A list filled in the same method | `$chain[] = new FirstJob();` then `Bus::chain($chain)->dispatch();`, also after a test such as `if ($chain === [])`, `empty($chain)` or `count($chain)` |
 | A mapped collection | `Bus::batch($orders->map(fn ($order) => new SendInvoice($order))->all())` |
 | A parameter that every caller fills with named jobs | `$this->configureBatch([new SendInvoice($order)])`, for a private or protected method |
 | A factory method with a declared type | `dispatch(SendInvoice::forOrder($order))`, `dispatch(ExportType::Csv->job())` |
@@ -49,7 +49,7 @@ No option marks a dispatch as harmless. A wrong mark would drop tests, and nothi
 
 Richter follows a shape only when it can prove what the variable holds. These are the usual causes when a dispatch is still listed:
 
-- **The variable is written twice**, or written inside an `if` or a loop. Appends to a list inside an `if` are fine.
+- **The variable is written twice** in the method, closures included, or written inside an `if` or a loop. Appends to a list inside an `if` are fine.
 - **The method uses the list or collection for anything else**, such as `$jobs->push($other)`, `array_push()`, `$chain[0] = …` or a pass to a helper.
 - **The list comes from outside**, through `use ($chain)`, a spread such as `[...$others]`, or a public method's parameter.
 - **The mapped closure does more than return one `new` job**, or a call after `map()` can change the items, such as `pluck()`, `flatMap()` or `toArray()`.

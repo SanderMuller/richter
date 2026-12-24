@@ -86,6 +86,8 @@ final readonly class ChangedFileSymbols
         public array $toolingAttributes = [],
         /** @var bool whether the diff changed only listed attributes, their imports and blank lines, so the tests that run the tool stand in for the tests that import the class */
         public bool $onlyToolingAttributes = false,
+        /** @var bool whether the diff deletes this PHP file, so its members are all removed */
+        public bool $isDeletedFile = false,
     ) {}
 
     /**
@@ -107,6 +109,22 @@ final readonly class ChangedFileSymbols
     public function withoutMembers(): self
     {
         return $this->copy([], $this->directSeeds);
+    }
+
+    /**
+     * The same change, with the given removed enum cases marked as read by no code
+     * ({@see RemovedEnumCase}).
+     *
+     * @param  list<string>  $cases
+     */
+    public function withUnreadCases(array $cases): self
+    {
+        return $this->copy(array_map(
+            static fn (MemberChange $member): MemberChange => $member->kind === MemberChange::KIND_ENUM_CASE && $member->change === MemberChange::CHANGE_REMOVED && in_array($member->name, $cases, strict: true)
+                ? new MemberChange($member->name, $member->kind, $member->change, $member->resolvable, unread: true)
+                : $member,
+            $this->members,
+        ), $this->directSeeds);
     }
 
     /**
@@ -137,6 +155,7 @@ final readonly class ChangedFileSymbols
             droppedSentFields: $this->droppedSentFields,
             guardArrivals: $this->guardArrivals,
             toolingAttributes: $this->toolingAttributes,
+            isDeletedFile: $this->isDeletedFile,
         );
     }
 
@@ -145,7 +164,7 @@ final readonly class ChangedFileSymbols
     {
         return array_values(array_filter(
             $this->members,
-            static fn (MemberChange $member): bool => $member->resolvable && ! $member->isAdditive(),
+            static fn (MemberChange $member): bool => $member->resolvable && ! $member->reachesNothing(),
         ));
     }
 
@@ -202,6 +221,6 @@ final readonly class ChangedFileSymbols
             return true;
         }
 
-        return array_all($this->members, static fn (MemberChange $member): bool => $member->isAdditive());
+        return array_all($this->members, static fn (MemberChange $member): bool => $member->reachesNothing());
     }
 }
