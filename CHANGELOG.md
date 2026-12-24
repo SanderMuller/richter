@@ -5,6 +5,19 @@ All notable changes to `sandermuller/richter` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.92.3 - 2026-12-24
+
+### Changed
+
+- Changing a [service provider](https://sandermuller.github.io/richter/full-suite-runs#service-providers) under `app/` now makes `richter:affected-tests` exit 2, so more diffs run the full suite.
+
+### Fixed
+
+- Fixed missing tests in the selection after a service provider change.
+- Fixed a comment inside a service provider method counting as a code change.
+
+**Full Changelog**: https://github.com/SanderMuller/richter/compare/v0.92.2...v0.92.3
+
 ## v0.92.2 - 2026-12-24
 
 ### Changed
