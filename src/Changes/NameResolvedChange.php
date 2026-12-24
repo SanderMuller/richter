@@ -18,17 +18,19 @@ use PhpParser\Node\Stmt\TraitUse;
 use PhpParser\Node\Stmt\Use_;
 use PhpParser\NodeFinder;
 use PhpParser\NodeTraverser;
+use PhpParser\NodeVisitor;
 use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\NodeVisitorAbstract;
 use PhpParser\PrettyPrinter\Standard;
 use SanderMuller\Richter\Support\AppFiles;
 
 /**
- * Changes that a line diff cannot place on a member: an edit outside every class.
+ * Changes that a line diff cannot show on a member.
  *
- * Two shapes reach here. A swapped or removed `use` import changes what a short name inside an
+ * Three shapes reach here. A swapped or removed `use` import changes what a short name inside an
  * untouched member means. A file of top-level functions has no class members at all, so an edit
- * to a function body maps to nothing.
+ * to a function body maps to nothing. A changed space inside a string, or a statement that moved,
+ * gives added and removed lines with equal texts ({@see unitComparison()}).
  *
  * Each side is printed with every name resolved and every comment dropped, and the prints are
  * compared per unit. A reordered import, an import nothing uses, or a comment edit prints the
@@ -40,7 +42,8 @@ final class NameResolvedChange
 {
     private const string OUTSIDE = 'outside';
 
-    /** The start of the key of each class header. */
+    private const string OWNER = 'owner|';
+
     public const string HEADER = 'header|';
 
     /**
@@ -109,14 +112,15 @@ final class NameResolvedChange
     {
         $headUnits = $headSrc === null ? null : self::units($headSrc, $toolingAttributes);
 
-        return $headUnits === null || $baseSrc === null || $headUnits !== self::units($baseSrc, $toolingAttributes);
+        $baseUnits = $baseSrc === null ? null : self::units($baseSrc, $toolingAttributes);
+
+        return $headUnits === null || $baseUnits === null || self::sorted($headUnits) !== self::sorted($baseUnits);
     }
 
     /**
-     * Tells whether a unit prints differently on the two sides: the unit of a `kind|name` key, or, for
-     * {@see self::HEADER} alone, any class header. The sides
-     * are printed at the first question, because most diffs ask none. A side that does not parse
-     * holds no unit.
+     * Tells whether a unit prints differently on the two sides, or stands in another place where the
+     * place counts. The key is `kind|name`, or {@see self::HEADER} for any class header. A side that
+     * does not parse holds no unit.
      *
      * @param  list<string>  $toolingAttributes  the `richter.tests.tooling_attributes` entries
      * @return Closure(string): bool
@@ -131,25 +135,45 @@ final class NameResolvedChange
             $base ??= self::units($baseSrc ?? '', $toolingAttributes) ?? [];
 
             if ($key !== self::HEADER) {
-                return ($head[$key] ?? null) !== ($base[$key] ?? null);
+                return ($head[$key] ?? null) !== ($base[$key] ?? null)
+                    || ($head[self::OWNER . $key] ?? null) !== ($base[self::OWNER . $key] ?? null)
+                    || self::order($key, $head, $base) !== self::order($key, $base, $head);
             }
 
-            return self::headersOf($head) !== self::headersOf($base);
+            return self::sorted($head, self::HEADER) !== self::sorted($base, self::HEADER);
         };
     }
 
     /**
-     * The class headers among the units, sorted, because two classes that swap places changed nothing.
+     * The units with a key that starts with `$prefix`, sorted by key, because two classes or two
+     * methods that swap places changed nothing.
      *
      * @param  array<string, string>  $units
      * @return array<string, string>
      */
-    private static function headersOf(array $units): array
+    private static function sorted(array $units, string $prefix = ''): array
     {
-        $headers = array_filter($units, static fn (string $key): bool => str_starts_with($key, self::HEADER), ARRAY_FILTER_USE_KEY);
-        ksort($headers);
+        $found = array_filter($units, static fn (string $key): bool => str_starts_with($key, $prefix), ARRAY_FILTER_USE_KEY);
+        ksort($found);
 
-        return $headers;
+        return $found;
+    }
+
+    /**
+     * The enum cases or the properties that both sides hold, in the order of `$units`, when `$key` is
+     * one of them. `cases()` and a serialized object follow that order.
+     *
+     * @param  array<string, string>  $units
+     * @param  array<string, string>  $others
+     * @return list<string>
+     */
+    private static function order(string $key, array $units, array $others): array
+    {
+        $kind = explode('|', $key, 2)[0];
+
+        return in_array($kind, [MemberChange::KIND_ENUM_CASE, MemberChange::KIND_PROPERTY], true)
+            ? array_values(array_filter(array_keys(array_intersect_key($units, $others)), static fn (string $unit): bool => str_starts_with($unit, "{$kind}|")))
+            : [];
     }
 
     /**
@@ -172,7 +196,8 @@ final class NameResolvedChange
     }
 
     /**
-     * The resolved print of each unit: `kind|name` per class member, `header|Class` per named
+     * The resolved print of each unit: `kind|name` per class member, `owner|kind|name` for the names of
+     * the classes that hold it, `header|Class` per named
      * class (its declaration, attributes and trait uses), and `outside` for the namespace names
      * and all code outside every class except imports. Null when the source does not parse.
      *
@@ -193,6 +218,12 @@ final class NameResolvedChange
                 $node->setAttribute('comments', []);
 
                 return null;
+            }
+
+            /** A comment with no statement after it leaves an empty one. */
+            public function leaveNode(Node $node): ?int
+            {
+                return $node instanceof Nop ? NodeVisitor::REMOVE_NODE : null;
             }
         })->traverse($ast);
 
@@ -223,6 +254,7 @@ final class NameResolvedChange
             foreach ($class->stmts as $stmt) {
                 foreach (self::memberUnits($stmt) as $key => $unit) {
                     $units[$key] = ($units[$key] ?? '') . $printer->prettyPrint([$unit]);
+                    $units[self::OWNER . $key] = ($units[self::OWNER . $key] ?? '') . '|' . $class->name?->toString();
                 }
             }
         }

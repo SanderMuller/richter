@@ -127,17 +127,9 @@ final class ChangedSymbols
         $inertiaPageChecker = new InertiaPageChecker();
         $frontendChanges = new FrontendChanges();
 
-        $hunks = MovedOutOfApp::addTo($diffPaths->diff(UnifiedDiffParser::parse($diff->output())), $baseOf, $headOf);
+        $hunks = RenamedAway::addTo($diffPaths->diff(UnifiedDiffParser::parse($diff->output())), $baseOf, $headOf, $frontendChanges);
 
         foreach ($hunks as $file => $hunk) {
-            // Before every branch: the new path can be any file kind, the old one still went away.
-            array_push($changed, ...NonPhpFileChange::renamedAway(
-                $file,
-                $hunk['oldPath'],
-                static fn (): ?string => self::baseSource($mergeBase, $hunk['oldPath'], $prefix),
-                static fn (): ?string => self::headSource($head, $hunk['oldPath'], $prefix),
-            ));
-
             if (str_starts_with($file, 'app/') && str_ends_with($file, '.php')) {
                 $changed[] = self::appPhpChange($file, $hunk, $head, $mergeBase, $prefix, $eagerLoadChecker, $featureGateChecker, $inertiaPageChecker, $classSource, $toolingAttributes);
 
@@ -388,8 +380,6 @@ final class ChangedSymbols
     }
 
     /**
-     * The members the diff touches, each with what the change did to it.
-     *
      * @param  array{added: list<array{line: int, text: string}>, removed: list<array{line: int, text: string}>}  $hunk
      * @param  list<array{name: string, kind: string, resolvable: bool, start: int, end: int}>  $headMembers
      * @param  list<array{name: string, kind: string, resolvable: bool, start: int, end: int}>  $baseMembers
@@ -417,15 +407,17 @@ final class ChangedSymbols
             }
 
             // The line texts are compared without their whitespace, so equal texts can still hold a
-            // changed space inside a string, or a statement that moved.
+            // changed space inside a string, or a statement or an enum case that moved.
             if ($existedBefore && self::normalize($added) === self::normalize($removed) && ! $differs($key)) {
                 continue;
             }
 
-            $members[] = new MemberChange(
+            // One name can stand for a changed member and for a new one, and only the first has callers.
+            $type = self::changeTypeFor($existedBefore, $headSrc, $baseSrc, $member, $file);
+            $members["{$key}|{$type}"] = new MemberChange(
                 $member['name'],
                 $member['kind'],
-                self::changeTypeFor($existedBefore, $headSrc, $baseSrc, $member, $file),
+                $type,
                 $member['resolvable'],
             );
         }
@@ -441,7 +433,7 @@ final class ChangedSymbols
                 continue;
             }
 
-            $members[] = new MemberChange(
+            $members[$key . '|' . MemberChange::CHANGE_REMOVED] = new MemberChange(
                 $member['name'],
                 $member['kind'],
                 MemberChange::CHANGE_REMOVED,
@@ -449,7 +441,7 @@ final class ChangedSymbols
             );
         }
 
-        return $members;
+        return array_values($members);
     }
 
     /**
@@ -551,7 +543,8 @@ final class ChangedSymbols
 
     /**
      * A class declaration / attribute / modifier line changed (e.g. adding `final`): a `+`/`-`
-     * line inside a class span but outside every member, that isn't whitespace-only.
+     * line inside a class span but outside every member. Equal texts are compared as code too, because
+     * a changed space inside a string, as in an attribute, is a change.
      *
      * @param  array{added: list<array{line: int, text: string}>, removed: list<array{line: int, text: string}>}  $hunk
      * @param  array{parsed: bool, members: list<array{name: string, kind: string, resolvable: bool, start: int, end: int}>, classRanges: list<array{start: int, end: int}>}  $head
@@ -567,7 +560,6 @@ final class ChangedSymbols
             return false;
         }
 
-        // Equal texts can still hold a changed space inside a string, as in an attribute.
         return self::normalize($addedOuter, sort: true) !== self::normalize($removedOuter, sort: true) || $differs(NameResolvedChange::HEADER);
     }
 
@@ -624,7 +616,7 @@ final class ChangedSymbols
     /**
      * @param  list<array{line: int, text: string}>  $lines
      * @param  list<array{start: int, end: int, ...}>  $spans
-     * @return list<string> the texts of the lines in any of the spans
+     * @return list<string>
      */
     private static function textsIn(array $lines, array $spans): array
     {
@@ -636,7 +628,7 @@ final class ChangedSymbols
 
     /**
      * Whitespace-stripped, order-preserving by default (a statement reorder in a body is a real
-     * change). Pass `sort: true` for the class-header / import region, where a reorder is cosmetic.
+     * change). Pass `sort: true` for the class header, where a moved attribute or trait use is cosmetic.
      *
      * @param  list<string>  $texts
      */

@@ -27,11 +27,11 @@ use SanderMuller\Richter\Tracers\FactoryModels;
  * `selected` holds the tests to add. `readers` holds application files to analyse as if they had
  * changed: a class that reads a changed config key runs differently, and what that reaches is the
  * ordinary question the analysis already answers. `withheld` holds, for `--explain` only, the
- * tests a file reached by name would select, and the files that made it withdraw the selection
- * instead: a reader the graph cannot place, one that a service provider runs ({@see BootReaders}),
- * or a support file whose users are not known or that no test is seen to use. `withheldReaders`
- * holds, for `--explain` too, the application files such a file names that the analysis would have
- * read as changed: what they reach is withheld as well.
+ * tests a file reached by name would select, and what made it withdraw the selection instead: a
+ * reader the graph cannot place, one that a service provider runs ({@see BootReaders}), a support
+ * file whose users are not known or that no test is seen to use, or a changed config key that
+ * nothing names. `withheldReaders` holds, for `--explain` too, the application files that name such
+ * a file and that the analysis would have read as changed: what they reach is withheld as well.
  * `droppedIncludes` holds, for the reason, each vetoed file that lost an include, with what it lost.
  *
  * {@see ToolingAttributes::addTo()} also writes to `selected` for an application file that a lane
@@ -217,13 +217,13 @@ final class UnreadFileImpact
 
     /**
      * Record one answer of {@see NamedFileImpact}: its tests and its readers, or a veto when there is
-     * no answer, when it names a reader that withdraws the selection ({@see BootReaders}), or a
-     * support file that blocks the mapping. A veto keeps the answer's tests as withheld, with the
-     * files that blocked them, and its readers the graph can place as withheld readers.
+     * no answer or something blocks it: a reader that withdraws the selection ({@see BootReaders}), a
+     * support file, or a changed config key that nothing names. A veto keeps the answer's tests as
+     * withheld, with what blocked them, and its readers the graph can place as withheld readers.
      *
      * @param  UnreadImpact  $impact
      * @param  'factory'|'config'|'seeder'|'path'  $via
-     * @param  array{tests: list<string>, readers: list<string>, inComments: list<string>, closely: list<string>, unmapped: list<string>, unnamed?: list<string>}|null  $answer
+     * @param  array{tests: list<string>, readers: list<string>, inComments: list<string>, closely: array<string, list<string>>, unmapped: list<string>, unnamed?: list<string>}|null  $answer
      */
     private static function recordNamed(array &$impact, string $file, string $via, ?array $answer, BootReaders $bootReaders): void
     {
@@ -244,8 +244,8 @@ final class UnreadFileImpact
             $blockers[] = ['file' => $key, 'cause' => 'key'];
         }
 
-        // Named only in comments of files the graph cannot place, the file keeps the veto such a
-        // file gave it: a fixture or a config key nothing names is read in a way the scan misses.
+        // No test is found, and the graph can place no reader. The file is vetoed, also when those
+        // readers name it only in a comment.
         if ($answer['tests'] === [] && $readers === [] && $answer['readers'] !== []) {
             self::record($impact, $file, $via, null);
 

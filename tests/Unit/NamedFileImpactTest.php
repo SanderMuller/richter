@@ -75,7 +75,7 @@ final class NamedFileImpactTest extends TestCase
             $changed,
             static fn (): TestReferenceIndex => $index,
             static fn (): CodeGraph => $graph,
-            static fn (string $file): ?string => null,
+            static fn (string $file): ?string => $project[$file] ?? null,
             $this->projectRoot,
             configKeys: $configKeys,
         );

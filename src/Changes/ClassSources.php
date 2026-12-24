@@ -6,8 +6,7 @@ use Closure;
 use SanderMuller\Richter\Support\AppNamespace;
 
 /**
- * Reads an app class's file on the base side or the head side of a diff, once per run, so that
- * {@see PropertyDefaultChange} can evaluate a constant that another class declares.
+ * Reads an app class's file on the base side or the head side of a diff, once per reader.
  *
  * @internal
  */

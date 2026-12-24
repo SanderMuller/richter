@@ -149,16 +149,38 @@ final class ConfigKeySelectionTest extends TestCase
     }
 
     #[Test]
+    public function an_array_variable_named_config_does_not_name_a_config_file(): void
+    {
+        $this->write('tests/Feature/HeartbeatTest.php', "<?php\nit('parses', function () {\n    \$config = ['shop' => 1];\n    expect(\$config['shop'])->toBe(1);\n});\n");
+
+        $this->assertSame([self::CONFIG], $this->select($this->config(300))['unreadFiles']);
+    }
+
+    #[Test]
     public function a_changed_key_that_only_comments_name_withdraws_the_selection(): void
     {
         $this->write('tests/Feature/HeartbeatTest.php', "<?php\n// Reads config('shop.ops.max_seconds').\nit('warns', fn () => expect(true)->toBeTrue());\n");
         $this->write('app/Support/OpsLimits.php', "<?php\nnamespace App\\Support;\n\nfinal class OpsLimits\n{\n    public function seconds(string \$group): mixed\n    {\n        // config('shop.ops.max_seconds')\n        return config(\$group . '.max_seconds');\n    }\n}\n");
 
         $this->assertSame([self::CONFIG], $this->select($this->config(300))['unreadFiles']);
-        // Every key of a file that git cannot show at the base counts as changed.
+        // Without a readable base the changed keys are not known, so a mention of any key counts.
         $this->write('tests/Feature/LedgerTest.php', "<?php\nit('stores', fn () => expect(true)->toBeTrue());\n");
         $this->write('tests/TestCase.php', "<?php\nnamespace Tests;\nabstract class TestCase\n{\n}\n");
         $this->assertSame([self::CONFIG], $this->select(null)['unreadFiles']);
+    }
+
+    #[Test]
+    public function a_file_that_names_the_changed_key_only_in_a_comment_stays_in_the_selection(): void
+    {
+        // Each reads the key through a computed one, which nothing sees.
+        $this->write('tests/Unit/ComputedTest.php', "<?php\n// Reads config('shop.ops.max_seconds').\nit('warns', fn () => config(implode('.', ['shop', 'ops', 'max_seconds'])));\n");
+        $this->write('app/Support/OpsLimits.php', "<?php\nnamespace App\\Support;\n\nfinal class OpsLimits\n{\n    public function seconds(): mixed\n    {\n        // config('shop.ops.max_seconds')\n        return config(implode('.', ['shop', 'ops', 'max_seconds']));\n    }\n}\n");
+        $this->write('tests/Unit/OpsLimitsTest.php', "<?php\nuse App\\Support\\OpsLimits;\n\nit('limits', fn () => new OpsLimits()->seconds());\n");
+
+        $result = $this->select($this->config(300));
+
+        $this->assertSame(0, $result['exit']);
+        $this->assertEqualsCanonicalizing(['tests/Feature/HeartbeatTest.php', 'tests/Unit/ComputedTest.php', 'tests/Unit/OpsLimitsTest.php'], $result['tests']);
     }
 
     #[Test]

@@ -2,6 +2,10 @@
 
 namespace SanderMuller\Richter\Analysis;
 
+use Closure;
+use SanderMuller\Richter\Changes\MemberChange;
+use SanderMuller\Richter\Changes\MemberResolver;
+
 /**
  * What one file's PHP names once its line and block comments are blanked out. A docblock is kept,
  * because code can read it through reflection, and so is text outside PHP tags, such as a Blade
@@ -46,6 +50,37 @@ final readonly class SourceCode
     }
 
     /**
+     * The regex for a string that names a directory with no slash after it, which code goes on to
+     * build a path from: `base_path('stubs')`, `->basePath(path: 'stubs')`, `__DIR__ . '/../stubs'`,
+     * `base_path() . '/stubs'`, `dirname(__DIR__, 2) . '/stubs'`. The bare word, or `'/stubs'` as a
+     * URL, is not enough.
+     *
+     * @param  string  $above  a regex for a directory that can stand before the name
+     */
+    public static function directory(string $name, string $above = ''): string
+    {
+        return "(?:(?:_p|P)ath\\(\\s*(?:(?:path\\s*:\\s*)?['\"]\\/?|\\)\\s*\\.\\s*['\"]\\/)|\\bdirname\\([^;'\"]*\\)\\s*\\.\\s*['\"]\\/|['\"]\\/?(?:\\.\\.?\\/)+){$above}" . preg_quote($name, '/') . "['\"]";
+    }
+
+    /**
+     * The constants and enum cases whose own declaration passes the test.
+     *
+     * @param  Closure(self): bool  $test
+     * @return list<string>
+     */
+    public function constantsThat(Closure $test): array
+    {
+        $lines = explode("\n", $this->code ?? '');
+        $constants = array_filter(
+            MemberResolver::resolve($this->code ?? '')['members'],
+            static fn (array $member): bool => in_array($member['kind'], [MemberChange::KIND_CONSTANT, MemberChange::KIND_ENUM_CASE], true)
+                && $test(new self(implode("\n", array_slice($lines, $member['start'] - 1, $member['end'] - $member['start'] + 1)))),
+        );
+
+        return array_values(array_unique(array_column($constants, 'name')));
+    }
+
+    /**
      * Whether a string leads to this one file: its path, the start of it (`'stubs/' . $name`), or a
      * directory above it. A path to another file of the same directory does not. The path starts
      * where a string does, after any `/`, `./` or `../`.
@@ -58,15 +93,14 @@ final readonly class SourceCode
 
         $top = explode('/', $path)[0];
         $name = preg_quote($top, '~');
-        $bare = "~(?:_path\\(\\s*['\"]|['\"](?:\\.{0,2}/)+){$name}['\"]~";
+        // A quote, an interpolation, a format or a glob character ends the part that is known.
         $longer = "~['\"](?:\\.{0,2}/)*({$name}/[^'\"{\$%*?\\[]*)~";
 
         if ($top === $path) {
             return $this->matches(["~['\"](?:\\.{0,2}/)*{$name}['\"]~"]);
         }
 
-        // The backtick, a format or an interpolation ends the part that is known.
-        return $this->matches([$bare])
+        return $this->matches(['/' . self::directory($top) . '/'])
             || preg_match_all($longer, $this->code, $found) === false
             || array_any($found[1], static fn (string $named): bool => str_starts_with($path, $named));
     }

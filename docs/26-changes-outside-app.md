@@ -17,12 +17,16 @@ Richter analyses PHP under `app/`, route files, migrations, Blade views and the 
 
 Richter finds a path only as a literal, such as `base_path('stubs/report.stub')`. It misses a path that code builds at runtime.
 
+A renamed file also counts as deleted under its old path. A config file, a view, a factory or a file under `tests/` does not, when it stays one: richter then misses code that still uses the old name.
+
 A mapping holds only when richter can list everything it covers. The full suite still runs when:
 
 - a support file names the changed file, and [its users cannot be listed](#support-files-under-tests);
-- a file that richter cannot analyse names it, such as another config file. A mention in a `//` or `/* */` comment there does not count;
+- a file that richter cannot analyse names it, such as another config file or a file of functions under `app/`. A mention in a `//` or `/* */` comment there does not count;
 - a [service provider](23-full-suite-runs.md#service-providers) under `app/` names it, or a trait or class that the provider runs does. A name in a `//` or `/* */` comment does not count here either;
 - richter cannot tell which model a factory builds, or code under `app/` builds models through that factory.
+
+Richter misses a class that a provider only hands to Laravel to run, as in `$this->app->call([Limits::class, 'apply'])`.
 
 ## Files that always need the full suite
 

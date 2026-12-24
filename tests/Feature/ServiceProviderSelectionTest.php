@@ -122,6 +122,7 @@ final class ServiceProviderSelectionTest extends TestCase
     {
         yield 'above a method' => ["    // Ten.\n", "    // The limit.\n"];
         yield 'in a docblock' => ["    /** Ten. */\n    public function limit(): int\n    {\n        return 10;\n    }\n\n", "    /** The limit. */\n    public function limit(): int\n    {\n        return 10;\n    }\n\n"];
+        yield 'at the end of a method' => ["    public function register(): void\n    {\n        //\n    }\n\n", "    public function register(): void\n    {\n    }\n\n"];
         yield 'in a method' => ["    public function limit(): int\n    {\n        return 10; // Ten.\n    }\n\n", "    public function limit(): int\n    {\n        return 10; // The limit.\n    }\n\n"];
     }
 
@@ -170,6 +171,8 @@ final class ServiceProviderSelectionTest extends TestCase
         yield 'a provider that reads the changed key' => ["config(['app.limit' => config('shop.limit')]);", false];
         yield 'an app class that extends one' => ["config(['app.limit' => config('shop.limit')]);", false, 'BaseProvider'];
         yield 'a provider that reads the whole file' => ["config(['app.shop' => config('shop')]);", false];
+        yield 'a provider that reads the whole file as an array' => ["\$limit = \$this->app['config']['shop']['limit'];", false];
+        yield 'a provider that reads another array' => ["\$config = ['shop' => 1]; \$limit = \$config['shop'];", true];
         yield 'a provider that reads another key' => ["config(['app.mode' => config('shop.mode')]);", true];
         yield 'a provider that names the key in a comment' => ["// config('shop.limit')", true];
         yield 'a class that is no provider' => ["config(['app.limit' => config('shop.limit')]);", true, '\\Illuminate\\Support\\Fluent'];
@@ -207,14 +210,15 @@ final class ServiceProviderSelectionTest extends TestCase
         $this->rewrite(['config/shop.php' => [$config(10, 'loose'), $config(20, 'strict')]]);
 
         $this->assertSame(2, $this->select()['exit']);
-        $this->assertStringContainsString('"cause": "provider"', $this->explain('tests/Feature/ShopTest.php', ['--json' => true]));
+        $this->assertStringContainsString('"cause": "provider",', $explanation = $this->explain('tests/Feature/ShopTest.php', ['--json' => true]));
+        $this->assertStringContainsString('"provider": "' . self::FILE . '"', str_replace('\/', '/', $explanation));
         $this->assertStringContainsString('would select it through ' . self::FILE . ', but withdraws the selection', $this->explain('tests/Unit/LimitProviderTest.php'));
     }
 
-    /** @return Iterator<string, array{0: array<string, string>, 1: ?string, 2?: string}> */
+    /** @return Iterator<string, array{array<string, string>, ?string}> */
     public static function codeThatAProviderRuns(): Iterator
     {
-        $provider = static fn (string $boot, string $members = ''): string => "<?php\nnamespace App\\Providers;\n\nuse App\\Support\\ShopLimits;\nuse App\\Support\\ReadsShopLimit;\nuse App\\Support\\ShopSettings;\n\nfinal class LimitProvider extends \\Illuminate\\Support\\ServiceProvider\n{\n{$members}    public function register(): void\n    {\n        {$boot}\n    }\n}\n";
+        $provider = static fn (string $boot, string $members = ''): string => "<?php\nnamespace App\\Providers;\n\nuse App\\Support\\ShopLimits;\nuse App\\Support\\ReadsShopLimit;\nuse App\\Support\\ShopSettings;\nuse App\\Support\\ShopFacade;\nuse App\\Support\\ShopContract;\nuse App\\Actions\\ApplyShopLimits;\n\nfinal class LimitProvider extends \\Illuminate\\Support\\ServiceProvider\n{\n{$members}    public function register(): void\n    {\n        {$boot}\n    }\n}\n";
         $limits = "<?php\nnamespace App\\Support;\n\nfinal class ShopLimits\n{\n    public static function apply(): void\n    {\n        config(['app.limit' => config('shop.limit')]);\n    }\n}\n";
         $settings = "<?php\nnamespace App\\Support;\n\nfinal class ShopSettings\n{\n    public function load(): void\n    {\n        ShopLimits::apply();\n    }\n}\n";
         $trait = static fn (string $line): string => "<?php\nnamespace App\\Support;\n\ntrait ReadsShopLimit\n{\n    public function boot(): void\n    {\n        {$line}\n    }\n}\n";
@@ -225,7 +229,22 @@ final class ServiceProviderSelectionTest extends TestCase
         yield 'a class that the trait of the provider calls' => [[self::FILE => $provider('', "    use ReadsShopLimit;\n\n"), 'app/Support/ReadsShopLimit.php' => $trait('ShopLimits::apply();'), $file => $limits], $file];
         yield 'a class at two calls from the provider' => [[self::FILE => $provider('new ShopSettings()->load();'), 'app/Support/ShopSettings.php' => $settings, $file => $limits], $file];
         yield 'a class that the container makes for the provider' => [[self::FILE => $provider('$this->app->make(ShopLimits::class)->apply();'), $file => $limits], $file];
-        yield 'a class that the provider only binds' => [[self::FILE => $provider('$this->app->singleton(ShopLimits::class);'), $file => $limits], null];
+        yield 'a class that the provider constructs' => [[self::FILE => $provider('new \\App\\Support\\ShopStarter();'), 'app/Support/ShopStarter.php' => str_replace('static function apply', 'function __construct', str_replace('(): void', '()', str_replace('ShopLimits', 'ShopStarter', $limits)))], 'app/Support/ShopStarter.php'];
+        yield 'a class whose child the provider calls' => [[self::FILE => $provider('\\App\\Support\\ShopDefaults::apply();'), 'app/Support/ShopDefaults.php' => "<?php\nnamespace App\\Support;\n\nfinal class ShopDefaults extends ShopBase\n{\n}\n", 'app/Support/ShopBase.php' => str_replace('final class ShopLimits', 'abstract class ShopBase', $limits)], 'app/Support/ShopBase.php'];
+        yield 'a class behind a facade' => [[self::FILE => $provider('ShopFacade::apply();'), 'app/Support/ShopFacade.php' => "<?php\nnamespace App\\Support;\n\nfinal class ShopFacade extends \\Illuminate\\Support\\Facades\\Facade\n{\n    protected static function getFacadeAccessor(): string\n    {\n        return ShopRules::class;\n    }\n}\n", 'app/Support/ShopRules.php' => str_replace('static ', '', str_replace('ShopLimits', 'ShopRules', $limits))], 'app/Support/ShopRules.php'];
+        yield 'a class behind an interface' => [[self::FILE => $provider('$this->app->make(ShopContract::class)->apply();'), 'app/Support/ShopContract.php' => "<?php\nnamespace App\\Support;\n\ninterface ShopContract\n{\n    public function apply(): void;\n}\n", 'app/Support/ShopPolicyLimits.php' => str_replace(['static ', 'class ShopPolicyLimits'], ['', 'class ShopPolicyLimits implements ShopContract'], str_replace('ShopLimits', 'ShopPolicyLimits', $limits))], 'app/Support/ShopPolicyLimits.php'];
+        yield 'a class whose constant holds the key' => [[self::FILE => $provider("config(['app.limit' => config(\\App\\Support\\ShopKeys::KEY)]);"), 'app/Support/ShopKeys.php' => "<?php\nnamespace App\\Support;\n\nfinal class ShopKeys\n{\n    public const string KEY = 'shop.limit';\n}\n"], 'app/Support/ShopKeys.php'];
+        yield 'a class that the provider only binds' => [[self::FILE => $provider('$this->app->singleton(ApplyShopLimits::class);'), 'app/Actions/ApplyShopLimits.php' => str_replace(['App\\Support', 'class ShopLimits'], ['App\\Actions', 'class ApplyShopLimits'], $limits)], null];
+        $named = static fn (string $class, string $body, string $declaration = 'final class'): string => "<?php\nnamespace App\\Support;\n\n{$declaration} {$class}\n{\n{$body}}\n";
+        $reads = "    public function handle(): void\n    {\n        config('shop.limit');\n    }\n";
+        yield 'a class of which the provider reads another constant' => [[self::FILE => $provider("config(['app.name' => \\App\\Support\\ShopNames::NAME]);"), 'app/Support/ShopNames.php' => $named('ShopNames', "    public const string NAME = 'Shop';\n\n" . $reads)], null];
+        yield 'an enum case that holds the key' => [[self::FILE => $provider("config(['app.limit' => config(\\App\\Support\\ShopMode::Limit->value)]);"), 'app/Support/ShopMode.php' => $named('ShopMode: string', "    /* The\n       limit. */\n    case Limit = 'shop.limit';\n    case Name = 'name';\n", 'enum')], 'app/Support/ShopMode.php'];
+        yield 'a class whose parent method the provider runs through another child' => [[
+            self::FILE => $provider('new \\App\\Support\\ShopSecond()->handle();'),
+            'app/Support/ShopTask.php' => $named('ShopTask', "    public function handle(): void\n    {\n    }\n", 'abstract class'),
+            'app/Support/ShopFirst.php' => $named('ShopFirst extends ShopTask', $reads),
+            'app/Support/ShopSecond.php' => $named('ShopSecond extends ShopTask', "    public function handle(): void\n    {\n        parent::handle();\n    }\n"),
+        ], null];
         yield 'a class that no provider names' => [[self::FILE => $provider(''), $file => $limits], null];
     }
 
@@ -234,7 +253,8 @@ final class ServiceProviderSelectionTest extends TestCase
     #[DataProvider('codeThatAProviderRuns')]
     public function a_changed_config_key_that_a_provider_reads_through_other_code_withdraws_the_selection(array $files, ?string $reader): void
     {
-        // An edge to a class that does not load is not drawn.
+        // An edge to a class that does not load is not drawn. PHP keeps the first class it loads under
+        // a name, so each row that changes a class gives it a name of its own.
         $this->autoload('App\\Support\\Shop', 'app/Support/Shop');
         $config = static fn (int $limit): string => "<?php\nreturn [\n    'limit' => {$limit},\n];\n";
         $this->write('tests/Feature/ShopTest.php', "<?php\nit('has a limit', fn () => expect(config('shop.limit'))->toBe(20));\n");
@@ -248,7 +268,27 @@ final class ServiceProviderSelectionTest extends TestCase
         }
     }
 
-    /** @return Iterator<string, array{string, bool}> */
+    /** @return Iterator<string, array{string, string}> */
+    public static function filesOfFunctions(): Iterator
+    {
+        yield 'a function that the provider calls' => ['shop_limit();', "<?php\n\nfunction shop_limit(): mixed\n{\n    return config('shop.limit');\n}\n"];
+        yield 'a file that the provider includes' => ["require __DIR__ . '/../Support/helpers.php';", "<?php\n\nconfig(['app.limit' => config('shop.limit')]);\n"];
+    }
+
+    #[Test]
+    #[DataProvider('filesOfFunctions')]
+    public function a_changed_config_key_that_a_file_without_a_class_reads_withdraws_the_selection(string $line, string $helpers): void
+    {
+        $this->write(self::FILE, $this->provider('10', members: "    public function register(): void\n    {\n        {$line}\n    }\n\n"));
+        $this->write('app/Support/helpers.php', $helpers);
+        $this->write('tests/Feature/ShopTest.php', "<?php\nit('has a limit', fn () => expect(config('shop.limit'))->toBe(20));\n");
+        $this->change(['config/shop.php' => ["<?php\nreturn [\n    'limit' => 10,\n];\n", "<?php\nreturn [\n    'limit' => 20,\n];\n"]]);
+
+        $this->assertSame(2, $this->select()['exit']);
+        $this->assertStringContainsString('app/Support/helpers.php names it, and the analysis cannot place that file', $this->explain('tests/Feature/ShopTest.php'));
+    }
+
+    /** @return Iterator<string, array{0: string, 1: bool, 2?: string}> */
     public static function pathsInAProvider(): Iterator
     {
         yield 'the file' => ["base_path('stubs/limits/shop.txt')", false];
@@ -257,23 +297,37 @@ final class ServiceProviderSelectionTest extends TestCase
         yield 'an interpolated path' => ['base_path("stubs/{$name}")', false];
         yield 'its directory' => ["base_path('stubs/limits')", false];
         yield 'the top directory' => ["base_path('stubs')", false];
+        yield 'the top directory from the directory of the provider' => ["__DIR__ . '/../../stubs'", false];
+        yield 'the top directory through the container' => ["\$this->app->basePath(path: 'stubs')", false];
+        yield 'the top directory after a call' => ["base_path() . '/stubs'", false];
+        yield 'the top directory after a slash' => ["base_path('/stubs')", false];
+        yield 'the top directory after a parent directory' => ["dirname(__DIR__, 2) . '/stubs'", false];
+        yield 'a glob' => ["glob(base_path('stubs/limits/*.txt'))", false];
+        yield 'a format' => ["sprintf(base_path('stubs/limits/%s.txt'), 'shop')", false];
+        yield 'a file in the root' => ["base_path('prices.json')", false, 'prices.json'];
+        yield 'a file in the root from the directory of the provider' => ["__DIR__ . '/../../prices.json'", false, 'prices.json'];
+        yield 'a file in the root in a comment' => ["10] /* 'prices.json' */ + [", true, 'prices.json'];
+        yield 'a resource' => ["resource_path('tables/prices.json')", false, 'resources/tables/prices.json'];
+        yield 'a resource from the root' => ["base_path('resources/tables/prices.json')", false, 'resources/tables/prices.json'];
+        yield 'a directory of resources from the root' => ["base_path('resources/tables')", false, 'resources/tables/prices.json'];
+        yield 'a public file after a call' => ["public_path() . '/tables/prices.json'", false, 'public/tables/prices.json'];
+        yield 'a public file' => ["public_path('tables/prices.json')", false, 'public/tables/prices.json'];
         yield 'another file in the directory' => ["base_path('stubs/limits/other.txt')", true];
         yield 'a word that is the name of the directory' => ["['stubs' => 'https://example.com/stubs/limits/shop.txt']", true];
     }
 
     #[Test]
     #[DataProvider('pathsInAProvider')]
-    public function a_changed_file_outside_the_app_that_a_provider_names_withdraws_the_selection(string $path, bool $determinable): void
+    public function a_changed_file_outside_the_app_that_a_provider_names_withdraws_the_selection(string $path, bool $determinable, string $file = 'stubs/limits/shop.txt'): void
     {
-        // The second path is one that the looser scan for readers finds.
-        $this->write(self::FILE, $this->provider("[{$path}, base_path('stubs/other/x.txt')]"));
-        $this->write('tests/Feature/StubTest.php', "<?php\nit('reads', fn () => file_get_contents(base_path('stubs/limits/shop.txt')));\n");
-        $this->change(['stubs/limits/shop.txt' => ["10\n", "20\n"]]);
+        $this->write(self::FILE, $this->provider("[{$path}]"));
+        $this->write('tests/Feature/StubTest.php', "<?php\nit('reads', fn () => file_get_contents(base_path('{$file}')));\n");
+        $this->change([$file => ["10\n", "20\n"]]);
 
         $this->assertSame([
             'exit' => $determinable ? 0 : 2,
             'tests' => $determinable ? ['tests/Feature/StubTest.php'] : [],
-            'reasons' => $determinable ? [] : ['changed file(s) no analysis reads can change test results: stubs/limits/shop.txt'],
+            'reasons' => $determinable ? [] : ['changed file(s) no analysis reads can change test results: ' . $file],
         ], $this->select());
     }
 
@@ -281,7 +335,8 @@ final class ServiceProviderSelectionTest extends TestCase
     public static function seedersInAProvider(): Iterator
     {
         yield 'the seeder' => ['new PostSeeder()->run();', 2];
-        yield 'a seeder that calls it' => ["Artisan::call('db:seed');", 2];
+        yield 'the default seeder that calls it' => ["Artisan::call('db:seed');", 2];
+        yield 'another seeder that calls it' => ['new CatalogSeeder()->run();', 2];
         yield 'comments' => ['// PostSeeder fills this through db:seed --seed.', 0];
     }
 
@@ -292,31 +347,48 @@ final class ServiceProviderSelectionTest extends TestCase
         $seeder = static fn (string $title): string => "<?php\nnamespace Database\\Seeders;\n\nclass PostSeeder\n{\n    public string \$title = '{$title}';\n}\n";
         $this->write('database/seeders/DatabaseSeeder.php', "<?php\nnamespace Database\\Seeders;\n\nclass DatabaseSeeder\n{\n    public function run(): void\n    {\n        \$this->call([PostSeeder::class]);\n    }\n}\n");
         $this->write(self::FILE, "<?php\nnamespace App\\Providers;\n\nfinal class LimitProvider extends \\Illuminate\\Support\\ServiceProvider\n{\n    public function boot(): void\n    {\n        {$line}\n    }\n}\n");
+        $this->write('database/seeders/CatalogSeeder.php', "<?php\nnamespace Database\\Seeders;\n\nclass CatalogSeeder\n{\n    public function run(): void\n    {\n        \$this->call([PostSeeder::class]);\n    }\n}\n");
+        $this->write('tests/Unit/LimitProviderTest.php', "<?php\nuse App\\Providers\\LimitProvider;\n\nit('boots', fn () => new LimitProvider(app())->boot());\n");
         $this->write('tests/Feature/PostTest.php', "<?php\nit('seeds', fn () => \$this->seed(PostSeeder::class));\n");
         $this->change(['database/seeders/PostSeeder.php' => [$seeder('a'), $seeder('b')]]);
 
         $this->assertSame($exit, $this->select()['exit']);
     }
 
-    /** @return Iterator<string, array{string}> */
+    /** @return Iterator<string, array{0: string, 1?: array<string, mixed>}> */
     public static function classesThatLeaveTheApp(): Iterator
     {
         yield 'a provider' => ['\\Illuminate\\Support\\ServiceProvider'];
         yield 'another class' => ['\\Illuminate\\Support\\Fluent'];
+        yield 'a provider, with only the new path in the diff' => ['\\Illuminate\\Support\\ServiceProvider', ['--diff-path' => ['legacy/']]];
     }
 
+    /** @param  array<string, mixed>  $options */
     #[Test]
     #[DataProvider('classesThatLeaveTheApp')]
-    public function a_class_that_moves_out_of_the_app_withdraws_the_selection(string $parent): void
+    public function a_class_that_moves_out_of_the_app_withdraws_the_selection(string $parent, array $options = []): void
     {
         $source = $this->provider('10', $parent);
         $this->write('legacy/LimitProvider.php', $source);
         $this->fakeDiff([self::FILE => $source], 'diff --git a/' . self::FILE . " b/legacy/LimitProvider.php\nsimilarity index 100%\nrename from " . self::FILE . "\nrename to legacy/LimitProvider.php\n");
 
-        $result = $this->select();
+        $result = $this->select($options);
 
         $this->assertSame(2, $result['exit']);
         $this->assertStringContainsString(self::FILE, implode("\n", $result['reasons']));
+    }
+
+    #[Test]
+    public function a_changed_factory_that_a_seeder_of_a_provider_builds_with_withdraws_the_selection(): void
+    {
+        $factory = static fn (string $title): string => "<?php\nnamespace Database\\Factories;\n\nfinal class PostFactory extends \\Illuminate\\Database\\Eloquent\\Factories\\Factory\n{\n    protected \$model = \\App\\Models\\Post::class;\n\n    public function definition(): array\n    {\n        return ['title' => '{$title}'];\n    }\n}\n";
+        $this->write('database/seeders/PostSeeder.php', "<?php\nnamespace Database\\Seeders;\n\nuse App\\Models\\Post;\n\nclass PostSeeder\n{\n    public function run(): void\n    {\n        Post::factory()->create();\n    }\n}\n");
+        $this->write(self::FILE, $this->provider('new PostSeeder()->run()'));
+        $this->write('tests/Unit/LimitProviderTest.php', "<?php\nuse App\\Providers\\LimitProvider;\n\nit('boots', fn () => new LimitProvider(app())->boot());\n");
+        $this->change(['database/factories/PostFactory.php' => [$factory('a'), $factory('b')]]);
+
+        $this->assertSame(2, $this->select()['exit']);
+        $this->assertStringContainsString(self::FILE . ' names it, and each test that boots the app runs that service provider', $this->explain('tests/Unit/LimitProviderTest.php'));
     }
 
     #[Test]

@@ -450,4 +450,17 @@ final class UnreadFileSelectionTest extends TestCase
         $this->assertSame(2, $result['exit']);
         $this->assertContains('changed file(s) whose effect on tests is not traced: database/migrations/2026_01_01_000000_add_rank_to_posts.php', $result['document']['reasons']);
     }
+
+    #[Test]
+    public function a_fixture_that_only_a_comment_names_withdraws_the_selection(): void
+    {
+        $this->write('tests/Fixtures/orders/one.json', "1\n");
+        $this->write('tests/Feature/OrderTest.php', "<?php\n// Reads 'tests/Fixtures/orders/one.json'.\nit('orders', fn () => expect(true)->toBeTrue());\n");
+        $this->fakeDiffOf(['tests/Fixtures/orders/one.json']);
+
+        $result = $this->select();
+
+        $this->assertSame(2, $result['exit']);
+        $this->assertSame([], $result['document']['tests']);
+    }
 }

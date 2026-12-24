@@ -46,6 +46,9 @@ use SanderMuller\Richter\Support\AppFiles;
  */
 final class ConfigKeyChanges
 {
+    /** The regex for what comes before the name of a whole config file: `config('`, `->get('`, `$app['config']['`. */
+    public const string WHOLE_FILE = "(?:(?:\\bconfig|(?:->|::)\\w+)\\s*\\(\\s*(?:key\\s*:\\s*)?|\\bconfig(?:['\"]\\s*\\]|\\(\\s*\\))\\s*\\[\\s*)";
+
     /** More changed keys than this read as the whole file: the patterns would only grow. */
     private const int MAX_KEYS = 20;
 
@@ -134,7 +137,7 @@ final class ConfigKeyChanges
         return "/['\"]{$file}\.(?:" . implode('|', $whole) . ")['\"]"
             . "|['\"]{$file}\." . preg_quote($key, '/') . '\\.'
             . "|['\"]{$file}\.{$above}(?:[^\w.'\"-]|['\"](?:[\s)]|(?>\/\*.*?\*\/))*\.|['\"]\s*;|(?<=[._-])['\"])"
-            . "|(?:\bconfig|(?:->|::)\w+)\s*\(\s*(?:key\s*:\s*)?['\"]{$file}['\"]/i";
+            . '|' . self::WHOLE_FILE . "['\"]{$file}['\"]/i";
     }
 
     /** @return array{rest: string, values: array<string, string>}|null */

@@ -767,7 +767,9 @@ final class ChangedSymbolsTest extends TestCase
     {
         $class = static fn (string $body, string $before = ''): string => "<?php\n{$before}class Foo\n{\n    public function bar(): void\n    {\n{$body}    }\n}\n";
         $two = static fn (string $first, string $second): string => "<?php\nclass Foo\n{\n    public function bar(): void\n    {\n{$first}    }\n}\n\nclass Other\n{\n    public function bar(): void\n    {\n{$second}    }\n}\n";
-        $methods = static fn (string ...$names): string => "<?php\nclass Foo\n{\n" . implode("\n", array_map(static fn (string $name): string => "    public function {$name}(): string\n    {\n        return '{$name}';\n    }\n", $names)) . "}\n";
+        $method = static fn (string $name): string => "    public function {$name}(): string\n    {\n        return '{$name}';\n    }\n";
+        $methods = static fn (string ...$names): string => "<?php\nclass Foo\n{\n" . implode("\n", array_map($method, $names)) . "}\n";
+        $pair = static fn (string $first, string $second): string => "<?php\nclass Foo\n{\n{$first}}\n\nclass Other\n{\n{$second}}\n";
 
         yield 'a space inside a string' => [$class("        \$this->say('a b');\n"), $class("        \$this->say('ab');\n"), ['method|bar']];
         yield 'a space inside an interpolated string' => [$class("        \$this->say(\"a {\$b}\");\n"), $class("        \$this->say(\"a  {\$b}\");\n"), ['method|bar']];
@@ -775,6 +777,12 @@ final class ChangedSymbolsTest extends TestCase
         yield 'a space inside an attribute string of the class' => [$class('', "#[Label('a b')]\n"), $class('', "#[Label('ab')]\n"), ['class|']];
         yield 'other spaces' => [$class("        \$this->say( 'a b' );\n"), $class("            \$this->say('a b');\n"), []];
         yield 'a method that moved' => [$methods('one', 'two', 'three'), $methods('two', 'three', 'one'), []];
+        yield 'an enum case that moved' => ["<?php\nenum Foo\n{\n    case One;\n    case Two;\n    case Three;\n}\n", "<?php\nenum Foo\n{\n    case Two;\n    case Three;\n    case One;\n}\n", ['enum_case|One']];
+        yield 'a method that moved to another class of the file' => [$pair($method('one') . "\n" . $method('bar'), $method('two')), $pair($method('one'), $method('two') . "\n" . $method('bar')), ['method|bar']];
+        yield 'a class added above another' => ["<?php\nclass Other\n{\n" . $method('two') . "}\n", $pair($method('one'), $method('two')), ['method|one', 'class|']];
+        yield 'a comment that moved' => [$class("        \$this->one();\n        \$this->two();\n        // One.\n"), $class("        // One.\n        \$this->one();\n        \$this->two();\n"), []];
+        yield 'two classes that swap places' => ["<?php\nclass Foo\n{\n    use One;\n}\n\nclass Other\n{\n    use Two;\n}\n", "<?php\nclass Other\n{\n    use Two;\n}\n\nclass Foo\n{\n    use One;\n}\n", []];
+        yield 'a line added to the first of two methods with one name' => [$two('', ''), $two("        \$this->one();\n", ''), ['method|bar']];
         yield 'a line deleted from the first of two methods with one name' => [$two("        \$this->one();\n        \$this->two();\n", "        \$this->one();\n"), $two("        \$this->one();\n", "        \$this->one();\n"), ['method|bar']];
         yield 'a line deleted from the last of two methods with one name' => [$two("        \$this->one();\n", "        \$this->one();\n        \$this->two();\n"), $two("        \$this->one();\n", "        \$this->one();\n"), ['method|bar']];
     }
@@ -787,7 +795,7 @@ final class ChangedSymbolsTest extends TestCase
         [$added, $removed] = [$this->linesMissingFrom($base, $head), $this->linesMissingFrom($head, $base)];
         $change = ChangedSymbols::classifyFile('app/Foo.php', $head, $base, $this->hunk($added, $removed));
 
-        $this->assertSame($expected, array_values(array_unique(array_map(static fn (MemberChange $member): string => "{$member->kind}|{$member->name}", $change->members))));
+        $this->assertSame($expected, array_map(static fn (MemberChange $member): string => "{$member->kind}|{$member->name}", $change->members));
         $this->assertSame($expected === [], $change->cosmeticOnly);
     }
 
@@ -823,6 +831,17 @@ final class ChangedSymbolsTest extends TestCase
         }
 
         return $missing;
+    }
+
+    #[Test]
+    public function a_new_override_stays_a_change_when_an_anonymous_class_in_it_adds_the_same_name(): void
+    {
+        $base = "<?php\nclass Foo extends \\ArrayObject\n{\n}\n";
+        $head = "<?php\nclass Foo extends \\ArrayObject\n{\n    public function count(): int\n    {\n        return new class {\n            public function count(): int { return 1; }\n        }->count();\n    }\n}\n";
+
+        $change = ChangedSymbols::classifyFile('app/Foo.php', $head, $base, $this->hunk($this->linesMissingFrom($base, $head), []));
+
+        $this->assertSame([MemberChange::CHANGE_MODIFIED, MemberChange::CHANGE_ADDED], array_column($change->members, 'change'));
     }
 
     #[Test]

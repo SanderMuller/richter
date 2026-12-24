@@ -49,8 +49,6 @@ final class ServiceProviderChange
     }
 
     /**
-     * Whether a class in the source is a service provider.
-     *
      * @param  bool  $atBase  whether the source is from the base side of the diff
      * @param  Closure(string, bool): ?string  $classSource
      */

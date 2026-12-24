@@ -34,15 +34,16 @@ use SplFileInfo;
  * Each answer is the tests to select and the files to analyse as if they had changed, or null when
  * the file withdraws the selection outright. A reader is any file that names the changed one and
  * is no test: application code, a route file, a view, another config file. Whether the graph can
- * place it is the caller's question. `inComments` lists the readers that name it only in a PHP
- * comment: a comment reads nothing, so the caller need not place one. `closely` lists the readers
- * under `app/` whose code names this very file ({@see closely()}). `unmapped` lists the support
+ * place it is the caller's question. `inComments` lists the readers that name it only in a line or
+ * block comment, and is empty for a seeder: a comment reads nothing, so the caller need not place
+ * one. `closely` lists the readers under `app/` whose code can read or run the file
+ * ({@see closely()}). `unmapped` lists the support
  * files under `tests/` that name it and whose users are not known, or that no test is seen to use:
  * a non-empty list withdraws the selection too, and the tests are then what the other files reach.
  * `unnamed` lists the changed keys of a config file that nothing names: it withdraws the selection
  * the same way, and the tests are what names the other keys.
  *
- * @phpstan-type NamedImpact array{tests: list<string>, readers: list<string>, inComments: list<string>, closely: list<string>, unmapped: list<string>, unnamed?: list<string>}
+ * @phpstan-type NamedImpact array{tests: list<string>, readers: list<string>, inComments: list<string>, closely: array<string, list<string>>, unmapped: list<string>, unnamed?: list<string>}
  *
  * @internal
  */
@@ -156,15 +157,15 @@ final class NamedFileImpact
 
         foreach ($byKey as $file => $ids) {
             // Each changed key is read, or the file is not known: one key that only a computed key
-            // reaches is not covered by what names the others. A comment reads nothing, so it covers
-            // no key, but a file under `app/` or `tests/` that holds one can read the key through a
-            // computed one, so it stays in the answer.
+            // reaches is not covered by what names the others. A comment covers no key, but a file
+            // under `app/` or `tests/` that holds one can read the key through a computed key, so it
+            // stays in the answer.
             $perKey = array_map(fn (string $id): array => array_values(array_filter(
                 $mentioning($id, $file),
                 fn (string $mention): bool => str_starts_with($mention, 'tests/') || (str_starts_with($mention, 'app/') && str_ends_with($mention, '.php')) || $this->codeOf($mention)->matches([$patterns[$id]]),
             )), $ids);
             $keyPatterns = array_values(array_map(static fn (string $id): string => $patterns[$id], $ids));
-            $unnamed = array_keys(array_filter($perKey, fn (array $mentions, int|string $key): bool => ! $this->isNamed($mentions, [$patterns[$ids[$key]]]), ARRAY_FILTER_USE_BOTH));
+            $unnamed = array_keys(array_filter($perKey, fn (array $mentions, int|string $key): bool => ! $this->isNamedInCode($mentions, [$patterns[$ids[$key]]]), ARRAY_FILTER_USE_BOTH));
             $root = str_replace('/', '.', substr($file, strlen(self::CONFIG), -4));
             $answer = $unnamed !== [] && count($unnamed) === count($perKey) ? null : $this->answer($file, $keyPatterns, array_values(array_unique(array_merge(...array_values($perKey)))), $usersOfSupportFiles, keyed: true);
 
@@ -212,11 +213,11 @@ final class NamedFileImpact
             $key = preg_quote($key, '/');
 
             // A dotted key under the file, or the whole file asked for by name through `config()`,
-            // the facade or the repository: `config()->array('plans')`, `$config->get('plans')`.
+            // the facade or the repository: `config()->array('plans')`, `$app['config']['plans']`.
             // The bare word alone is not enough: `'site'` is also an array key.
             return $this->shippedByAPackage($file)
                 ? null
-                : "/['\"]{$key}\.[^'\"]*['\"]|(?:\bconfig|(?:->|::)\w+)\s*\(\s*(?:key\s*:\s*)?['\"]{$key}['\"]/i";
+                : "/['\"]{$key}\.[^'\"]*['\"]|" . ConfigKeyChanges::WHOLE_FILE . "['\"]{$key}['\"]/i";
         }
 
         if (str_starts_with($file, self::SEEDERS) && str_ends_with($file, '.php')) {
@@ -242,21 +243,26 @@ final class NamedFileImpact
 
         // A file directly under `resources/` has no directory of its own, so it is named whole,
         // as a file in the root is: `resource_path('countries.json')`.
-        if ($segments[0] === 'resources') {
+        $inResources = $segments[0] === 'resources';
+
+        if ($inResources) {
             array_shift($segments);
         }
 
         $name = preg_quote($segments[0], '/');
 
         // A path that STARTS with the name, after any `/`, `./` or `../`: `'stubs/report.stub'`,
-        // `__DIR__ . '/../stubs/x'`. Or the name alone as the argument of a path helper:
-        // `base_path('stubs')`. A string that merely contains it is not a path to it: a URL holds
-        // `/tools/`, and `'tools'` is also an array key.
-        $start = "['\"](?:\.{0,2}\/)*{$name}";
+        // `__DIR__ . '/../stubs/x'`. Or the name alone, where code builds a path from it. A string
+        // that merely contains it is not a path to it: a URL holds `/tools/`, and `'tools'` is also
+        // an array key.
+        $above = $inResources ? '(?:resources\/)?' : '';
+        $start = "['\"](?:\.{0,2}\/)*{$above}{$name}";
 
-        return count($segments) === 1
-            ? "/{$start}['\"]/"
-            : "/{$start}\/|_path\(\s*['\"]{$name}['\"]/";
+        return match (true) {
+            count($segments) === 1 => "/{$start}['\"]/",
+            $segments[0] === 'public' => "/{$start}\/|" . SourceCode::directory('public') . "|public_?path\(\s*(?:(?:path\s*:\s*)?['\"]\/?|\)\s*\.\s*['\"]\/)" . preg_quote($segments[1], '/') . "(?:\/|['\"])/i",
+            default => "/{$start}\/|" . SourceCode::directory($segments[0], $above) . '/',
+        };
     }
 
     /**
@@ -329,8 +335,8 @@ final class NamedFileImpact
         // A config key nothing names is read through a computed key, or not at all, and a fixture
         // nothing names is read through a directory listing. Not known. A seeder nothing runs, and
         // a file outside the application nothing reads, reach no test. A config file none of whose
-        // values changed is read by nothing either. A comment names nothing.
-        if (! $keyed && (str_starts_with($file, self::CONFIG) || str_starts_with($file, 'tests/')) && ! $this->isNamed($mentions, $patterns)) {
+        // values changed is read by nothing either.
+        if (! $keyed && (str_starts_with($file, self::CONFIG) || str_starts_with($file, 'tests/')) && ! $this->isNamedInCode($mentions, $patterns)) {
             return null;
         }
 
@@ -378,33 +384,35 @@ final class NamedFileImpact
     }
 
     /**
-     * The readers under `app/` whose code names this very file, for {@see BootReaders}. The scan that
-     * found the readers also accepts a comment, a directory name in a URL, and a path to another file
-     * in the same directory. `config/richter.php` has none: only richter's commands read it.
+     * The readers under `app/` that {@see BootReaders} checks for a provider: their code names this
+     * file. For a seeder, code that runs a seeder that calls it counts too. The scan that found the
+     * readers is looser: it also accepts a comment, and a path to another file. `config/richter.php`
+     * has none: only richter's commands read it.
      *
      * @param  list<string>  $patterns  the regexes that found the readers
      * @param  list<string>  $readers
-     * @return list<string>
+     * @return array<string, list<string>> reader => its constants and enum cases that hold the name
      */
     private function closely(string $file, array $patterns, array $readers): array
     {
         $names = match (true) {
             $file === self::OWN_CONFIG => static fn (SourceCode $code): bool => false,
             str_starts_with($file, self::CONFIG) => static fn (SourceCode $code): bool => $code->matches($patterns),
-            str_starts_with($file, self::SEEDERS) => fn (SourceCode $code): bool => $code->matches($this->seederPatterns[$file] ?? $patterns),
-            default => static fn (SourceCode $code): bool => $code->namesPath(str_starts_with($file, 'resources/') ? substr($file, strlen('resources/')) : $file),
+            str_starts_with($file, self::SEEDERS) => fn (SourceCode $code): bool => $code->matches($this->seederPatterns[$file]),
+            // `resource_path('x')` and `public_path('x')` start under the directory.
+            default => static fn (SourceCode $code): bool => $code->namesPath($file) || (preg_match('~^(?:resources|public)/(.+)~', $file, $under) === 1 && $code->namesPath($under[1])),
         };
 
-        return array_values(array_filter($readers, fn (string $reader): bool => str_starts_with($reader, 'app/') && str_ends_with($reader, '.php') && $names($this->codeOf($reader))));
+        $closely = array_filter($readers, fn (string $reader): bool => str_starts_with($reader, 'app/') && str_ends_with($reader, '.php') && $names($this->codeOf($reader)));
+
+        return array_combine($closely, array_map(fn (string $reader): array => $this->codeOf($reader)->constantsThat($names), $closely));
     }
 
     /**
-     * Whether the code of one of the files matches, and not only a comment.
-     *
      * @param  list<string>  $files
      * @param  list<string>  $patterns
      */
-    private function isNamed(array $files, array $patterns): bool
+    private function isNamedInCode(array $files, array $patterns): bool
     {
         return array_any($files, fn (string $file): bool => $this->codeOf($file)->matches($patterns));
     }
