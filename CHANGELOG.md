@@ -5,6 +5,22 @@ All notable changes to `sandermuller/richter` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.92.4 - 2026-12-24
+
+### Changed
+
+- Changing a config key or a [file outside `app/`](https://sandermuller.github.io/richter/changes-outside-app) that a service provider uses now makes `richter:affected-tests` exit 2.
+- Renaming a file now also counts as deleting it under its old path.
+- `richter:affected-tests --explain` now names the service provider that asks for the full suite.
+
+### Fixed
+
+- Fixed an incomplete selection with exit 0 when only a comment names the changed file or config key.
+- Fixed an incomplete selection with exit 0 when a class moves out of `app/` to a directory without autoloading.
+- Fixed missed changes to a method: a space inside a string, a moved statement, and a line deleted from a repeated name.
+
+**Full Changelog**: https://github.com/SanderMuller/richter/compare/v0.92.3...v0.92.4
+
 ## v0.92.3 - 2026-12-24
 
 ### Changed
