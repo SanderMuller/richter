@@ -16,7 +16,7 @@ This page lists what richter follows, and [what it misses](#known-limits).
 | Overrides | A call on an interface method also reaches the classes that implement it |
 | Object construction | `new SomeClass()` |
 | Facades of your own | `Reports::generate()`, to the class behind the facade |
-| Constants and enum cases | A changed constant reaches the methods that read it |
+| Constants and enum cases | A changed constant reaches the methods that read it. A removed enum case reaches the readers of every case, unless [no code can read it now](24-selection-rules.md#a-removed-or-renamed-enum-case) |
 
 ### Classes that Laravel picks for you
 
