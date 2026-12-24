@@ -88,6 +88,8 @@ final readonly class ChangedFileSymbols
         public bool $onlyToolingAttributes = false,
         /** @var bool whether the diff deletes this PHP file, so its members are all removed */
         public bool $isDeletedFile = false,
+        /** @var bool whether the diff changes a service provider under `app/`, and not only its comments, formatting or listed attributes ({@see ServiceProviderChange}) */
+        public bool $isServiceProvider = false,
     ) {}
 
     /**
@@ -104,11 +106,18 @@ final readonly class ChangedFileSymbols
 
     /**
      * The same file with no member change, for a deleted class that nothing can still reach
-     * ({@see DeletedClass}). It keeps its direct seeds and what every other lane read.
+     * ({@see DeletedClass}), and for a service provider whose code is the same on both sides
+     * ({@see ServiceProviderChange}). It keeps its direct seeds and what every other lane read.
      */
     public function withoutMembers(): self
     {
         return $this->copy([], $this->directSeeds);
+    }
+
+    /** The same change, marked as a change to a service provider, and never cosmetic ({@see ServiceProviderChange}). */
+    public function asServiceProvider(): self
+    {
+        return $this->copy($this->members, $this->directSeeds, isServiceProvider: true);
     }
 
     /**
@@ -131,7 +140,7 @@ final readonly class ChangedFileSymbols
      * @param  list<MemberChange>  $members
      * @param  list<string>  $directSeeds
      */
-    private function copy(array $members, array $directSeeds): self
+    private function copy(array $members, array $directSeeds, ?bool $isServiceProvider = null): self
     {
         return new self(
             $this->file,
@@ -156,6 +165,7 @@ final readonly class ChangedFileSymbols
             guardArrivals: $this->guardArrivals,
             toolingAttributes: $this->toolingAttributes,
             isDeletedFile: $this->isDeletedFile,
+            isServiceProvider: $isServiceProvider ?? $this->isServiceProvider,
         );
     }
 

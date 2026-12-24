@@ -28,6 +28,7 @@ A mapping holds only when richter can list everything it covers. The full suite 
 - `composer.json` and `composer.lock`, unless [only dev tools changed](29-tune-selection.md#dev-tools-in-the-lock-file).
 - The PHPUnit config, an `.env` file, language files, `bootstrap/` and the Vite manifest under `public/build`.
 - Route files and migrations. A route decides what a request test gets, and `RefreshDatabase` runs every migration.
+- A changed [service provider](23-full-suite-runs.md#service-providers), although it is under `app/`.
 - PHP outside `app/` that Composer loads, such as a package in a path repository.
 - A config file that Laravel or a package also ships, such as `config/app.php`. Code in `vendor/` reads it, and richter does not scan that code.
 

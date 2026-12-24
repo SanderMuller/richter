@@ -86,10 +86,10 @@ trait SelectsForWrittenCode
     }
 
     /**
-     * Like {@see change()}, but the lines that differ can be several, and a null head deletes the
-     * file. Each file gets one hunk, from the first line that differs to the last.
+     * Like {@see change()}, but the lines that differ can be several, a null base adds the file, and a
+     * null head deletes it. Each file gets one hunk, from the first line that differs to the last.
      *
-     * @param  array<string, array{0: string, 1: ?string}>  $changes  file => [base, head]
+     * @param  array<string, array{0: ?string, 1: ?string}>  $changes  file => [base, head]
      */
     private function rewrite(array $changes): void
     {
@@ -100,7 +100,7 @@ trait SelectsForWrittenCode
                 $this->write($file, $head);
             }
 
-            $baseLines = explode("\n", rtrim($base, "\n"));
+            $baseLines = $base === null ? [] : explode("\n", rtrim($base, "\n"));
             $headLines = $head === null ? [] : explode("\n", rtrim($head, "\n"));
             $prefix = 0;
 
@@ -116,14 +116,14 @@ trait SelectsForWrittenCode
 
             $removed = array_slice($baseLines, $prefix, count($baseLines) - $prefix - $suffix);
             $added = array_slice($headLines, $prefix, count($headLines) - $prefix - $suffix);
-            $diff .= "diff --git a/{$file} b/{$file}\n" . ($head === null ? "deleted file mode 100644\n" : '')
-                . "--- a/{$file}\n+++ " . ($head === null ? '/dev/null' : "b/{$file}") . "\n"
+            $diff .= "diff --git a/{$file} b/{$file}\n" . ($head === null ? "deleted file mode 100644\n" : '') . ($base === null ? "new file mode 100644\n" : '')
+                . '--- ' . ($base === null ? '/dev/null' : "a/{$file}") . "\n+++ " . ($head === null ? '/dev/null' : "b/{$file}") . "\n"
                 . sprintf("@@ -%d,%d +%d,%d @@\n", $removed === [] ? $prefix : $prefix + 1, count($removed), $added === [] ? $prefix : $prefix + 1, count($added))
                 . implode('', array_map(static fn (string $line): string => "-{$line}\n", $removed))
                 . implode('', array_map(static fn (string $line): string => "+{$line}\n", $added));
         }
 
-        $this->fakeDiff(array_map(static fn (array $pair): string => $pair[0], $changes), $diff);
+        $this->fakeDiff(array_filter(array_map(static fn (array $pair): ?string => $pair[0], $changes), is_string(...)), $diff);
     }
 
     /**

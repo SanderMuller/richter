@@ -28,6 +28,9 @@ use SanderMuller\Richter\Support\AppNamespace;
  * is reached one way and also built unseen, such as a child model with its own unit test: the unseen
  * way stays unselected.
  *
+ * A service provider that the diff changes is not checked: {@see UntracedFiles} gives its reason,
+ * whether anything reaches it or not.
+ *
  * A class with an app ancestor chain that ends in no framework or package type, such as a plain
  * service, is not checked: code nothing reaches there is taken as unused.
  *
@@ -52,7 +55,7 @@ final class FrameworkBuiltClasses
         $groups = new MiddlewareGroupFindings($graph);
 
         foreach ($changed as $file) {
-            if (($result['coverage'][$file->file] ?? null) !== 'analyzed' || $file->fqcn === '') {
+            if (($result['coverage'][$file->file] ?? null) !== 'analyzed' || $file->fqcn === '' || $file->isServiceProvider) {
                 continue;
             }
 

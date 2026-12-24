@@ -72,7 +72,7 @@ A `getFacadeAccessor()` with two possible classes, or a container key that two p
 
 ### Service providers that configure something else
 
-A `RateLimiter::for('login', …)` decides what your login route does, but nothing in the source connects the two. A change to such a provider reaches no entry point, and reads `medium` even when you have tests for the limit.
+A `RateLimiter::for('login', …)` decides what your login route does, but nothing in the source connects the two. A change to such a provider reaches no entry point, and reads `medium` even when you have tests for the limit. `richter:affected-tests` [asks for the full suite](23-full-suite-runs.md#service-providers).
 
 ### Scheduled tasks in a console Kernel
 

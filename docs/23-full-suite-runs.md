@@ -19,7 +19,7 @@ Find the printed reason below. No option turns a reason off, because a wrong "ha
 |---|---|---|
 | `no analysis reads can change test results` | Richter cannot list the tests of a config file, a fixture, `composer.lock` or another file outside `app/`. | See [Changes outside `app/`](26-changes-outside-app.md) |
 | `whose globs match no runnable test` | A listed attribute changed, and its globs match no test that the runner can execute | The reason names each file with the entries whose globs match no test. Correct the globs of those entries in [`tests.tooling_attributes`](29-tune-selection.md#attributes-that-only-a-tool-reads) |
-| `whose effect on tests is not traced` | A route file, `bootstrap/app.php` or a migration changed | Nothing. A route decides what a request test gets, and `RefreshDatabase` runs every migration |
+| `whose effect on tests is not traced` | A route file, `bootstrap/app.php`, a migration or a [service provider](#service-providers) changed | Nothing. A route decides what a request test gets. `RefreshDatabase` runs every migration, and each test that boots the app runs the providers |
 | `lost an include` | The diff removes or rewrites an `include` in a file under `tests/` | Nothing. [The next diff](26-changes-outside-app.md#includes) that keeps the includes is determinable |
 | `the diff deletes file(s) whose class code or a package can still use` | Richter cannot show that nothing reaches the class any more | See [The diff deletes the class](19-troubleshooting.md#a-changed-file-reads-unresolved) |
 | `could not be placed in the graph (UNRESOLVED)` | Nothing that richter follows leads to the changed file | The reason names at most 15 files, and `richter:detect-changes` marks each one. See [A changed file reads UNRESOLVED](19-troubleshooting.md#a-changed-file-reads-unresolved) |
@@ -47,6 +47,10 @@ Richter checks `app/`, `routes/`, `resources/views/`, `database/migrations/`, `b
 
 With `--head` the check is off, because a committed tree cannot hold the file.
 
+## Service providers
+
+Every test that boots the app runs your service providers, and most of those tests do not name them. So a change to a provider under `app/` always asks for the full suite, also when a test names the provider. A change to only comments, formatting or [attributes that only a tool reads](29-tune-selection.md#attributes-that-only-a-tool-reads) does not.
+
 ## Classes the framework builds
 
 Laravel and packages run some app code that no app code calls. A query on a parent model returns child models. `Fortify::createUsersUsing(CreateNewUser::class)` hands a class to a package by name. Richter sees no call there, so it cannot list the tests that run the class.
@@ -57,6 +61,6 @@ A changed class gives this reason when all three are true:
 - the change reaches no entry point, and no test imports a class on the way and uses a member that reaches the change;
 - no other app code builds the class, with `new` or with a static method the class declares.
 
-A test that imports the class and calls the changed method clears the reason. A test that only names its factory does not.
+A test that imports the class and calls the changed method clears the reason. A test that only names its factory does not. A changed service provider gives [its own reason](#service-providers) instead.
 
 Two cases stay unseen. When a test, an entry point or a `new` in app code already reaches a child model, richter does not give this reason. A test that loads the child through its parent is then missed. And a class with nothing from outside the app, such as a plain service, is not checked: richter takes code that nothing reaches as unused.

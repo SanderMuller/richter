@@ -86,7 +86,7 @@ Some members run without their name in the test, such as a boot hook or a relati
 | `frontendTests` | The [frontend specs](#frontend-tests) for your JS runner |
 | `unreferencedEntryPoints` | How many reached entry points no test names |
 | `unresolvedDispatchSites` | Every [dispatch](27-unfollowable-dispatches.md) that blocked this selection, as `{file, line, dispatcher}` |
-| `unreadFiles` | Every [changed file that no analysis reads](26-changes-outside-app.md) and that blocked this selection. Route files, migrations and attributes whose globs match no runnable test are only in `reasons` |
+| `unreadFiles` | Every [changed file that no analysis reads](26-changes-outside-app.md) and that blocked this selection. Route files, migrations, service providers and attributes whose globs match no runnable test are only in `reasons` |
 
 A reason names at most 15 files or dispatches. The last two keys name them all.
 

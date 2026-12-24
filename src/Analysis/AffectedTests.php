@@ -687,16 +687,19 @@ final class AffectedTests
      * A deleted file gets one reason of its own, that names the file once. Its class is unplaced as a
      * whole, so listing every member it had would bury the members a reader can act on.
      *
+     * A changed service provider gets no reason here, deleted or not: {@see UntracedFiles} names it.
+     *
      * @param  array{coverage: array<string, 'analyzed'|'unresolved'>, lowConfidence: bool, ...}  $result
      * @param  list<ChangedFileSymbols>  $changed
      * @return list<string>
      */
     private static function unplacedReasons(array $result, array $changed, ?CodeGraph $graph): array
     {
-        $unresolved = array_keys($result['coverage'], 'unresolved', strict: true);
+        $providers = array_column(array_filter($changed, static fn (ChangedFileSymbols $file): bool => $file->isServiceProvider), 'file');
+        $unresolved = array_diff(array_keys($result['coverage'], 'unresolved', strict: true), $providers);
         // A self-contained component did not lower the confidence, so it is not named.
         $unpinned = $result['lowConfidence']
-            ? array_filter(SelfContainedComponent::withoutComponents($changed, $graph), static fn (ChangedFileSymbols $file): bool => $file->needsCoarseSeed())
+            ? array_filter(SelfContainedComponent::withoutComponents($changed, $graph), static fn (ChangedFileSymbols $file): bool => $file->needsCoarseSeed() && ! $file->isServiceProvider)
             : [];
 
         $deleted = array_column(array_filter($changed, static fn (ChangedFileSymbols $file): bool => $file->isDeletedFile), 'file');
@@ -714,9 +717,9 @@ final class AffectedTests
             $reasons[] = 'changed file(s) could not be placed in the graph (UNRESOLVED): ' . self::renderCapped($unresolved);
         }
 
-        // `lowConfidence` is set from these very members, so an empty list without a deleted file does
-        // not happen in practice. The fallback keeps the veto when it does.
-        if ($members !== '' || ($result['lowConfidence'] && $deleted === [])) {
+        // `lowConfidence` is set from these very members, so an empty list without a deleted file
+        // or a provider does not happen in practice. The fallback keeps the veto when it does.
+        if ($members !== '' || ($result['lowConfidence'] && [...$deleted, ...$providers] === [])) {
             $reasons[] = 'a changed member could not be pinned to a graph node (low confidence): '
                 . ($members === '' ? 'the member could not be named' : $members);
         }

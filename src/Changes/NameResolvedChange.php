@@ -98,6 +98,19 @@ final class NameResolvedChange
     }
 
     /**
+     * Whether the two sides print differently, or cannot be compared. Unlike the line diff, this
+     * sees a changed space inside a string, and no change in an edited comment of a method.
+     *
+     * @param  list<string>  $toolingAttributes  the `richter.tests.tooling_attributes` entries
+     */
+    public static function differs(?string $headSrc, ?string $baseSrc, array $toolingAttributes): bool
+    {
+        $headUnits = $headSrc === null ? null : self::units($headSrc, $toolingAttributes);
+
+        return $headUnits === null || $baseSrc === null || $headUnits !== self::units($baseSrc, $toolingAttributes);
+    }
+
+    /**
      * @param  list<array{line: int, text: string}>  $lines
      * @param  list<array{start: int, end: int}>  $classRanges
      */

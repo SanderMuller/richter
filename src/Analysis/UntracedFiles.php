@@ -5,13 +5,18 @@ namespace SanderMuller\Richter\Analysis;
 use SanderMuller\Richter\Changes\ChangedFileSymbols;
 use SanderMuller\Richter\Changes\MigrationChanges;
 use SanderMuller\Richter\Changes\RouteFileChanges;
+use SanderMuller\Richter\Changes\ServiceProviderChange;
 
 /**
- * Changed files a reader claims but whose effect on tests nothing traces: a route file,
- * `bootstrap/app.php` and a migration. They are read for the guards and columns they lose
+ * Changed files a reader claims but whose effect on tests nothing traces.
+ *
+ * A route file, `bootstrap/app.php` and a migration are read for the guards and columns they lose
  * ({@see RouteFileChanges}, {@see MigrationChanges}), so they never reach the veto of
  * {@see UnreadFileImpact}. They seed nothing either, yet a route's URI or middleware decides what a
  * request test gets, and `RefreshDatabase` runs every migration before the tests run.
+ *
+ * A service provider is analysed as any other class under `app/`, but a test that boots the app runs
+ * it without naming it ({@see ServiceProviderChange}).
  *
  * @internal
  */
@@ -26,10 +31,10 @@ final class UntracedFiles
      */
     public static function reasons(array $changed): array
     {
-        $files = array_values(array_filter(
-            array_map(static fn (ChangedFileSymbols $change): string => $change->file, $changed),
-            static fn (string $file): bool => RouteFileChanges::handles($file) || MigrationChanges::handles($file),
-        ));
+        $files = array_column(array_filter(
+            $changed,
+            static fn (ChangedFileSymbols $change): bool => $change->isServiceProvider || RouteFileChanges::handles($change->file) || MigrationChanges::handles($change->file),
+        ), 'file');
 
         if ($files === []) {
             return [];

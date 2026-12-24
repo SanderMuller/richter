@@ -311,28 +311,28 @@ final class ChangedSymbols
      */
     private static function appPhpChange(string $file, array $hunk, string $head, string $mergeBase, string $prefix, EagerLoadStringChecker $eagerLoadChecker, FeatureGateChecker $featureGateChecker, InertiaPageChecker $inertiaPageChecker, Closure $classSource, array $toolingAttributes): ChangedFileSymbols
     {
-        // A 100%-similarity rename emits no hunks, but the old FQCN disappears — every caller of it
-        // breaks. Never cosmetic: seed the vanished old FQCN directly (head-tree callers still
-        // reference it) and the new FQCN coarsely (a class-level change with no member to pin).
-        if ($hunk['added'] === [] && $hunk['removed'] === [] && $hunk['oldPath'] !== $file) {
-            return new ChangedFileSymbols($file, Fqcn::fromPath($file), [self::coarseClassChange()],
-                cosmeticOnly: false, directSeeds: [Fqcn::fromPath($hunk['oldPath'])]);
-        }
-
+        $isPureRename = $hunk['added'] === [] && $hunk['removed'] === [] && $hunk['oldPath'] !== $file;
         $headSrc = self::headSource($head, $file, $prefix);
-
-        // An unreadable head source (failed `git show` on a diff that *adds* lines, so the file
-        // must exist at head) cannot classify — an empty string would read as cosmetic/additive,
-        // the forbidden falsely-empty "no impact". Seed coarsely instead. A pure deletion
-        // legitimately has no head source and classifies from the base side in classifyFile().
-        if ($headSrc === null && $hunk['added'] !== []) {
-            return new ChangedFileSymbols($file, Fqcn::fromPath($file), [self::coarseClassChange()], cosmeticOnly: false);
-        }
-
         // Use the pre-change path so a rename still resolves the base-side members.
-        return self::classifyFile($file, $headSrc ?? '', self::baseSource($mergeBase, $hunk['oldPath'], $prefix),
-            ['added' => $hunk['added'], 'removed' => $hunk['removed']],
-            $eagerLoadChecker, $featureGateChecker, $inertiaPageChecker, isNew: $hunk['isNew'], classSource: $classSource, toolingAttributes: $toolingAttributes, isDeleted: $headSrc === null);
+        $baseSrc = $isPureRename ? null : self::baseSource($mergeBase, $hunk['oldPath'], $prefix);
+
+        $change = match (true) {
+            // A 100%-similarity rename emits no hunks, but the old FQCN disappears — every caller of it
+            // breaks. Never cosmetic: seed the vanished old FQCN directly (head-tree callers still
+            // reference it) and the new FQCN coarsely (a class-level change with no member to pin).
+            $isPureRename => new ChangedFileSymbols($file, Fqcn::fromPath($file), [self::coarseClassChange()],
+                cosmeticOnly: false, directSeeds: [Fqcn::fromPath($hunk['oldPath'])]),
+            // An unreadable head source (failed `git show` on a diff that *adds* lines, so the file
+            // must exist at head) cannot classify — an empty string would read as cosmetic/additive,
+            // the forbidden falsely-empty "no impact". Seed coarsely instead. A pure deletion
+            // legitimately has no head source and classifies from the base side in classifyFile().
+            $headSrc === null && $hunk['added'] !== [] => new ChangedFileSymbols($file, Fqcn::fromPath($file), [self::coarseClassChange()], cosmeticOnly: false),
+            default => self::classifyFile($file, $headSrc ?? '', $baseSrc,
+                ['added' => $hunk['added'], 'removed' => $hunk['removed']],
+                $eagerLoadChecker, $featureGateChecker, $inertiaPageChecker, isNew: $hunk['isNew'], classSource: $classSource, toolingAttributes: $toolingAttributes, isDeleted: $headSrc === null),
+        };
+
+        return ServiceProviderChange::mark($change, $headSrc, $baseSrc, $classSource, $toolingAttributes);
     }
 
     /**
