@@ -5,6 +5,23 @@ All notable changes to `sandermuller/richter` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.92.2 - 2026-12-24
+
+### Changed
+
+- Reworded the `richter:affected-tests` reasons, so update scripts that match them (#26).
+- Moved the graph cache to format 43, so the first run rebuilds the graph (#27).
+
+### Fixed
+
+- Fixed unfollowable dispatches after a test of the job list, such as `if ($jobs === [])` (#26).
+- Fixed unfollowable dispatches of a job built in the same closure (#26).
+- Fixed a dispatch naming the wrong job after `[&$job]` let other code replace it (#26).
+- Fixed a renamed enum case selecting the tests of every other case, [unless code can still reach it](https://sandermuller.github.io/richter/selection-rules#a-removed-or-renamed-enum-case) (#26).
+- Fixed long reasons: each file appears once, and deleted files get their own (#26).
+
+**Full Changelog**: https://github.com/SanderMuller/richter/compare/v0.92.1...v0.92.2
+
 ## v0.92.1 - 2026-12-21
 
 ## Fixed
