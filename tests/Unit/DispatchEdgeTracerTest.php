@@ -972,6 +972,54 @@ final class DispatchEdgeTracerTest extends TestCase
         yield 'the scope handed out by name' => ["\$chain[] = new ImportJob();\n\$seen = compact('chain');"];
         yield 'a keyed write twice, so the last one wins and the first is not in it' => ["\$chain[0] = new ImportJob();\n\$chain[0] = new ArchiveJob();"];
         yield 'a second read the proof did not account for' => ["\$chain[] = new ImportJob();\n\$copy = \$chain;"];
+        yield 'a comparison with something other than an empty array' => ["\$chain[] = new ImportJob();\nif (\$chain === \$other = [\$mystery]) { return; }"];
+        yield 'an imported count() that is not the one of PHP' => ["\$chain[] = new ImportJob();\nif (size(\$chain) === 0) { return; }"];
+        yield 'an emptiness test beside a mutation' => ["\$chain[] = new ImportJob();\nif (\$chain === []) { return; }\narray_push(\$chain, \$mystery);"];
+    }
+
+    /** @return Iterator<string, array{string}> */
+    public static function emptinessTests(): Iterator
+    {
+        yield 'an identity with an empty array' => ['$chain === []'];
+        yield 'the array on the right' => ['[] !== $chain'];
+        yield 'a loose comparison' => ['$chain == []'];
+        yield 'empty()' => ['empty($chain)'];
+        yield 'a negation' => ['! $chain'];
+        yield 'count()' => ['count($chain) === 0'];
+    }
+
+    #[Test]
+    #[DataProvider('emptinessTests')]
+    public function a_list_tested_for_emptiness_before_its_dispatch_is_followed(string $test): void
+    {
+        $body = "\$chain = [];\nforeach (\$this->items as \$item) { \$chain[] = new ImportJob(\$item); }\nif ({$test}) { return; }\nBus::batch(\$chain)->dispatch();";
+        $uses = "use App\Jobs\ImportJob;\nuse Illuminate\Support\Facades\Bus;";
+
+        $this->assertSame(0, $this->unresolved($body, $uses));
+        $this->assertContains('App\Jobs\ImportJob::handle', array_column($this->edges($body, $uses), 'target'));
+    }
+
+    /** @return Iterator<string, array{string, int}> */
+    public static function jobsBuiltInAClosure(): Iterator
+    {
+        yield 'built, read and dispatched in one closure' => ['$this->action(function (): void { if (! $this->ready) { return; } $job = new ImportJob(); $total = $job->query()->count(); dispatch($job); $this->log($job::limit()); });', 0];
+        yield 'in a closure inside a closure' => ['$this->action(function (): void { $this->each(function (): void { $job = new ImportJob(); dispatch($job); }); });', 0];
+        yield 'captured by an inner closure' => ['$this->action(function (): void { $job = new ImportJob(); $this->later(fn () => dispatch($job)); });', 0];
+        yield 'as a chain item' => ['$this->action(function (): void { $job = new ImportJob(); Bus::chain([$job]); });', 0];
+        yield 'built in a branch of the closure' => ['$this->action(function (): void { if ($this->flag) { $job = new ImportJob(); } dispatch($job); });', 1];
+        yield 'dispatched above the binding' => ['$this->action(function (): void { dispatch($job); $job = new ImportJob(); });', 1];
+        yield 'rebound in the closure' => ['$this->action(function (): void { $job = new ImportJob(); $job = $this->next; dispatch($job); });', 1];
+        yield 'captured by reference' => ['$this->action(function () use (&$job): void { $job = new ImportJob(); dispatch($job); });', 1];
+        yield 'rebound by an inner closure' => ['$this->action(function (): void { $job = new ImportJob(); $this->each(function () use (&$job): void { $job = $this->next; }); dispatch($job); });', 1];
+        yield 'dispatched in another closure' => ['$this->action(function (): void { $job = new ImportJob(); }); $this->action(function (): void { dispatch($job); });', 1];
+        yield 'an extract() in the closure' => ['$this->action(function (): void { $job = new ImportJob(); extract($this->overrides); dispatch($job); });', 1];
+    }
+
+    #[Test]
+    #[DataProvider('jobsBuiltInAClosure')]
+    public function a_job_built_and_dispatched_in_one_closure_is_followed(string $body, int $expected): void
+    {
+        $this->assertSame($expected, $this->unresolved($body, "use App\Jobs\ImportJob;\nuse Illuminate\Support\Facades\Bus;"));
     }
 
     #[Test]
@@ -979,7 +1027,7 @@ final class DispatchEdgeTracerTest extends TestCase
     public function an_unprovable_accumulator_stays_unfollowable(string $middle): void
     {
         $body = "\$chain = [];\n{$middle}\nBus::chain(\$chain)->dispatch();";
-        $uses = "use App\Jobs\ImportJob;\nuse Illuminate\Support\Facades\Bus;";
+        $uses = "use App\Jobs\ImportJob;\nuse Illuminate\Support\Facades\Bus;\nuse function App\Support\count as size;";
 
         $this->assertSame(1, $this->unresolved($body, $uses));
     }

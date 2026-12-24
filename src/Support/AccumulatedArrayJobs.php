@@ -7,9 +7,17 @@ use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Expr\ArrayDimFetch;
 use PhpParser\Node\Expr\Assign;
+use PhpParser\Node\Expr\BinaryOp\Equal;
+use PhpParser\Node\Expr\BinaryOp\Identical;
+use PhpParser\Node\Expr\BinaryOp\NotEqual;
+use PhpParser\Node\Expr\BinaryOp\NotIdentical;
+use PhpParser\Node\Expr\BooleanNot;
 use PhpParser\Node\Expr\Closure;
+use PhpParser\Node\Expr\Empty_;
+use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\FunctionLike;
+use PhpParser\Node\Name;
 use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\Node\Stmt\Expression;
 use PhpParser\NodeFinder;
@@ -39,6 +47,10 @@ use PhpParser\NodeVisitorAbstract;
  * of an append whose value is provable, or the read that dispatches it. One mention that is none of those
  * and the name is not provable, whatever that mention does. That is what makes `array_push()`, a keyed
  * write, an alias, and a second read all fail closed without needing to be enumerated.
+ *
+ * One kind of mention is left out of the count: a test of whether the array is empty, such as
+ * `if ($chain === [])` before the dispatch. It reads the array by value, so it cannot change it
+ * ({@see emptinessTestsIn()}).
  *
  * ## What an append may hold
  *
@@ -180,7 +192,7 @@ final class AccumulatedArrayJobs
                 // Counted over the WHOLE scope subtree, nested scopes included: a nested closure that
                 // captures this name by reference can append to it, so those mentions have to keep
                 // rejecting. For the method scope this is identical to the pre-scope count.
-                if (self::occurrencesIn($scope, $name) !== 1 + $appends['count'] + 1) {
+                if (self::occurrencesIn($scope, $name) - self::emptinessTestsIn($scope, $name) !== 1 + $appends['count'] + 1) {
                     continue;
                 }
 
@@ -256,6 +268,31 @@ final class AccumulatedArrayJobs
             [$scope],
             static fn (Node $node): bool => $node instanceof Variable && $node->name === $name,
         ));
+    }
+
+    /**
+     * The mentions of a name that only ask whether the array is empty: a comparison with `[]`,
+     * `empty($chain)`, `! $chain` and `count($chain)`. None of them can change the array or hand it on.
+     *
+     * @param  FunctionLike  $scope
+     */
+    private static function emptinessTestsIn(Node $scope, string $name): int
+    {
+        $isName = static fn (?Node $node): bool => $node instanceof Variable && $node->name === $name;
+        $isEmptyArray = static fn (Node $node): bool => $node instanceof Array_ && $node->items === [];
+
+        return count(new NodeFinder()->find([$scope], static fn (Node $node): bool => match (true) {
+            $node instanceof Identical, $node instanceof NotIdentical, $node instanceof Equal, $node instanceof NotEqual => ($isName($node->left) && $isEmptyArray($node->right)) || ($isEmptyArray($node->left) && $isName($node->right)),
+            $node instanceof Empty_, $node instanceof BooleanNot => $isName($node->expr),
+            // The resolved name, so an imported `App\Support\count()` is not taken for PHP's own.
+            $node instanceof FuncCall => $node->name instanceof Name
+                && AppFiles::resolveName($node->name) === 'count'
+                && ! $node->isFirstClassCallable()
+                && count($node->getArgs()) === 1
+                && ! $node->getArgs()[0]->unpack
+                && $isName($node->getArgs()[0]->value),
+            default => false,
+        }));
     }
 
     /**
