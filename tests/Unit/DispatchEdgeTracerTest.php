@@ -957,7 +957,7 @@ final class DispatchEdgeTracerTest extends TestCase
      * selection omits, so each of these fails closed — and none of them is visible to the write counting
      * {@see LocallyConstructedJobs} does, which is why the proof is stated over occurrences instead.
      *
-     * @return Iterator<string, array{string}>
+     * @return Iterator<string, array{0: string, 1?: string}>
      */
     public static function unprovableAccumulators(): Iterator
     {
@@ -973,7 +973,8 @@ final class DispatchEdgeTracerTest extends TestCase
         yield 'a keyed write twice, so the last one wins and the first is not in it' => ["\$chain[0] = new ImportJob();\n\$chain[0] = new ArchiveJob();"];
         yield 'a second read the proof did not account for' => ["\$chain[] = new ImportJob();\n\$copy = \$chain;"];
         yield 'a comparison with something other than an empty array' => ["\$chain[] = new ImportJob();\nif (\$chain === \$other = [\$mystery]) { return; }"];
-        yield 'an imported count() that is not the one of PHP' => ["\$chain[] = new ImportJob();\nif (size(\$chain) === 0) { return; }"];
+        yield 'an imported count() that is not the one of PHP' => ["\$chain[] = new ImportJob();\nif (size(\$chain) === 0) { return; }", 'use function App\Support\count as size;'];
+        yield 'an imported count() under its own name' => ["\$chain[] = new ImportJob();\nif (count(\$chain) === 0) { return; }", 'use function App\Support\count;'];
         yield 'an emptiness test beside a mutation' => ["\$chain[] = new ImportJob();\nif (\$chain === []) { return; }\narray_push(\$chain, \$mystery);"];
     }
 
@@ -1011,6 +1012,7 @@ final class DispatchEdgeTracerTest extends TestCase
         yield 'rebound in the closure' => ['$this->action(function (): void { $job = new ImportJob(); $job = $this->next; dispatch($job); });', 1];
         yield 'captured by reference' => ['$this->action(function () use (&$job): void { $job = new ImportJob(); dispatch($job); });', 1];
         yield 'rebound by an inner closure' => ['$this->action(function (): void { $job = new ImportJob(); $this->each(function () use (&$job): void { $job = $this->next; }); dispatch($job); });', 1];
+        yield 'handed out by reference in an array' => ['$this->action(function (): void { $job = new ImportJob(); event("creating", [&$job]); dispatch($job); });', 1];
         yield 'dispatched in another closure' => ['$this->action(function (): void { $job = new ImportJob(); }); $this->action(function (): void { dispatch($job); });', 1];
         yield 'an extract() in the closure' => ['$this->action(function (): void { $job = new ImportJob(); extract($this->overrides); dispatch($job); });', 1];
     }
@@ -1024,10 +1026,10 @@ final class DispatchEdgeTracerTest extends TestCase
 
     #[Test]
     #[DataProvider('unprovableAccumulators')]
-    public function an_unprovable_accumulator_stays_unfollowable(string $middle): void
+    public function an_unprovable_accumulator_stays_unfollowable(string $middle, string $import = ''): void
     {
         $body = "\$chain = [];\n{$middle}\nBus::chain(\$chain)->dispatch();";
-        $uses = "use App\Jobs\ImportJob;\nuse Illuminate\Support\Facades\Bus;\nuse function App\Support\count as size;";
+        $uses = "use App\Jobs\ImportJob;\nuse Illuminate\Support\Facades\Bus;\n{$import}";
 
         $this->assertSame(1, $this->unresolved($body, $uses));
     }

@@ -437,6 +437,8 @@ final class LocallyConstructedJobs
                     ...($node->keyVar instanceof Expr ? self::assignedVariables($node->keyVar) : []),
                     ...self::assignedVariables($node->valueVar),
                 ]),
+                // `[&$job]` hands out the variable itself, so whoever gets the array can write it.
+                $node instanceof ArrayItem && $node->byRef => array_map($count, self::assignedVariables($node->value)),
                 // Every parameter, not only the method's: a closure's `$job` parameter shadows the
                 // outer `$job`, and a dispatch inside the closure sends whatever its caller passes.
                 $node instanceof Param => array_map($count, [$node->var]),
