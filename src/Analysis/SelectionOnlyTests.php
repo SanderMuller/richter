@@ -11,7 +11,7 @@ namespace SanderMuller\Richter\Analysis;
  * - A test that runs `scramble:export` or `scramble:analyze` reads every route under Scramble's API
  *   path, and the controllers, requests and resources behind them.
  *
- * A regex scan, like the rest of the index.
+ * A regex scan.
  *
  * @internal
  */

@@ -2,6 +2,7 @@
 
 namespace SanderMuller\Richter\Tests\Feature;
 
+use Illuminate\Support\Facades\Artisan;
 use PHPUnit\Framework\Attributes\Test;
 use SanderMuller\Richter\Tests\Support\SelectsForWrittenCode;
 use SanderMuller\Richter\Tests\TestCase;
@@ -9,7 +10,8 @@ use SanderMuller\Richter\Tests\TestCase;
 /**
  * A many-to-many relation with `->using(Membership::class)` saves and deletes a `Membership` when it
  * attaches, updates or detaches a row. That runs the event handlers and observers of `Membership`,
- * and neither the code nor the test names the class. A change to what they call selects both.
+ * and neither the code nor the test names the class. A change to what they call selects the tests that
+ * write through the relation.
  */
 final class PivotEventSelectionTest extends TestCase
 {
@@ -30,6 +32,13 @@ final class PivotEventSelectionTest extends TestCase
         'CreateRelatedOnNewLine' => ["\$club->members()\n    ->create()", true],
         'FactoryAttached' => ['Club::factory()->hasAttached(Member::factory())->create()', true],
         'FactoryHas' => ['Club::factory()->has(Member::factory())->create()', true],
+        'FactoryHasOnNewLine' => ["Club::factory()\n    ->has(\n        Member::factory()->count(3)\n    )", true],
+        'FactoryHasQualified' => ['Club::factory()->has(\App\Models\Clubs\Member::factory())', true],
+        'FactoryHasNamed' => ['Club::factory()->has(factory: Member::factory())', true],
+        'FactoryHasVariable' => ['$members = Member::factory(); Club::factory()->has($members)', true],
+        'FactoryHasOther' => ["\$response->has('name')", false],
+        'UpdatePivot' => ["\$club->members->first()->pivot->update(['role' => 'a'])", true],
+        'ForceCreate' => ['$club->members()->forceCreate([])', true],
         'FactoryMagicHas' => ['Club::factory()->hasMembers(2)->create()', true],
         'FactoryState' => ['Club::factory()->withOwner()->create()', true],
         'FactoryStateThroughState' => ['Club::factory()->founded()->create()', true],
@@ -156,6 +165,17 @@ final class PivotEventSelectionTest extends TestCase
     }
 
     #[Test]
+    public function explain_shortens_the_list_of_calls_that_write_the_pivot(): void
+    {
+        $this->write('tests/Feature/Clubs/ReadTest.php', "<?php\nuse App\\Models\\Clubs\\Club;\nit('reads', fn (Club \$club) => \$club->members()->count());\n");
+        $this->changeForget();
+
+        Artisan::call('richter:affected-tests', ['--explain' => 'tests/Feature/Clubs/ReadTest.php']);
+
+        $this->assertMatchesRegularExpression('/Club \(it has a relation with a pivot class the change involves\), but uses no member that writes the pivot: (?:[^,\n]+, ){15}…/', Artisan::output());
+    }
+
+    #[Test]
     public function a_factory_that_always_attaches_selects_each_test_that_builds_its_model(): void
     {
         $this->write('database/factories/Clubs/MemberFactory.php', <<<'PHP'
@@ -198,6 +218,20 @@ final class PivotEventSelectionTest extends TestCase
     }
 
     #[Test]
+    public function a_pivot_class_in_place_of_the_table_counts_as_one_after_using(): void
+    {
+        foreach (['Club', 'Member'] as $model) {
+            $source = (string) file_get_contents(base_path("app/Models/Clubs/{$model}.php"));
+            $this->write("app/Models/Clubs/{$model}.php", str_replace(['->using(Membership::class)', '::class)'], ['', '::class, Membership::class)'], $source));
+        }
+
+        $this->writeActions();
+        $this->changeForget();
+
+        $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/Clubs/JoinClubTest.php', 'tests/Feature/Clubs/LeaveClubTest.php', 'tests/Feature/Clubs/RegisterMemberTest.php'], 'reasons' => []], $this->select());
+    }
+
+    #[Test]
     public function an_observer_method_selects_the_actions_whose_write_fires_its_event(): void
     {
         $this->writeActions();
@@ -228,6 +262,63 @@ final class PivotEventSelectionTest extends TestCase
         $this->change(['app/Models/Clubs/MembershipObserver.php' => [str_replace("'left'", "'gone'", $observer), $observer]]);
 
         $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/Clubs/LeaveClubTest.php'], 'reasons' => []], $this->select());
+    }
+
+    #[Test]
+    public function a_change_that_a_replaced_eloquent_method_of_a_pivot_calls_selects_the_actions_that_write_it(): void
+    {
+        $this->writeActions();
+        $this->write('app/Models/Clubs/Membership.php', <<<'PHP'
+            <?php
+            namespace App\Models\Clubs;
+
+            use Illuminate\Database\Eloquent\Relations\Pivot;
+
+            final class Membership extends Pivot
+            {
+                public function save(array $options = []): bool
+                {
+                    MembershipCache::forget($this);
+
+                    return parent::save($options);
+                }
+            }
+            PHP);
+        $this->changeForget();
+
+        $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/Clubs/JoinClubTest.php', 'tests/Feature/Clubs/LeaveClubTest.php', 'tests/Feature/Clubs/RegisterMemberTest.php'], 'reasons' => []], $this->select());
+    }
+
+    #[Test]
+    public function a_changed_pivot_method_is_not_determinable_because_a_loaded_pivot_can_run_it_unseen(): void
+    {
+        $this->writeActions();
+        $this->write('app/Models/Clubs/PromoteMember.php', "<?php\nnamespace App\\Models\\Clubs;\n\nfinal class PromoteMember\n{\n    public function execute(Club \$club): void\n    {\n        \$club->members->first()->pivot->update(['role' => 'owner']);\n    }\n}\n");
+        $this->changeSave();
+
+        $this->assertSame(2, $this->select()['exit']);
+    }
+
+    private function changeSave(): void
+    {
+        $pivot = <<<'PHP'
+            <?php
+            namespace App\Models\Clubs;
+
+            use Illuminate\Database\Eloquent\Relations\Pivot;
+
+            final class Membership extends Pivot
+            {
+                public function save(array $options = []): bool
+                {
+                    logger('saved');
+
+                    return parent::save($options);
+                }
+            }
+            PHP;
+
+        $this->change(['app/Models/Clubs/Membership.php' => [str_replace("'saved'", "'stored'", $pivot), $pivot]]);
     }
 
     private function writeActions(): void

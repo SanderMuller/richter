@@ -239,6 +239,23 @@ final class TestSupportUsers
     }
 
     /**
+     * The files that name an entry point, plus those that run it without naming it. The users of a support
+     * file that names it take its place, because a test in the list would hide them. When they cannot be
+     * listed, only the support files are returned, so that the selection is not determinable.
+     *
+     * @param  list<string>  $naming
+     * @param  list<string>  $unnamed
+     * @return list<string>
+     */
+    public function withUnnamed(array $naming, array $unnamed): array
+    {
+        $tests = $naming === [] || TestReferenceIndex::runnableOnly($naming) !== [] ? $naming : $this->runnableUsersOf($naming) ?? [];
+        $unlisted = $tests === [] ? [...$naming, ...array_diff($unnamed, TestReferenceIndex::runnableOnly($unnamed))] : [];
+
+        return $unlisted === [] ? [...$tests, ...$unnamed] : array_values($unlisted);
+    }
+
+    /**
      * Why {@see runnableUsersOf()} gives no tests for the files: the first file it could not
      * follow, or else that nothing is seen to use them. Ask only when it gives none.
      *

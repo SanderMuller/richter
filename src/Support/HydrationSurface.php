@@ -97,7 +97,7 @@ final class HydrationSurface
 
     /**
      * The `casts` and `eloquent-class` edges, plus one `hydrates` edge from each relation method to
-     * each piece of the hydration surface of the model it returns.
+     * each piece of the hydration surface of the model it returns and of its pivot class.
      *
      * @param  list<array{source: string, target: string, type: string}>  $relationEdges  the `relation-to-model` edges
      * @return list<array{source: string, target: string, type: string}>
@@ -135,8 +135,7 @@ final class HydrationSurface
 
     /**
      * The `hydrates` edges of a method that builds the model itself, as `Post::find()` does: to the
-     * hydration surface, and to the members that run of the custom query builder and collection, as
-     * for a relation.
+     * hydration surface and to {@see eloquentMembersOf()}.
      *
      * @return list<array{source: string, target: string, type: string}>
      */
@@ -149,7 +148,7 @@ final class HydrationSurface
 
     /**
      * The observer methods that run with no call to trace. Loading a relation fires `retrieved` on the
-     * model it returns. A write through the relation is drawn from the method that writes
+     * model it returns. Its pivot class gets the same edge, although Eloquent fires no `retrieved` there. A write through the relation is drawn from the method that writes
      * ({@see ModelWrites}). A model's factory node (`X::factory`) links to the create and save handlers,
      * because the factory saves the model. A factory never fires `deleting` or `forceDeleting`.
      *
@@ -216,7 +215,8 @@ final class HydrationSurface
     }
 
     /**
-     * The members that Eloquent runs of the classes in {@see eloquentClassesOf()}.
+     * The members that Eloquent runs of the classes in {@see eloquentClassesOf()}. Of a class that does
+     * not load, only the constructor.
      *
      * @return list<string>
      */
@@ -241,7 +241,8 @@ final class HydrationSurface
      * What runs of a custom collection or query builder when no code names one of its methods: its
      * constructor, and each package method that the class, an app parent or a trait replaces, under its
      * own name or an alias. The class node would also reach each method that the class adds. The `hook`
-     * edges of {@see FrameworkHooks} give the same methods, one hop further from the model.
+     * edges of {@see FrameworkHooks} do not replace this: they leave out what a parent or a trait gives
+     * a class that no app code builds.
      *
      * @return list<string>
      */
@@ -259,7 +260,7 @@ final class HydrationSurface
                 $members[] = "{$fqcn}::{$method}";
             }
 
-            $aliases = class_exists($fqcn) || trait_exists($fqcn) ? new ReflectionClass($fqcn)->getTraitAliases() : [];
+            $aliases = LoadableClass::isClassOrTrait($fqcn) ? new ReflectionClass($fqcn)->getTraitAliases() : [];
             array_push($members, ...array_values(array_intersect_key($aliases, array_flip($packageMethods))));
         }
 

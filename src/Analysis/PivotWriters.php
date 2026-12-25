@@ -2,7 +2,6 @@
 
 namespace SanderMuller\Richter\Analysis;
 
-use Illuminate\Database\Eloquent\Relations\Concerns\AsPivot;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr\MethodCall;
@@ -14,6 +13,7 @@ use PhpParser\Node\Stmt\ClassLike;
 use PhpParser\NodeFinder;
 use SanderMuller\Richter\Graph\CodeGraph;
 use SanderMuller\Richter\Support\AppFiles;
+use SanderMuller\Richter\Support\ParentClasses;
 use SanderMuller\Richter\Tracers\FactoryModels;
 use SanderMuller\Richter\Tracers\ModelWrites;
 use Symfony\Component\Finder\Finder;
@@ -27,8 +27,6 @@ use Symfony\Component\Finder\Finder;
  * look for: `->attach` and its kin, a call such as `->members()->create`, and the factory calls that
  * attach.
  *
- * A factory state that attaches counts by its own name, and so does a state that calls such a state.
- *
  * @internal
  */
 final class PivotWriters
@@ -36,13 +34,7 @@ final class PivotWriters
     /** @var list<array{factory: string, method: string, calls: list<string>}>|null each factory method, and the methods its body calls */
     private ?array $factoryMethods = null;
 
-    public function __construct(private readonly CodeGraph $graph, private readonly ?string $factories = null) {}
-
-    /** Laravel's `Pivot`, or a model with its trait. */
-    public static function isPivot(string $class): bool
-    {
-        return class_exists($class) && in_array(AsPivot::class, class_uses_recursive($class), strict: true);
-    }
+    public function __construct(private readonly CodeGraph $graph) {}
 
     /**
      * Each model on either side of a relation that holds one of the pivots, with the names a test
@@ -82,7 +74,7 @@ final class PivotWriters
      */
     private function writesThrough(string $relation, array $models): array
     {
-        $calls = ['->hasAttached', '->has' . ucfirst($relation)];
+        $calls = ['->hasAttached', '->has' . ucfirst($relation), '->pivot->save', '->pivot->update', '->pivot->delete'];
 
         foreach (array_keys(ModelWrites::ON_PIVOT) as $method) {
             $calls[] = "->{$method}";
@@ -93,8 +85,11 @@ final class PivotWriters
             $calls[] = "->{$relation}()->{$method}";
         }
 
-        // `->has(Member::factory())` finds the relation by the name of the model.
-        foreach ($models as $model) {
+        // `->has(Member::factory())` finds the relation by the name of the model. A child counts, and so
+        // does a factory in a variable.
+        $calls[] = '->has($';
+
+        foreach ([...$models, ...ParentClasses::descendantsOf($models, $this->graph->parentClasses())] as $model) {
             $calls[] = '->has(' . class_basename($model);
             $calls[] = '->has(' . class_basename($model) . 'Factory';
         }
@@ -144,7 +139,7 @@ final class PivotWriters
             return $this->factoryMethods;
         }
 
-        $directory = $this->factories ?? base_path('database/factories');
+        $directory = base_path('database/factories');
         $finder = new NodeFinder();
         $methods = [];
 

@@ -2,6 +2,7 @@
 
 namespace SanderMuller\Richter\Analysis;
 
+use PhpParser\Node\Stmt\Class_;
 use PhpParser\Node\Stmt\ClassLike;
 use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\NodeFinder;
@@ -9,6 +10,10 @@ use SanderMuller\Richter\Changes\ChangedFileSymbols;
 use SanderMuller\Richter\Graph\CodeGraph;
 use SanderMuller\Richter\Support\AppFiles;
 use SanderMuller\Richter\Support\AppNamespace;
+use SanderMuller\Richter\Support\FrameworkHooks;
+use SanderMuller\Richter\Support\ParentClasses;
+use SanderMuller\Richter\Support\RelationIndex;
+use SanderMuller\Richter\Tracers\ModelWrites;
 
 /**
  * A changed class that the framework or a package can build, while the change reaches no entry
@@ -99,7 +104,7 @@ final class FrameworkBuiltClasses
      */
     private static function isReached(ChangedFileSymbols $file, array $seeds, array $entryPoints, TestReferenceIndex $tests, CodeGraph $graph, MiddlewareGroupFindings $groups, UntracedUses $uses): bool
     {
-        $callers = $graph->callersOf($seeds, self::MAX_DEPTH, ImpactAnalyzer::SELECTION_EXCLUDED_EDGE_TYPES, ImpactAnalyzer::SELECTION_FREE_EDGE_TYPES);
+        $callers = $graph->callersOf($seeds, self::MAX_DEPTH, [...ImpactAnalyzer::SELECTION_EXCLUDED_EDGE_TYPES, ...self::partialEdgeTypes($file->fqcn, $graph)], ImpactAnalyzer::SELECTION_FREE_EDGE_TYPES);
         $nodes = [...$seeds, ...array_column($callers, 'node')];
         $classes = [$file->fqcn => true];
 
@@ -129,6 +134,28 @@ final class FrameworkBuiltClasses
 
             return ($names === null ? $importing : $tests->testsMentioning($importing, $names)) !== [];
         });
+    }
+
+    /**
+     * The edge types that show one way to the class while others can stay unseen, so they lift no veto.
+     *
+     * - `builds-self`: a call of an inherited `Thing::make()` says nothing about `Thing::collection()`.
+     * - `model-write` to a pivot class: `$member->pivot->update()` names no relation, and is not found.
+     * - `hook` to a class with a child that no app code builds: `new PostResource()` says nothing about
+     *   the `CommentResource` that `CommentResource::collection()` builds.
+     *
+     * @return list<string>
+     */
+    private static function partialEdgeTypes(string $fqcn, CodeGraph $graph): array
+    {
+        $children = ParentClasses::descendantsOf([$fqcn], $graph->parentClasses());
+        $isUnbuilt = static fn (string $child): bool => ! self::appBuilds($child, $graph) && (! self::classAt($child) instanceof Class_ || ! self::classAt($child)->isAbstract());
+
+        return [
+            FrameworkHooks::BUILDS_SELF,
+            ...RelationIndex::isPivot($fqcn) ? [ModelWrites::EDGE_TYPE] : [],
+            ...array_any($children, $isUnbuilt) ? ['hook'] : [],
+        ];
     }
 
     private static function isEntryPointNode(string $node): bool

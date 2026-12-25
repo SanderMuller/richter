@@ -562,10 +562,9 @@ final class AffectedTests
         // caller never references an entry point. {@see classesToMatch()} says why the downstream
         // direction is not here. A test that builds the class through its factory, or uses a support
         // file that names it, counts too. Where the change is to known members, a class counts for
-        // the tests that use one of them ({@see ImportAxis}). A model counts for the methods of its
-        // custom query builder and collection, and so does a model with a relation to it. A model with a
-        // many-to-many relation counts for the events of the pivot class. A class that extends one of
-        // these runs what it inherits, so it counts the same way.
+        // the tests that use one of them ({@see ImportAxis}). Models that run the change through a
+        // custom query builder, a collection or a pivot class count too
+        // ({@see ReachedMembers::modelsRunning()}), and so does a class that extends one of these.
         $classesConsidered = self::classesToMatch($result, ToolingAttributes::withoutAttributeOnlyFiles($changed), array_map(Fqcn::fromPath(...), array_keys($unread['readers'])));
         // Which members reach the change is only known when the graph shows every way to it. With a
         // reason against that, every import counts: a user may still run this selection.

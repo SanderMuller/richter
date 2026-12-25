@@ -233,8 +233,8 @@ final class GraphCache
      * collection, and no longer to their class nodes. A 43 entry selects the tests of the model for
      * each method of the builder, and it lacks the edges to a package method that a parent of the
      * builder replaces. Code that builds an object with `new` also links to `handle()`, `__invoke()`
-     * and the inherited package methods of the object, and a static method to the constructor of its
-     * own class. A relation links to the class that its `->using()` names, and code that writes a row
+     * and the inherited package methods of the object, and a static method that builds its own class
+     * links to its constructor. A relation links to the class that its `->using()` names, and code that writes a row
      * of such a relation links to the events of that class. A 43 entry misses the tests of all that code.
      */
     private const int FORMAT_VERSION = 44;

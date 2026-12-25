@@ -55,7 +55,8 @@ trait SelectsForWrittenCode
             $file = base_path($directory . str_replace('\\', '/', substr($class, strlen($namespace))) . '.php');
 
             if (str_starts_with($class, $namespace) && is_file($file)) {
-                require_once $file;
+                // As Composer does: a class that fails to load fails again on the next question.
+                include $file;
             }
         };
 

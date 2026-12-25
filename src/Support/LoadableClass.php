@@ -33,4 +33,14 @@ final class LoadableClass
             return self::$loadable[$fqcn] = false;
         }
     }
+
+    /** @phpstan-assert-if-true class-string $fqcn */
+    public static function isClassOrTrait(string $fqcn): bool
+    {
+        try {
+            return self::exists($fqcn) || trait_exists($fqcn);
+        } catch (Throwable) {
+            return false;
+        }
+    }
 }

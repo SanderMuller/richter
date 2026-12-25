@@ -5,6 +5,7 @@ namespace SanderMuller\Richter\Support;
 use ReflectionClass;
 use ReflectionMethod;
 use SanderMuller\Richter\Tracers\ClassHierarchyTracer;
+use SanderMuller\Richter\Tracers\ModelWrites;
 use Throwable;
 
 /**
@@ -25,6 +26,9 @@ use Throwable;
  */
 final class FrameworkHooks
 {
+    /** From a static method that a class inherits to the constructor of that class, which the method can run. */
+    public const string BUILDS_SELF = 'builds-self';
+
     /** The methods a package calls by convention, with no interface that declares them. */
     private const array BY_CONVENTION = ['handle', '__invoke'];
 
@@ -52,7 +56,39 @@ final class FrameworkHooks
     }
 
     /**
-     * For each class that app code builds with `new`: the methods a package calls by convention, and
+     * The edges, with the constructor that a static method runs when a class inherits the method: with
+     * `new static()` in `make()` of a parent or a trait, `CountStep::make()` builds a `CountStep`. An edge
+     * to the constructor of the trait itself goes, because no such object exists.
+     *
+     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>, abstract?: array<string, list<string>>}>  $inheritance
+     * @param  list<array{source: string, target: string, type: string}>  $edges
+     * @return list<array{source: string, target: string, type: string}>
+     */
+    public static function inheritedConstructors(array $inheritance, array $edges): array
+    {
+        $building = [];
+
+        foreach ($edges as $edge) {
+            if ($edge['type'] === 'constructs' && $edge['target'] === strstr($edge['source'], '::', before_needle: true) . '::__construct') {
+                $building[$edge['source']] = substr((string) strrchr($edge['source'], ':'), 1);
+            }
+        }
+
+        $methods = array_flip($building);
+        $calls = array_filter($edges, static fn (array $edge): bool => isset($methods[substr((string) strrchr($edge['target'], ':'), 1)]) || $edge['type'] === 'uses-trait' || $edge['type'] === 'declares');
+        $edges = array_filter($edges, static fn (array $edge): bool => ! isset($building[$edge['source']]) || $edge['type'] !== 'constructs' || LoadableClass::exists(substr($edge['target'], 0, -strlen('::__construct'))));
+
+        foreach ($building === [] ? [] : ClassHierarchyTracer::inheritedEdgesFor($inheritance, array_values($calls)) as $inherited) {
+            if (isset($building[$inherited['target']]) && $inherited['type'] === 'inherits') {
+                $edges[] = ['source' => $inherited['source'], 'target' => strstr($inherited['source'], '::', before_needle: true) . '::__construct', 'type' => self::BUILDS_SELF];
+            }
+        }
+
+        return array_values($edges);
+    }
+
+    /**
+     * For each class that app code builds with `new`, or writes as a pivot: the methods a package calls by convention, and
      * the package's methods that an app parent or a trait of the class has. The target names the
      * built class, so {@see ClassHierarchyTracer::inheritedEdgesFor()} has to run after this to reach
      * the body of an inherited one.
@@ -62,7 +98,7 @@ final class FrameworkHooks
      */
     public static function builtEdges(array $edges): array
     {
-        $constructors = array_unique(array_column(array_filter($edges, static fn (array $edge): bool => $edge['type'] === 'constructs'), 'target'));
+        $constructors = array_unique(array_column(array_filter($edges, static fn (array $edge): bool => str_ends_with($edge['target'], '::__construct') && in_array($edge['type'], ['constructs', self::BUILDS_SELF, ModelWrites::EDGE_TYPE], strict: true)), 'target'));
         $built = [];
 
         foreach ($constructors as $constructor) {
@@ -80,11 +116,7 @@ final class FrameworkHooks
 
     private static function hasAppBody(string $fqcn, string $method): bool
     {
-        try {
-            return method_exists($fqcn, $method) && AppNamespace::isInApp(new ReflectionMethod($fqcn, $method)->getDeclaringClass()->getName());
-        } catch (Throwable) {
-            return false;
-        }
+        return LoadableClass::exists($fqcn) && method_exists($fqcn, $method) && AppNamespace::isInApp(new ReflectionMethod($fqcn, $method)->getDeclaringClass()->getName());
     }
 
     /**

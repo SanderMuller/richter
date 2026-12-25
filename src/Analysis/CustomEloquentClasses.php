@@ -74,8 +74,8 @@ final readonly class CustomEloquentClasses
     }
 
     /**
-     * The constructors of the custom classes built on the type, from which every query or list of
-     * their models is reached. Empty for a type that no such class builds on.
+     * The constructors of the custom classes built on the type. Every query or list of their models has
+     * an edge to one. Empty for a type that no such class builds on.
      *
      * @return list<string>
      */
@@ -109,7 +109,7 @@ final readonly class CustomEloquentClasses
     /** @return list<string> the class and the app types it builds on */
     public static function appTypesOf(string $class): array
     {
-        return array_values(array_filter([$class, ...LoadableClass::exists($class) || trait_exists($class) ? ClassLineage::of($class) : []], AppNamespace::isInApp(...)));
+        return array_values(array_filter([$class, ...LoadableClass::isClassOrTrait($class) ? ClassLineage::of($class) : []], AppNamespace::isInApp(...)));
     }
 
     /**

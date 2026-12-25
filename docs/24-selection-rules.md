@@ -32,9 +32,11 @@ When only a trait, a base class or a helper names the entry point, the tests tha
 
 A test can build the URI from literals and variables, in a string, with a dot or with `sprintf()`. Richter ignores the host and the query, and matches the rest with the routes. A variable part fits each route parameter.
 
-It can also stand for literal text of the route. `"/api/{$path}"` in a helper method counts for `/api/posts` when the test, or a support file it uses, has the text `posts`. When no route fits that way, the URI counts for every route it can mean.
+It can also stand for literal text of the route. `"/api/{$path}"` in a helper method counts for `/api/posts` when a string in the test, or in a support file it uses, starts with `posts` or has `/posts`. When no route fits that way, the URI counts for every route it can mean. An ID that fills a segment, such as `{$post->id}`, `{$postId}` or `%d`, never stands for literal text.
 
-These tests are only selected. The report still shows a route as unreferenced when no test names it another way.
+A constant, a property or a variable of the test counts as its text when it has one literal value. Richter does not read a URI that `implode()` or `url('/posts', [$id])` builds, or one that starts with a constant of another class and no slash. It takes a route parameter as one segment, also when `->where('path', '.*')` lets it hold more.
+
+The report does not use these tests, except for a string that starts with `/` and differs from the route only in its parameters, such as `"/posts/{$post->id}"`. It can still show another route as unreferenced.
 
 ### MCP servers
 
@@ -48,7 +50,7 @@ A test counts for a class when it imports the class, names [a factory that build
 
 Richter looks at each changed class, at each class that calls the change in up to six steps, and at each class that extends one of those. A child runs the members it inherits: a test of `Article`, which extends `Post`, runs `Post::booted()` and names only `Article`.
 
-Code that builds an object with `new` counts as a caller of the methods that a package runs on the object: `handle()`, `__invoke()` and each method that a package type declares. So a change to `CheckStock::handle()` selects the tests of the code that calls `->through([new CheckStock()])`.
+Code that builds an object with `new` counts as a caller of the methods that a package runs on the object: `handle()`, `__invoke()` and each method that a package type declares. So a change to `CheckStock::handle()` selects the tests of the code that calls `->through([new CheckStock()])`. When some code builds the object with `new`, richter does not see other code that names only the class, such as `->through([CheckStock::class])` or `app(CheckStock::class)`.
 
 The test must also use a member that changed or reaches the change. It does when the name stands in the test, or in a support file it uses: as a call, a property, a string, even in a comment, but not as a variable. A dynamic call such as `$digest->{$method}()` counts for every name.
 

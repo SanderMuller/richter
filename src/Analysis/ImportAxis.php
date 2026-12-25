@@ -13,8 +13,8 @@ namespace SanderMuller\Richter\Analysis;
  * listed, or a fixture nothing uses, adds nothing and blocks nothing. Imports are a weak signal, so
  * this axis never withdraws a selection.
  *
- * The test must also use a member of the class that changed or reaches the change, where
- * {@see ReachedMembers} can say which those are. A reached method of another class counts too, when
+ * The test must also use one of the names that {@see ReachedMembers} gives for the class, where it can
+ * give them: a member that changed or reaches the change, or a call that writes a pivot. A reached method of another class counts too, when
  * its name can mean one method only.
  *
  * @internal

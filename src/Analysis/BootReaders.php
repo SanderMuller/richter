@@ -9,6 +9,7 @@ use SanderMuller\Richter\Changes\ServiceProviderChange;
 use SanderMuller\Richter\Graph\CodeGraph;
 use SanderMuller\Richter\Support\AppNamespace;
 use SanderMuller\Richter\Support\Fqcn;
+use SanderMuller\Richter\Support\FrameworkHooks;
 
 /**
  * The files that name a changed file, sorted by what the analysis can do with each: analyse it as if
@@ -28,7 +29,7 @@ final class BootReaders
 {
     /** The edges that say one member runs another, or that a class holds the member or the trait. */
     private const array RUNS = [
-        'static-call', 'instance-call', 'facade-resolves-to', 'action-to-action', 'constructs', 'hook',
+        'static-call', 'instance-call', 'facade-resolves-to', 'action-to-action', 'constructs', FrameworkHooks::BUILDS_SELF, 'hook',
         'inherits', 'override', 'uses-trait', 'declares',
     ];
 

@@ -2,6 +2,7 @@
 
 namespace SanderMuller\Richter\Support;
 
+use Illuminate\Database\Eloquent\Relations\Concerns\AsPivot;
 use LaraMint\LaravelBrain\Analysis\ModelAnalyzer;
 use PhpParser\Node\Expr\ClassConstFetch;
 use PhpParser\Node\Expr\MethodCall;
@@ -146,7 +147,8 @@ final class RelationIndex
     }
 
     /**
-     * One edge per indexed relation: the relation METHOD to the model it returns.
+     * An edge from each indexed relation METHOD to the model it returns, and to the pivot class that
+     * `->using()` names.
      *
      * Brain's `model-relationship` says two models are related, class to class. That is a different
      * claim, and it leaves a traversal's terminus unreachable: an edge into `Post::comments` names a
@@ -157,8 +159,8 @@ final class RelationIndex
      * Counted toward risk, unlike the class-level association: `comments()` demonstrably returns a
      * `Comment` — the `hasMany(Comment::class)` argument says so — so a change to `Comment` really
      * does affect that method. It is a call-like dependency read from a declaration, neither an
-     * association nor an over-approximation ({@see ImpactAnalyzer}). The pivot class that `->using()`
-     * names gets an edge too, because each model that the relation loads holds one.
+     * association nor an over-approximation ({@see ImpactAnalyzer}). Each model that such a relation
+     * loads holds a pivot, so that edge counts too.
      *
      * @return list<array{source: string, target: string, type: string}>
      */
@@ -170,7 +172,7 @@ final class RelationIndex
 
         foreach ($this->records as $fqcn => $record) {
             foreach ($record['relations'] as $method => $relation) {
-                foreach ([$relation['related'], ...array_values(array_intersect_key($relation, ['pivot' => true]))] as $model) {
+                foreach ([$relation['related'], ...isset($relation['pivot']) ? [$relation['pivot']] : []] as $model) {
                     $edges[] = ['source' => "{$fqcn}::{$method}", 'target' => $model, 'type' => 'relation-to-model'];
                 }
             }
@@ -363,7 +365,7 @@ final class RelationIndex
      * a call on another receiver, a relationship method with no class argument (`morphTo()`), a
      * variable target, or a model outside the app namespace, whose node no lane could walk anyway.
      *
-     * @return array{related: string, toMany: bool, pivot?: string}|null
+     * @return array{related: string, toMany: bool}|null
      */
     private function relatedIn(MethodCall $call): ?array
     {
@@ -379,18 +381,27 @@ final class RelationIndex
         return $related === null ? null : ['related' => $related, 'toMany' => in_array($call->name->toString(), self::TO_MANY, true)];
     }
 
-    /** @return array<string, true> the pivot class that a `->using(Membership::class)` call names, as a key */
+    /** @return array<string, true> the pivot class that the call names, as a key: `using(Membership::class)`, or a pivot class in place of the table */
     private function pivotIn(MethodCall $call): array
     {
-        $pivot = $call->name instanceof Identifier && $call->name->toString() === 'using' ? $this->appClassIn($call) : null;
+        $method = $call->name instanceof Identifier ? $call->name->toString() : '';
+        $table = $method === 'belongsToMany' ? $this->appClassIn($call, 1) : null;
+        $pivot = $method === 'using' ? $this->appClassIn($call) : $table;
 
-        return $pivot === null ? [] : [$pivot => true];
+        // A class that only gives the name of the table is no pivot.
+        return $pivot === null || ($pivot === $table && ! self::isPivot($pivot)) ? [] : [$pivot => true];
     }
 
-    /** The app class that the call names with `::class` as its first argument. */
-    private function appClassIn(MethodCall $call): ?string
+    /** Laravel's `Pivot`, or a model with its trait. */
+    public static function isPivot(string $class): bool
     {
-        $argument = $call->isFirstClassCallable() ? null : ($call->getArgs()[0]->value ?? null);
+        return LoadableClass::exists($class) && in_array(AsPivot::class, class_uses_recursive($class), strict: true);
+    }
+
+    /** The app class that the call names with `::class` as its first argument, or a later one. */
+    private function appClassIn(MethodCall $call, int $position = 0): ?string
+    {
+        $argument = $call->isFirstClassCallable() ? null : ($call->getArgs()[$position]->value ?? null);
 
         if (! $argument instanceof ClassConstFetch
             || ! $argument->name instanceof Identifier

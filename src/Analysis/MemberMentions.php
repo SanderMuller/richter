@@ -3,9 +3,10 @@
 namespace SanderMuller\Richter\Analysis;
 
 /**
- * Which test files use one of some member names, themselves or through a support file they use.
+ * Which test files use one of some names, themselves or through a support file they use. A name is a
+ * member, a call such as `->attach`, or the start of a string.
  *
- * A name counts wherever the file writes it as a word, except as a variable: a call, a string, a
+ * A plain name counts wherever the file writes it as a word, except as a variable: a call, a string, a
  * comment. That over-matches, which keeps a test too many. A test that calls a member by a dynamic
  * name (`$post->{$method}()`) counts for every name.
  *
@@ -49,6 +50,18 @@ final class MemberMentions
         $this->extended += array_fill_keys([...$matches[1], ...$matches[2]], true);
     }
 
+    /** Whether tests run code from the file, and the file is no test itself. */
+    public function isSupport(string $file): bool
+    {
+        return in_array($file, $this->support, strict: true);
+    }
+
+    /** Whether a test can extend a class of the file or use its trait. */
+    public function isInherited(string $file): bool
+    {
+        return in_array($file, $this->support(), strict: true);
+    }
+
     /** @return list<string> */
     private function support(): array
     {
@@ -60,15 +73,16 @@ final class MemberMentions
      *
      * @param  list<string>  $files  runnable tests
      * @param  non-empty-list<string>  $names
+     * @param  string|null  $declaring  the support file that declares the names, which says nothing about its users
      * @return list<string>
      */
-    public function among(array $files, array $names): array
+    public function among(array $files, array $names, ?string $declaring = null): array
     {
-        $word = '(?:' . implode('|', array_map($this->pattern(...), $names)) . ')(?!\w)';
+        $word = '(?:' . implode('|', array_map($this->pattern(...), $names)) . ')';
         $silent = array_values(array_filter($files, fn (string $file): bool => ! $this->matches($file, "/{$word}|" . self::DYNAMIC_CALL . '/')));
 
         foreach ($silent === [] ? [] : $this->support() as $support) {
-            if ($this->matches($support, "/{$word}/")) {
+            if ($support !== $declaring && $this->matches($support, "/{$word}/")) {
                 $users = $this->usersOfSupport($support);
                 $silent = $users === null ? [] : array_diff($silent, $users);
             }
@@ -77,10 +91,12 @@ final class MemberMentions
         return array_values(array_diff($files, $silent));
     }
 
-    /** A name can also be a call, such as `->attach` or `tags()->create`. A test can write that on several lines. */
+    /** A name can also be a call, such as `->attach`, which a test can write on several lines, or the start of a string, such as `'posts`. */
     private function pattern(string $name): string
     {
-        return (str_starts_with($name, '->') ? '' : '(?<![\w$])') . str_replace('\-\>', '\s*\-\>\s*', preg_quote($name, '/'));
+        $pattern = str_replace(['\-\>', '\('], ['\s*\-\>\s*', '\(\s*(?:\w+:\s*)?(?:[\w\\\\]*\\\\)?'], preg_quote($name, '/'));
+
+        return (preg_match('/^\w/', $name) === 1 ? '(?<![\w$])' : '') . $pattern . (preg_match('/\w$/', $name) === 1 ? '(?!\w)' : '');
     }
 
     /** @return list<string>|null */

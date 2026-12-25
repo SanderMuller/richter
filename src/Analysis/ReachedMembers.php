@@ -16,6 +16,7 @@ use SanderMuller\Richter\Support\AppNamespace;
 use SanderMuller\Richter\Support\ClassLineage;
 use SanderMuller\Richter\Support\LoadableClass;
 use SanderMuller\Richter\Support\ParentClasses;
+use SanderMuller\Richter\Support\RelationIndex;
 use SanderMuller\Richter\Tracers\ModelEventTracer;
 use Throwable;
 
@@ -41,12 +42,13 @@ use Throwable;
  * the place, and the import is then the only link to the change. The check goes by name alone. So for
  * a class that only calls the change it reads just the names that mean one method
  * ({@see distinctNames()}), and just the calls on a value: the callers of one change have enough
- * common names, such as `create()`, to keep most of their tests. A query builder method counts under
- * any name, because a model often calls it on an untyped `$query`.
+ * common names, such as `create()`, to keep most of their tests. A method of a custom query
+ * builder or collection counts under any name, because a model often calls it on an untyped `$query`.
  *
  * A test of a model also runs the methods of the model's custom query builder and collection, and
  * names only the model, or a model with a relation to it. So the reached methods of those count as
- * methods of both models ({@see CustomEloquentClasses}).
+ * methods of both models ({@see CustomEloquentClasses}). For a model that a test writes a pivot
+ * through, the names are the calls that write it ({@see PivotWriters}).
  *
  * Every import also counts for a class that something other than its members links to the change, for
  * a controller, and for a class built on a package type, because that package decides which methods it
@@ -183,9 +185,9 @@ final class ReachedMembers
     }
 
     /**
-     * The models that run the change and that no edge of the walk reaches: those of {@see modelsQuerying()},
-     * and those with a many-to-many relation whose pivot class counts as a whole. A test writes such a
-     * pivot through the relation, and names only the models.
+     * The models that run the change through another class: those of {@see modelsQuerying()}, and those on
+     * either side of a relation whose pivot class counts as a whole. A test writes such a pivot through
+     * the relation, and names only the models.
      *
      * @param  array<string, 'changed'|'caller'|'reader'>  $classes
      * @return array<string, 'builder'|'pivot'>
@@ -199,7 +201,7 @@ final class ReachedMembers
         }
 
         $reached = array_keys($classes + $this->childrenOf($classes, $graph->parentClasses()));
-        $this->pivotWrites = new PivotWriters($graph)->of(array_values(array_filter($reached, fn (string $class): bool => PivotWriters::isPivot($class) && $this->namesFor($class) === null)));
+        $this->pivotWrites = new PivotWriters($graph)->of(array_values(array_filter($reached, fn (string $class): bool => RelationIndex::isPivot($class) && $this->namesFor($class) === null)));
 
         return array_fill_keys($this->modelsQuerying($graph), 'builder') + array_fill_keys(array_keys($this->pivotWrites), 'pivot');
     }

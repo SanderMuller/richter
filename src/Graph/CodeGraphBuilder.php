@@ -272,6 +272,7 @@ final class CodeGraphBuilder
 
         array_push($edges, ...CommandHandlerEdges::from($analysis->fullGraph->nodes(), $canonical));
 
+        $edges = FrameworkHooks::inheritedConstructors($tracerBranch['inheritance'], $edges);
         array_push($edges, ...FrameworkHooks::builtEdges($edges));
 
         // Last, over the whole merged set: a method a class inherits without overriding runs in the

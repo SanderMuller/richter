@@ -282,7 +282,7 @@ final class TestReferenceIndex
         $tests = $this->testsReferencing($entryPointNode);
         $unnamed = $tests === null ? [] : [...$this->selectionOnly->documenting($entryPointNode), ...$this->builtUrls->requesting($entryPointNode)];
 
-        return $unnamed === [] ? $tests : $this->unique([...$tests ?? [], ...$unnamed]);
+        return $unnamed === [] ? $tests : $this->unique($this->supportUsers->withUnnamed($tests ?? [], $unnamed));
     }
 
     /**

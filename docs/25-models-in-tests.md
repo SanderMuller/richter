@@ -49,14 +49,21 @@ A handler on `Post` does not count for a child such as `Article`, because Eloque
 
 ### Pivot classes
 
-A many-to-many relation can name a class for its rows, with `->using(Membership::class)`. Then `$club->members()->attach($member)` saves a `Membership`, and a handler or an observer of `Membership` runs. The test names only `Club` and `Member`.
+A many-to-many relation can name a class for its rows, with `->using(Membership::class)` or as the table: `belongsToMany(Member::class, Membership::class)`. Then `$club->members()->attach($member)` saves a `Membership`, and a handler or an observer of `Membership` runs. The test names only `Club` and `Member`.
 
 So a change to such a handler, or another change that counts for every import of `Membership`, also selects each test that imports a model on either side of the relation and writes a row through it:
 
 - `attach()`, `detach()`, `sync()`, `toggle()`, `updateExistingPivot()` and their variants, on any relation;
 - `$club->members()->create()`, `save()` and their variants, on that relation;
 - `Club::factory()->hasAttached(...)`, `->has(Member::factory())` and `->hasMembers()`;
-- a factory state that does one of these, such as `->withOwner()`.
+- a factory state that does one of these, such as `->withOwner()`;
+- `->pivot->update()`, `->pivot->save()` and `->pivot->delete()`.
+
+A change that also runs when a relation loads its rows, such as one to `Membership::booted()` or its casts, selects each test that imports a model on either side.
+
+A change to another method of `Membership` itself makes the selection not determinable when only such writes reach it, because code such as `$member->pivot->label()` does not show which pivot it uses.
+
+Richter misses a write through a relation that another relation method narrows, such as `admins()` with `return $this->members()->wherePivot(...)`. It also misses a relation of a model to itself that is written with `self::class`, a pivot with another name by `->as('membership')`, a pivot class as the table of `morphToMany()`, and a factory of a third model that builds a `Club` with members. An action that runs `->pivot->update()` does not count for its own tests.
 
 ## Tests that save through other code
 

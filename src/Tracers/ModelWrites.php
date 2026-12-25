@@ -19,6 +19,9 @@ use SanderMuller\Richter\Support\Types\ReceiverType;
  * in the model. {@see edges()} and {@see observerEdges()} replace it with `model-write` edges to the
  * handlers, and {@see withoutMarkers()} drops it.
  *
+ * A write of a many-to-many relation with a pivot class (`->using()`) marks that class too, and links
+ * to its constructor. That edge is no marker, and stays.
+ *
  * A `model-event` edge does not say which event it is for, so a writer is linked to all of them. An
  * observer method is named after its event, so only the events of that write are linked.
  *
@@ -53,8 +56,8 @@ final class ModelWrites
         'sync' => ['save', 'delete'], 'syncWithoutDetaching' => ['save'], 'syncWithPivotValues' => ['save', 'delete'],
     ];
 
-    /** Calls on a many-to-many relation that save the related model, and then attach it. */
-    public const array ATTACHING = ['save', 'saveMany', 'create', 'createMany', 'firstOrCreate', 'createOrFirst', 'updateOrCreate'];
+    /** Calls on a many-to-many relation that save or find the related model, and attach it. */
+    public const array ATTACHING = ['save', 'saveMany', 'create', 'createMany', 'forceCreate', 'firstOrCreate', 'createOrFirst', 'updateOrCreate', 'restoreOrCreate', 'createOrRestore', 'incrementOrCreate'];
 
     private const array EVENTS = [
         'save' => ['creating', 'created', 'updating', 'updated', 'saving', 'saved'],
@@ -77,8 +80,9 @@ final class ModelWrites
 
         foreach ($type->pivot === '' ? [] : self::pivotWrites($method) as $pivotWrite) {
             $markers[] = ['source' => $source, 'target' => $type->pivot, 'type' => self::MARKER . $pivotWrite];
-            // Each row is an object of the pivot class, and the methods of Eloquent that it replaces run.
-            $markers[] = ['source' => $source, 'target' => "{$type->pivot}::__construct", 'type' => 'constructs'];
+            // Each row is an object of the pivot class, and the methods of Eloquent that it replaces run. No
+            // `constructs` edge: Eloquent builds the object, which {@see FrameworkBuiltClasses} asks about.
+            $markers[] = ['source' => $source, 'target' => "{$type->pivot}::__construct", 'type' => self::EDGE_TYPE];
         }
 
         return $markers;

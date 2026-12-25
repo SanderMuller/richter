@@ -3,9 +3,12 @@
 namespace SanderMuller\Richter\Tracers;
 
 use PhpParser\Node;
+use PhpParser\Node\Arg;
 use PhpParser\Node\Expr\ArrowFunction;
+use PhpParser\Node\Expr\CallLike;
 use PhpParser\Node\Expr\ClassConstFetch;
 use PhpParser\Node\Expr\Closure;
+use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\New_;
 use PhpParser\Node\Expr\StaticCall;
@@ -123,7 +126,7 @@ final class ReferenceEdgeTracer
             $sourceNode = $classFqcn . '::' . $method->name->toString();
             // One descent of the method feeding both lanes. Each used to run its own NodeFinder over
             // the same body — three full walks per method, on every app file in the tree.
-            ['names' => $names, 'calls' => $calls, 'instantiations' => $instantiations] = $this->namesAndCalls($method);
+            ['names' => $names, 'calls' => $calls, 'built' => $built] = $this->namesAndCalls($method);
 
             foreach ($this->referencesIn($names) as $target => $type) {
                 // A class referencing itself (nested collection of its own type) is not a dependency edge.
@@ -136,7 +139,7 @@ final class ReferenceEdgeTracer
                 $edges[] = ['source' => $sourceNode, 'target' => $relationNode, 'type' => 'loads-relation'];
             }
 
-            foreach ($this->constructorsCalledIn($instantiations, $classFqcn, $method->isStatic()) as $constructor) {
+            foreach ($this->constructorsCalledIn($built, $classFqcn, $method->isStatic()) as $constructor) {
                 $edges[] = ['source' => $sourceNode, 'target' => $constructor, 'type' => 'constructs'];
             }
 
@@ -324,7 +327,7 @@ final class ReferenceEdgeTracer
      * lanes above consume. Pre-order, so each bucket arrives in the same order a per-type NodeFinder
      * produced it and the emitted edges keep their order.
      *
-     * @return array{names: list<Name>, calls: list<MethodCall|StaticCall>, instantiations: list<New_>}
+     * @return array{names: list<Name>, calls: list<MethodCall|StaticCall>, built: list<Name>}
      */
     private function namesAndCalls(ClassMethod $method): array
     {
@@ -335,8 +338,8 @@ final class ReferenceEdgeTracer
             /** @var list<MethodCall|StaticCall> */
             public array $calls = [];
 
-            /** @var list<New_> */
-            public array $instantiations = [];
+            /** @var list<Name> the classes after `new`, and `static` in `app(static::class)` */
+            public array $built = [];
 
             public function enterNode(Node $node): null
             {
@@ -344,17 +347,38 @@ final class ReferenceEdgeTracer
                     $this->names[] = $node;
                 } elseif ($node instanceof MethodCall || $node instanceof StaticCall) {
                     $this->calls[] = $node;
-                } elseif ($node instanceof New_) {
-                    $this->instantiations[] = $node;
+                } elseif ($node instanceof New_ && $node->class instanceof Name) {
+                    $this->built[] = $node->class;
+                }
+
+                $resolved = $this->resolvedBy($node);
+
+                if ($resolved instanceof Name) {
+                    $this->built[] = $resolved;
                 }
 
                 return null;
+            }
+
+            /** `static` in a call that gives the class to the container, such as `app(static::class)`. */
+            private function resolvedBy(Node $node): ?Name
+            {
+                $name = $node instanceof FuncCall || $node instanceof MethodCall || $node instanceof StaticCall ? $node->name : null;
+
+                if ((! $name instanceof Name && ! $name instanceof Identifier) || ! in_array($name->toString(), ['app', 'resolve', 'make', 'makeWith'], strict: true)) {
+                    return null;
+                }
+
+                $argument = $node instanceof CallLike ? ($node->getRawArgs()[0] ?? null) : null;
+                $class = $argument instanceof Arg ? $argument->value : null;
+
+                return $class instanceof ClassConstFetch && $class->class instanceof Name && $class->class->isSpecialClassName() ? $class->class : null;
             }
         };
 
         new NodeTraverser($visitor)->traverse([$method]);
 
-        return ['names' => $visitor->names, 'calls' => $visitor->calls, 'instantiations' => $visitor->instantiations];
+        return ['names' => $visitor->names, 'calls' => $visitor->calls, 'built' => $visitor->built];
     }
 
     /**
@@ -371,28 +395,26 @@ final class ReferenceEdgeTracer
      * no graph node at all, taking the whole report to zero.
      *
      * A class that builds itself does not depend on its own constructor, except in a static method:
-     * `Money::of(5)` is how other code builds the class, so its callers get what `new self()` gives.
+     * `Money::of(5)` is how other code builds the class, so its callers get what `new self()` gives. So
+     * does `app(static::class)`. {@see FrameworkHooks::inheritedConstructors()} gives a class that
+     * inherits such a method the same edge, and drops the edge to the constructor of a trait.
      *
-     * @param  list<New_>  $instantiations
+     * @param  list<Name>  $built
      * @return list<string>
      */
-    private function constructorsCalledIn(array $instantiations, string $classFqcn, bool $inStatic): array
+    private function constructorsCalledIn(array $built, string $classFqcn, bool $inStatic): array
     {
         $constructors = [];
 
-        foreach ($instantiations as $new) {
-            if (! $new->class instanceof Name) {
-                continue;
-            }
-
-            $constructed = $new->class->isSpecialClassName() && $new->class->toLowerString() !== 'parent'
+        foreach ($built as $name) {
+            $constructed = $name->isSpecialClassName() && $name->toLowerString() !== 'parent'
                 ? $classFqcn
-                : AppFiles::resolveName($new->class);
+                : AppFiles::resolveName($name);
 
             // The loadability check is the same one the static-call lane needs: an unqualified
             // `new DateTimeImmutable()` with no import resolves against this file's namespace and
             // reads as an app class that does not exist ({@see LoadableClass}).
-            if (($inStatic || $constructed !== $classFqcn) && AppNamespace::isInApp($constructed) && LoadableClass::exists($constructed)) {
+            if ($constructed === $classFqcn ? $inStatic : AppNamespace::isInApp($constructed) && LoadableClass::exists($constructed)) {
                 $constructors[$constructed . '::__construct'] = true;
             }
         }

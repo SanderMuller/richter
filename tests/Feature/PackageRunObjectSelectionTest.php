@@ -37,6 +37,20 @@ final class PackageRunObjectSelectionTest extends TestCase
         yield 'an object that a static method of its class builds' => ['RunNamed', [
             'CountStep' => $class('RunNamed', 'final class CountStep', "    public static function make(): self\n    {\n        return new self();\n    }\n\n" . $method('handle')),
         ], 'CountStep::make()'];
+
+        foreach (['new static()', 'app(static::class)'] as $built) {
+            $make = "    public static function make(): static\n    {\n        return {$built};\n    }\n";
+            $directory = $built === 'new static()' ? 'RunMade' : 'RunResolved';
+
+            yield "an object that a static method of a trait gives with {$built}" => ["{$directory}Trait", [
+                'CountStep' => $class("{$directory}Trait", 'final class CountStep', "    use Makes;\n\n" . $method('handle')),
+                'Makes' => $class("{$directory}Trait", 'trait Makes', $make),
+            ], 'CountStep::make()'];
+            yield "an object that a static method of a parent gives with {$built}" => ["{$directory}Parent", [
+                'CountStep' => $class("{$directory}Parent", 'final class CountStep extends Step', $method('handle')),
+                'Step' => $class("{$directory}Parent", 'abstract class Step', $make),
+            ], 'CountStep::make()'];
+        }
     }
 
     /** @param  array<string, string>  $files */
@@ -62,7 +76,8 @@ final class PackageRunObjectSelectionTest extends TestCase
                 }
             }
             PHP);
-        // One caller in the app calls the method itself, so the method is not without a caller.
+        // With a typed call to the method, only the built object can select the import test: the change
+        // no longer counts for the whole class.
         $this->write("app/{$namespace}/PreviewBook.php", <<<PHP
             <?php
             namespace App\\{$namespace};
@@ -125,5 +140,79 @@ final class PackageRunObjectSelectionTest extends TestCase
         $this->change(['app/RunLabels/Label.php' => [str_replace('<b>label</b>', '<i>label</i>', $label), $label]]);
 
         $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/PreviewLabelTest.php', 'tests/Feature/PrintLabelTest.php'], 'reasons' => []], $this->select());
+    }
+
+    #[Test]
+    public function a_child_that_app_code_builds_does_not_hide_a_child_that_a_package_builds(): void
+    {
+        $base = <<<'PHP'
+            <?php
+            namespace App\RunResources;
+
+            use Illuminate\Http\Resources\Json\JsonResource;
+
+            abstract class BaseResource extends JsonResource
+            {
+                public function with($request): array
+                {
+                    return ['version' => 1];
+                }
+            }
+            PHP;
+
+        foreach (['Post' => 'new PostResource(null)', 'Comment' => 'CommentResource::collection([])'] as $name => $expression) {
+            $this->write("app/RunResources/{$name}Resource.php", "<?php\nnamespace App\\RunResources;\n\nfinal class {$name}Resource extends BaseResource\n{\n}\n");
+            $this->write("app/RunResources/Show{$name}.php", "<?php\nnamespace App\\RunResources;\n\nfinal class Show{$name}\n{\n    public function execute(): mixed\n    {\n        return {$expression};\n    }\n}\n");
+            $this->write("tests/Feature/Show{$name}Test.php", "<?php\nuse App\\RunResources\\Show{$name};\nit('runs', fn () => expect(new Show{$name}()->execute())->not->toBeNull());\n");
+        }
+
+        $this->autoload('App\\RunResources\\', 'app/RunResources/');
+        $this->change(['app/RunResources/BaseResource.php' => [str_replace('1]', '2]', $base), $base]]);
+
+        $this->assertSame(2, $this->select()['exit']);
+    }
+
+    #[Test]
+    public function a_caller_that_cannot_be_loaded_does_not_stop_the_selection(): void
+    {
+        $step = "<?php\nnamespace App\\RunBroken;\n\nfinal class CountStep\n{\n    public function handle(int \$step): int\n    {\n        return \$step + 1;\n    }\n}\n";
+        $this->write('app/RunBroken/Report.php', "<?php\nnamespace App\\RunBroken;\n\nfinal class Report extends \\Missing\\Base\n{\n    public function total(): int\n    {\n        return new CountStep()->handle(1);\n    }\n}\n");
+        $this->write('tests/Feature/ReportTest.php', "<?php\nuse App\\RunBroken\\Report;\nit('counts', fn () => expect(new Report()->total())->toBe(2));\n");
+        $this->autoload('App\\RunBroken\\', 'app/RunBroken/');
+        $this->change(['app/RunBroken/CountStep.php' => [str_replace('+ 1', '+ 2', $step), $step]]);
+
+        $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/ReportTest.php'], 'reasons' => []], $this->select());
+    }
+
+    #[Test]
+    public function a_call_of_an_inherited_static_method_does_not_hide_an_object_that_a_package_builds(): void
+    {
+        $thing = <<<'PHP'
+            <?php
+            namespace App\RunThings;
+
+            use Illuminate\Http\Resources\Json\JsonResource;
+
+            final class Thing extends JsonResource
+            {
+                use Makes;
+
+                public function toArray($request): array
+                {
+                    return ['version' => 1];
+                }
+            }
+            PHP;
+        $this->write('app/RunThings/Makes.php', "<?php\nnamespace App\\RunThings;\n\ntrait Makes\n{\n    public static function blank(): static\n    {\n        return new static(null);\n    }\n}\n");
+
+        foreach (['Blank' => 'Thing::blank()', 'List' => 'Thing::collection([])'] as $name => $expression) {
+            $this->write("app/RunThings/Show{$name}.php", "<?php\nnamespace App\\RunThings;\n\nfinal class Show{$name}\n{\n    public function execute(): mixed\n    {\n        return {$expression};\n    }\n}\n");
+            $this->write("tests/Feature/Show{$name}Test.php", "<?php\nuse App\\RunThings\\Show{$name};\nit('runs', fn () => expect(new Show{$name}()->execute())->not->toBeNull());\n");
+        }
+
+        $this->autoload('App\\RunThings\\', 'app/RunThings/');
+        $this->change(['app/RunThings/Thing.php' => [str_replace('1]', '2]', $thing), $thing]]);
+
+        $this->assertSame(2, $this->select()['exit']);
     }
 }
