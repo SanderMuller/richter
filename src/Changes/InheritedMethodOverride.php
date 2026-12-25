@@ -26,8 +26,8 @@ use Throwable;
  * changes how every route binds it, and adding `booted()` can change every query. So the addition
  * classifies as a modification of that method.
  *
- * A method added to a trait counts when a class that uses the trait inherits a method of that
- * name, because the trait's method then replaces it.
+ * A method added to a trait counts when a trait it uses already gives a method of that name, or when
+ * a class that uses the trait inherits one, because the trait's method then replaces it.
  *
  * Privacy matters only past a parent. A parent's private method is not inherited, but a trait's
  * private method is copied into the using class, so a class declaration replaces it and the
@@ -54,7 +54,7 @@ final class InheritedMethodOverride
         $owner = self::ownerAt(AppFiles::parseResolved($headSrc) ?? [], $name, $line);
 
         if ($owner instanceof Trait_) {
-            return self::aUserInherits($owner, $name);
+            return self::inherits($owner, $name, [], afterParent: false) || self::aUserInherits($owner, $name);
         }
 
         return $owner instanceof ClassLike && ! $owner instanceof Interface_ && self::inherits($owner, $name, [], afterParent: false);

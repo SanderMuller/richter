@@ -138,6 +138,30 @@ final class InheritedMethodOverrideTest extends TestCase
     }
 
     #[Test]
+    public function a_method_added_to_a_trait_that_a_trait_it_uses_already_gives_is_a_modification(): void
+    {
+        // The trait's own method wins over the one of the package trait, in each class that uses it.
+        $this->writeApp('Models/Post.php', "<?php\n\nnamespace App\\Models;\n\nclass Post\n{\n    use Concerns\\HasSlug;\n}\n");
+        $nested = "    use \\Illuminate\\Support\\Traits\\Conditionable;\n\n";
+        $when = "    public function when(\$value = null, ?callable \$callback = null, ?callable \$default = null): static\n    {\n        return \$this;\n    }\n";
+
+        $result = $this->classify($this->trait($nested), $this->trait($nested . $when), 'app/Models/Concerns/HasSlug.php');
+
+        $this->assertSame([['when', MemberChange::CHANGE_MODIFIED]], $this->changes($result));
+    }
+
+    #[Test]
+    public function a_method_with_a_new_name_added_to_a_trait_that_uses_a_trait_stays_additive(): void
+    {
+        $this->writeApp('Models/Post.php', "<?php\n\nnamespace App\\Models;\n\nclass Post\n{\n    use Concerns\\HasSlug;\n}\n");
+        $nested = "    use \\Illuminate\\Support\\Traits\\Conditionable;\n\n";
+
+        $result = $this->classify($this->trait($nested), $this->trait($nested . self::ROUTE_KEY), 'app/Models/Concerns/HasSlug.php');
+
+        $this->assertTrue($result->hasOnlyAdditiveOrCosmeticChanges());
+    }
+
+    #[Test]
     public function a_method_added_to_a_trait_another_trait_uses_is_a_modification(): void
     {
         // The outer trait's users are one step further away, so the addition cannot be ruled out.
