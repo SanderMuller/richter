@@ -136,7 +136,7 @@ final class ReferenceEdgeTracer
                 $edges[] = ['source' => $sourceNode, 'target' => $relationNode, 'type' => 'loads-relation'];
             }
 
-            foreach ($this->constructorsCalledIn($instantiations, $classFqcn) as $constructor) {
+            foreach ($this->constructorsCalledIn($instantiations, $classFqcn, $method->isStatic()) as $constructor) {
                 $edges[] = ['source' => $sourceNode, 'target' => $constructor, 'type' => 'constructs'];
             }
 
@@ -370,10 +370,13 @@ final class ReferenceEdgeTracer
      * This is the lane that was missing when a value object with one statically visible caller reported
      * no graph node at all, taking the whole report to zero.
      *
+     * A class that builds itself does not depend on its own constructor, except in a static method:
+     * `Money::of(5)` is how other code builds the class, so its callers get what `new self()` gives.
+     *
      * @param  list<New_>  $instantiations
      * @return list<string>
      */
-    private function constructorsCalledIn(array $instantiations, string $classFqcn): array
+    private function constructorsCalledIn(array $instantiations, string $classFqcn, bool $inStatic): array
     {
         $constructors = [];
 
@@ -382,13 +385,14 @@ final class ReferenceEdgeTracer
                 continue;
             }
 
-            $constructed = AppFiles::resolveName($new->class);
+            $constructed = $new->class->isSpecialClassName() && $new->class->toLowerString() !== 'parent'
+                ? $classFqcn
+                : AppFiles::resolveName($new->class);
 
-            // Its own constructor is not a dependency of the class on itself. The loadability check is
-            // the same one the static-call lane needs: an unqualified `new DateTimeImmutable()` with no
-            // import resolves against this file's namespace and reads as an app class that does not
-            // exist ({@see LoadableClass}).
-            if ($constructed !== $classFqcn && AppNamespace::isInApp($constructed) && LoadableClass::exists($constructed)) {
+            // The loadability check is the same one the static-call lane needs: an unqualified
+            // `new DateTimeImmutable()` with no import resolves against this file's namespace and
+            // reads as an app class that does not exist ({@see LoadableClass}).
+            if (($inStatic || $constructed !== $classFqcn) && AppNamespace::isInApp($constructed) && LoadableClass::exists($constructed)) {
                 $constructors[$constructed . '::__construct'] = true;
             }
         }

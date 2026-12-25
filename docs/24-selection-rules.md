@@ -39,6 +39,8 @@ A test counts for a class when it imports the class, names [a factory that build
 
 Richter looks at each changed class, at each class that calls the change in up to six steps, and at each class that extends one of those. A child runs the members it inherits: a test of `Article`, which extends `Post`, runs `Post::booted()` and names only `Article`.
 
+Code that builds an object with `new` counts as a caller of the methods that a package runs on the object: `handle()`, `__invoke()` and each method that a package type declares. So a change to `CheckStock::handle()` selects the tests of the code that calls `->through([new CheckStock()])`.
+
 The test must also use a member that changed or reaches the change. It does when the name stands in the test, or in a support file it uses: as a call, a property, a string, even in a comment, but not as a variable. A dynamic call such as `$digest->{$method}()` counts for every name.
 
 A reached method of another class counts too, when only that class has a method of that name. The test can get that object from a relation.
@@ -85,7 +87,7 @@ Richter reads these calls in the test file itself, not in the support files it u
 
 A determined selection can still miss a test that gives no name to match:
 
-- A package finds a model method by its name, with no type that declares the method.
+- A package finds a method by its name, with no type that declares the method. Richter knows two such names on an object that app code builds: `handle()` and `__invoke()`.
 - The entry point or the class is more than six calls away from the change.
 - A test loads a child model through its parent, and something else already reaches the child. See [Classes the framework builds](23-full-suite-runs.md#classes-the-framework-builds).
 - A test reaches a model only through a relation, and [the change is in another method of that model](25-models-in-tests.md#relations).

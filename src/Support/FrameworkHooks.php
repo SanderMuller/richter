@@ -3,6 +3,8 @@
 namespace SanderMuller\Richter\Support;
 
 use ReflectionClass;
+use ReflectionMethod;
+use SanderMuller\Richter\Tracers\ClassHierarchyTracer;
 use Throwable;
 
 /**
@@ -14,12 +16,18 @@ use Throwable;
  * from its class's `__construct` node, which the `constructs` edges of every `new X(...)` already
  * reach: the code that builds the object reaches the hooks the package runs on it.
  *
+ * A package also calls `handle()` or `__invoke()` on an object that states no package type at all, as
+ * a pipeline does in `->through([new CheckStock()])`. {@see builtEdges()} links those two names.
+ *
  * The package side is read by reflection, because package source is not parsed.
  *
  * @internal
  */
 final class FrameworkHooks
 {
+    /** The methods a package calls by convention, with no interface that declares them. */
+    private const array BY_CONVENTION = ['handle', '__invoke'];
+
     /**
      * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>, abstract?: array<string, list<string>>}>  $inheritance
      * @return list<array{source: string, target: string, type: string}>
@@ -41,6 +49,42 @@ final class FrameworkHooks
         }
 
         return $edges;
+    }
+
+    /**
+     * For each class that app code builds with `new`: the methods a package calls by convention, and
+     * the package's methods that an app parent or a trait of the class has. The target names the
+     * built class, so {@see ClassHierarchyTracer::inheritedEdgesFor()} has to run after this to reach
+     * the body of an inherited one.
+     *
+     * @param  list<array{source: string, target: string, type: string}>  $edges
+     * @return list<array{source: string, target: string, type: string}>
+     */
+    public static function builtEdges(array $edges): array
+    {
+        $constructors = array_unique(array_column(array_filter($edges, static fn (array $edge): bool => $edge['type'] === 'constructs'), 'target'));
+        $built = [];
+
+        foreach ($constructors as $constructor) {
+            $fqcn = substr($constructor, 0, -strlen('::__construct'));
+
+            foreach (array_unique([...self::BY_CONVENTION, ...self::packageMethods($fqcn)]) as $method) {
+                if ($method !== '__construct' && self::hasAppBody($fqcn, $method)) {
+                    $built[] = ['source' => $constructor, 'target' => "{$fqcn}::{$method}", 'type' => 'hook'];
+                }
+            }
+        }
+
+        return $built;
+    }
+
+    private static function hasAppBody(string $fqcn, string $method): bool
+    {
+        try {
+            return method_exists($fqcn, $method) && AppNamespace::isInApp(new ReflectionMethod($fqcn, $method)->getDeclaringClass()->getName());
+        } catch (Throwable) {
+            return false;
+        }
     }
 
     /**

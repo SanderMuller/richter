@@ -232,7 +232,9 @@ final class GraphCache
      * 43 → 44: a model links to the members that Eloquent runs of its custom query builder and
      * collection, and no longer to their class nodes. A 43 entry selects the tests of the model for
      * each method of the builder, and it lacks the edges to a package method that a parent of the
-     * builder replaces.
+     * builder replaces. Code that builds an object with `new` also links to `handle()`, `__invoke()`
+     * and the inherited package methods of the object, and a static method to the constructor of its
+     * own class. A 43 entry misses the tests of that code.
      */
     private const int FORMAT_VERSION = 44;
 
