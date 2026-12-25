@@ -16,6 +16,7 @@ use PhpParser\Node\Stmt\Enum_;
 use PhpParser\Node\Stmt\Return_;
 use PhpParser\Node\Stmt\TraitUse;
 use PhpParser\NodeFinder;
+use ReflectionClass;
 use SanderMuller\Richter\Graph\CodeGraphBuilder;
 use SanderMuller\Richter\Tracers\ModelFactoryTracer;
 use SanderMuller\Richter\Tracers\ModelWrites;
@@ -27,9 +28,10 @@ use SanderMuller\Richter\Tracers\TypedCallTracer;
  * - `casts`: a model's `casts()` method (or the class, for a `$casts` property) to each app cast
  *   class it names. `Foo::class` in that array is a class literal, and no other lane draws an edge
  *   for one, so without this a change to a cast class reached nothing.
- * - `eloquent-class`: a model to the custom collection and query builder that Eloquent builds for
- *   it ({@see EloquentClasses}). Every list and every query of the model runs that class, and no
- *   call site names it.
+ * - `eloquent-class`: a model to the members that Eloquent runs of the custom collection and query
+ *   builder it builds for the model ({@see EloquentClasses}, {@see membersRunOf()}). Every list and
+ *   every query of the model runs those, and no call site names them. {@see TypedCallTracer} links
+ *   the methods that the class adds, call by call.
  * - `hydrates`: a relation method to the hydration surface of the model it returns: casts,
  *   accessors and mutators, `boot*`/`booted`/`initialize*`, the cast classes a `$casts`
  *   property names, the `eloquent-class` targets, and the `retrieved` method of its observers
@@ -62,10 +64,13 @@ final class HydrationSurface
     private const string HYDRATION_METHOD = '/^(?:__construct|getTable|casts|getCasts|get\w*Attribute|set\w*Attribute|getAttributeValue|boot\w*|booted|initialize\w+|newCollection|newEloquentBuilder|newFromBuilder|newInstance|setRawAttributes|newQuery\w*|newModelQuery|getDateFormat|getKeyName|getMorphClass|getConnectionName|serializeDate|toArray|jsonSerialize)$/';
 
     /**
-     * @var array<string, array{enum: bool, parent: string|null, traits: list<string>, members: list<string>, methodCasts: list<string>, propertyCasts: list<string>, eloquentClasses: list<string>}>
+     * @var array<string, array{enum: bool, parent: string|null, traits: list<string>, members: list<string>, methodCasts: list<string>, propertyCasts: list<string>, eloquentClasses: list<string>, declared: list<string>}>
      *   keyed by FQCN
      */
     private array $records = [];
+
+    /** @var array<string, list<string>> {@see membersRunOf()} per class, once computed */
+    private array $membersRun = [];
 
     /** @param  list<ClassLike>  $classLikes  every ClassLike in one file, any depth */
     public function collect(array $classLikes): void
@@ -85,6 +90,7 @@ final class HydrationSurface
                 'methodCasts' => $this->methodCasts($node),
                 'propertyCasts' => $this->propertyCasts($node),
                 'eloquentClasses' => EloquentClasses::all($node),
+                'declared' => array_map(static fn (ClassMethod $method): string => $method->name->toString(), $node->getMethods()),
             ];
         }
     }
@@ -109,7 +115,7 @@ final class HydrationSurface
                 $edges[] = ['source' => $fqcn, 'target' => $cast, 'type' => 'casts'];
             }
 
-            foreach ($this->classesWithNodes($record['eloquentClasses']) as $class) {
+            foreach ($this->nodesRunOf($this->classesWithNodes($record['eloquentClasses'])) as $class) {
                 $edges[] = ['source' => $fqcn, 'target' => $class, 'type' => 'eloquent-class'];
             }
         }
@@ -117,7 +123,7 @@ final class HydrationSurface
         $surfaces = [];
 
         foreach ($relationEdges as $relation) {
-            $surfaces[$relation['target']] ??= [...$this->surfaceOf($relation['target']), ...$this->eloquentClassesOf($relation['target'])];
+            $surfaces[$relation['target']] ??= [...$this->surfaceOf($relation['target']), ...$this->nodesRunOf($this->eloquentClassesOf($relation['target']))];
 
             foreach ($surfaces[$relation['target']] as $target) {
                 $edges[] = ['source' => $relation['source'], 'target' => $target, 'type' => 'hydrates'];
@@ -129,15 +135,14 @@ final class HydrationSurface
 
     /**
      * The `hydrates` edges of a method that builds the model itself, as `Post::find()` does: to the
-     * hydration surface, as for a relation, and to the constructors of the custom query builder and
-     * collection. Their class nodes would link each query of the model to each method of the
-     * builder, and {@see TypedCallTracer} links those call by call.
+     * hydration surface, and to the members that run of the custom query builder and collection, as
+     * for a relation.
      *
      * @return list<array{source: string, target: string, type: string}>
      */
     public function loadedBy(string $source, string $model): array
     {
-        $targets = [...$this->surfaceOf($model), ...array_map(static fn (string $class): string => "{$class}::__construct", $this->eloquentClassesOf($model))];
+        $targets = [...$this->surfaceOf($model), ...$this->eloquentMembersOf($model)];
 
         return array_values(array_map(static fn (string $target): array => ['source' => $source, 'target' => $target, 'type' => 'hydrates'], array_diff($targets, [$source])));
     }
@@ -208,6 +213,57 @@ final class HydrationSurface
         }
 
         return array_values(array_unique($classes));
+    }
+
+    /**
+     * The members that Eloquent runs of the classes in {@see eloquentClassesOf()}.
+     *
+     * @return list<string>
+     */
+    public function eloquentMembersOf(string $model): array
+    {
+        return array_merge(...array_map($this->membersRunOf(...), $this->eloquentClassesOf($model)));
+    }
+
+    /**
+     * {@see membersRunOf()} for each class. A class that does not load gets its class node, which
+     * reaches all its methods, because nothing then says which ones replace a package method.
+     *
+     * @param  list<string>  $classes
+     * @return list<string>
+     */
+    private function nodesRunOf(array $classes): array
+    {
+        return array_merge(...array_map(fn (string $class): array => LoadableClass::exists($class) ? $this->membersRunOf($class) : [$class], $classes));
+    }
+
+    /**
+     * What runs of a custom collection or query builder when no code names one of its methods: its
+     * constructor, and each package method that the class, an app parent or a trait replaces, under its
+     * own name or an alias. The class node would also reach each method that the class adds. The `hook`
+     * edges of {@see FrameworkHooks} give the same methods, one hop further from the model.
+     *
+     * @return list<string>
+     */
+    private function membersRunOf(string $class): array
+    {
+        if (isset($this->membersRun[$class])) {
+            return $this->membersRun[$class];
+        }
+
+        $members = ["{$class}::__construct"];
+        $packageMethods = FrameworkHooks::packageMethods($class);
+
+        foreach ($this->lineage($class) as $fqcn) {
+            foreach (array_intersect($this->records[$fqcn]['declared'], $packageMethods) as $method) {
+                $members[] = "{$fqcn}::{$method}";
+            }
+
+            $aliases = class_exists($fqcn) || trait_exists($fqcn) ? new ReflectionClass($fqcn)->getTraitAliases() : [];
+            array_push($members, ...array_values(array_intersect_key($aliases, array_flip($packageMethods))));
+        }
+
+        return $this->membersRun[$class] = array_values(array_unique($members));
     }
 
     /**

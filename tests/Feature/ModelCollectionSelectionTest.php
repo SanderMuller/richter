@@ -11,8 +11,9 @@ use SanderMuller\Richter\Tests\TestCase;
 
 /**
  * Eloquent builds a model's custom collection and query builder for every list and every query of
- * the model, and no call site names either class. A change to one selects the tests of the model and
- * of the relations that load it.
+ * the model, and no call site names either class. A change to one selects the tests of the code that
+ * calls the changed method, or, where no code does, the tests of the model and of the relations that
+ * load it. {@see CustomBuilderSelectionTest} covers a method that Eloquent calls.
  */
 final class ModelCollectionSelectionTest extends TestCase
 {
@@ -59,7 +60,7 @@ final class ModelCollectionSelectionTest extends TestCase
     }
 
     #[Test]
-    public function a_changed_collection_selects_the_tests_of_its_model_and_of_the_relations_that_load_it(): void
+    public function a_changed_collection_method_selects_the_tests_of_the_code_that_calls_it_and_not_each_test_of_the_model(): void
     {
         $this->book();
         $this->write('app/Builders/BookBuilder.php', $this->builder('shelf_id'));
@@ -69,7 +70,7 @@ final class ModelCollectionSelectionTest extends TestCase
 
         $this->assertSame([], $result['reasons']);
         $this->assertSame(0, $result['exit']);
-        $this->assertEqualsCanonicalizing(['tests/Feature/BookTest.php', 'tests/Feature/ShelfPageTest.php'], $result['tests']);
+        $this->assertSame(['tests/Feature/ShelfPageTest.php'], $result['tests']);
     }
 
     #[Test]
@@ -136,12 +137,16 @@ final class ModelCollectionSelectionTest extends TestCase
     {
         $this->bookcase(self::NAMED_BUILDER);
         $this->write('tests/Feature/NovelTest.php', "<?php\nuse App\\Models\\Novel;\nit('builds a novel', fn () => expect(new Novel())->toBeInstanceOf(Novel::class));\n");
+        $this->write('app/Http/Controllers/NovelController.php', "<?php\nnamespace App\\Http\\Controllers;\n\nuse App\\Models\\Novel;\n\nfinal class NovelController\n{\n    public function index(): int\n    {\n        return Novel::query()->whereShelved()->count();\n    }\n}\n");
+        $this->write('routes/web.php', "<?php\n\nuse Illuminate\\Support\\Facades\\Route;\n\nRoute::get('/novels', [\\App\\Http\\Controllers\\NovelController::class, 'index'])->name('novels.index');\n");
+        Route::get('/novels', static fn (): string => '')->name('novels.index');
+        $this->write('tests/Feature/NovelPageTest.php', "<?php\nit('counts the shelved novels', fn () => \$this->get(route('novels.index'))->assertOk());\n");
         $this->change(['app/Builders/BookBuilder.php' => [$this->builder('shelf_id'), $this->builder('shelved_at')]]);
 
         $result = $this->select();
 
         $this->assertSame(0, $result['exit']);
-        $this->assertSame(['tests/Feature/NovelTest.php'], $result['tests']);
+        $this->assertSame(['tests/Feature/NovelPageTest.php'], $result['tests']);
     }
 
     /**

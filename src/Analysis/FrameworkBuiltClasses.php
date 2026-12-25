@@ -121,6 +121,7 @@ final class FrameworkBuiltClasses
         }
 
         $reached = new ReachedMembers($nodes, $graph, [$file], $uses);
+        $classes += array_fill_keys($reached->modelsQuerying($graph), true);
 
         return array_any(array_keys($classes), static function (string $class) use ($tests, $reached): bool {
             $importing = TestReferenceIndex::runnableOnly($tests->testsImporting($class));

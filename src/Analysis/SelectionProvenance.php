@@ -69,7 +69,7 @@ final class SelectionProvenance
 
     /**
      * @param  list<string>  $files
-     * @param  'changed'|'caller'|'reader'|'child'  $origin
+     * @param  'changed'|'caller'|'reader'|'builder'|'child'  $origin
      * @param  'factory'|'support'|'support-factory'|null  $via  how the test names the class when it
      *   does not import it: through a factory class that builds it, or through a support file that
      *   imports it or names such a factory

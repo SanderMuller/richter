@@ -228,8 +228,13 @@ final class GraphCache
      * closure, are followed. A 42 entry lists those dispatches as unfollowable, so a selection stays
      * not determinable. A job that an array hands out by reference is no longer named: a 42 entry
      * can name the wrong job there.
+     *
+     * 43 → 44: a model links to the members that Eloquent runs of its custom query builder and
+     * collection, and no longer to their class nodes. A 43 entry selects the tests of the model for
+     * each method of the builder, and it lacks the edges to a package method that a parent of the
+     * builder replaces.
      */
-    private const int FORMAT_VERSION = 43;
+    private const int FORMAT_VERSION = 44;
 
     private ?CodeGraph $memoized = null;
 

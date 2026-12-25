@@ -41,7 +41,12 @@ use Throwable;
  * the place, and the import is then the only link to the change. The check goes by name alone. So for
  * a class that only calls the change it reads just the names that mean one method
  * ({@see distinctNames()}), and just the calls on a value: the callers of one change have enough
- * common names, such as `create()`, to keep most of their tests.
+ * common names, such as `create()`, to keep most of their tests. A query builder method counts under
+ * any name, because a model often calls it on an untyped `$query`.
+ *
+ * A test of a model also runs the methods of the model's custom query builder and collection, and
+ * names only the model, or a model with a relation to it. So the reached methods of those count as
+ * methods of both models ({@see CustomEloquentClasses}).
  *
  * Every import also counts for a class that something other than its members links to the change, for
  * a controller, and for a class built on a package type, because that package decides which methods it
@@ -68,6 +73,8 @@ final class ReachedMembers
 
     /** @var list<string>|null */
     private ?array $distinctNames = null;
+
+    private ?CustomEloquentClasses $eloquent = null;
 
     /** @var array<string, true> every reached node, the changed ones included */
     private array $nodes = [];
@@ -111,31 +118,71 @@ final class ReachedMembers
                 return null;
             }
 
-            $lineage = [$class, ...ClassLineage::of($class)];
-            $packageTypes = array_values(array_filter($lineage, static fn (string $type): bool => ! AppNamespace::isInApp($type) && ! in_array($type, self::ENUM_TYPES, strict: true)));
-
-            if ($packageTypes !== [] && ! is_subclass_of($class, Model::class)) {
+            if ($this->packageTypesOf($class) !== [] && ! is_subclass_of($class, Model::class)) {
                 return null;
             }
 
-            $appTypes = array_values(array_filter($lineage, AppNamespace::isInApp(...)));
-            $names = array_any($appTypes, fn (string $type): bool => isset($this->changedAsWhole[$type]) || $this->isLinkedItself($type, $class, $this->graph))
-                ? null
-                : $this->namesOf($class, $this->withTraitAliases($this->membersOf($appTypes, $this->graph), $appTypes), $packageTypes);
+            $appTypes = CustomEloquentClasses::appTypesOf($class);
 
-            if ($names === null) {
+            if (array_any($appTypes, fn (string $type): bool => $this->isLinkedItself($type, $class, $this->graph))) {
                 return null;
             }
 
+            $names = [];
+            $queryNames = [];
+
+            foreach ([$class, ...$this->eloquentIn($this->graph)->queriedThrough($appTypes)] as $source) {
+                $types = CustomEloquentClasses::appTypesOf($source);
+                $reached = array_any($types, fn (string $type): bool => isset($this->changedAsWhole[$type]))
+                    ? null
+                    : $this->namesOf($source, $this->withTraitAliases($this->membersOf($types, $this->graph), $types), $this->packageTypesOf($source));
+
+                if ($reached === null) {
+                    return null;
+                }
+
+                $names = [...$names, ...$reached];
+                $queryNames = [...$queryNames, ...$source === $class ? [] : $reached];
+                $appTypes = [...$appTypes, ...$types];
+            }
+
+            if ($names === []) {
+                return null;
+            }
+
+            $names = array_values(array_unique($names));
             $isUsedUnseen = array_any($appTypes, fn (string $type): bool => isset($this->changed[$type]))
                 ? array_any($names, $this->uses->hasUseOf(...))
-                : array_any(array_intersect($names, $this->distinctNames()), $this->uses->hasCallOf(...));
+                : array_any([...array_intersect($names, $this->distinctNames()), ...$queryNames], $this->uses->hasCallOf(...));
 
             return $isUsedUnseen ? null : $names;
         } catch (Throwable) {
             // A class that cannot be inspected keeps every test that imports it.
             return null;
         }
+    }
+
+    /**
+     * The models with a changed or reached method on their custom query builder or collection, and the
+     * classes with a relation to one. The graph is a parameter, because this class holds none when the
+     * selection is not determinable, and the models count then too.
+     *
+     * @return list<string>
+     */
+    public function modelsQuerying(?CodeGraph $graph): array
+    {
+        return $graph instanceof CodeGraph ? $this->eloquentIn($graph)->modelsQuerying(array_keys($this->members)) : [];
+    }
+
+    private function eloquentIn(CodeGraph $graph): CustomEloquentClasses
+    {
+        return $this->eloquent ??= new CustomEloquentClasses($graph);
+    }
+
+    /** @return list<string> the types from outside the app that the class builds on */
+    private function packageTypesOf(string $class): array
+    {
+        return array_values(array_filter(ClassLineage::of($class), static fn (string $type): bool => ! AppNamespace::isInApp($type) && ! in_array($type, self::ENUM_TYPES, strict: true)));
     }
 
     /**
@@ -147,7 +194,7 @@ final class ReachedMembers
      * an event under the name of the model's own class, so a handler registered on the parent does not
      * run for a child. {@see ModelEventTracer} links each child that a registration does cover.
      *
-     * @param  array<string, 'changed'|'caller'|'reader'>  $classes
+     * @param  array<string, 'changed'|'caller'|'reader'|'builder'>  $classes
      * @param  array<string, string>  $parents  {@see CodeGraph::parentClasses()}
      * @return array<string, 'child'>
      */
@@ -284,7 +331,7 @@ final class ReachedMembers
     /**
      * @param  list<string>  $members
      * @param  list<string>  $packageTypes
-     * @return non-empty-list<string>|null
+     * @return list<string>|null
      */
     private function namesOf(string $class, array $members, array $packageTypes): ?array
     {
@@ -303,7 +350,7 @@ final class ReachedMembers
             }
         }
 
-        return $names === [] ? null : $names;
+        return $names;
     }
 
     /** @param  list<string>  $packageTypes */

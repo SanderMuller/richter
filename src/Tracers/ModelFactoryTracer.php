@@ -16,7 +16,6 @@ use ReflectionClass;
 use ReflectionMethod;
 use SanderMuller\Richter\Support\AppFiles;
 use SanderMuller\Richter\Support\AppNamespace;
-use SanderMuller\Richter\Support\FrameworkHooks;
 use SanderMuller\Richter\Support\HydrationSurface;
 use Symfony\Component\Finder\Finder;
 use Throwable;
@@ -81,7 +80,7 @@ final readonly class ModelFactoryTracer
                 }
             }
 
-            foreach ([...array_filter($surface->surfaceOf($model), $this->runsOnCreate(...)), ...$this->constructorsOf($surface->eloquentClassesOf($model)), ...self::packageCallbacks($model)] as $target) {
+            foreach ([...array_filter($surface->surfaceOf($model), $this->runsOnCreate(...)), ...$surface->eloquentMembersOf($model), ...self::packageCallbacks($model)] as $target) {
                 $edges[] = ['source' => $source, 'target' => $target, 'type' => self::EDGE_TYPE];
             }
         }
@@ -98,19 +97,6 @@ final readonly class ModelFactoryTracer
     private function runsOnCreate(string $node): bool
     {
         return preg_match(self::READ_ONLY_HOOK, $node) !== 1;
-    }
-
-    /**
-     * The custom collection and query builder run their constructor when a factory builds the model,
-     * and through it the package methods they override ({@see FrameworkHooks}). The methods such a
-     * class adds run only when a test queries the model or reads a list of it.
-     *
-     * @param  list<string>  $classes
-     * @return list<string>
-     */
-    private function constructorsOf(array $classes): array
-    {
-        return array_map(static fn (string $class): string => "{$class}::__construct", $classes);
     }
 
     /**

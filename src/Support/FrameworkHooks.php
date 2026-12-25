@@ -48,7 +48,7 @@ final class FrameworkHooks
      *
      * @return list<string>
      */
-    private static function packageMethods(string $fqcn): array
+    public static function packageMethods(string $fqcn): array
     {
         try {
             if (! class_exists($fqcn)) {

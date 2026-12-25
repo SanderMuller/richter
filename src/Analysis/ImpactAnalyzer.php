@@ -313,6 +313,8 @@ final readonly class ImpactAnalyzer
             array_filter($changed, static fn (ChangedFileSymbols $file): bool => $file->isNewFile),
         ));
 
+        $eloquent = new CustomEloquentClasses($this->graph);
+
         foreach ($changed as $file) {
             // Additive (new member) or cosmetic (whitespace/import-reorder) change has no existing callers — seeds nothing, raises no risk floor (even on jobs).
             if ($file->hasOnlyAdditiveOrCosmeticChanges()) {
@@ -330,7 +332,7 @@ final readonly class ImpactAnalyzer
                 continue;
             }
 
-            ['precise' => $precise, 'coarse' => $coarse, 'coarseDependencies' => $coarseDependencies, 'declared' => $declared] = $this->seedsForChangedFile($file, $frontendSeeds);
+            ['precise' => $precise, 'coarse' => $coarse, 'coarseDependencies' => $coarseDependencies, 'declared' => $declared] = $this->seedsForChangedFile($file, $frontendSeeds, $eloquent);
 
             $preciseSeeds = [...$preciseSeeds, ...$precise];
             $coarseSeeds = [...$coarseSeeds, ...$coarse];
@@ -612,17 +614,25 @@ final readonly class ImpactAnalyzer
      * model that is every route a sibling member reaches, so the selection can grow a lot. A member
      * with one typed caller counts as reached, so an untyped call next to it is still not seen.
      *
+     * A custom query builder or collection needs that caller outside itself, and its constructor joins
+     * the seeds of the lane and of a coarse change. Every query of the model leads to the constructor
+     * and none to the class node ({@see CustomEloquentClasses}), also when the file holds a trait or a
+     * parent of the class.
+     *
      * @param  array<string, list<string>>  $frontendSeeds
      * @return array{precise: list<string>, coarse: list<string>, coarseDependencies: list<string>, declared: list<string>}
      */
-    private function seedsForChangedFile(ChangedFileSymbols $file, array &$frontendSeeds): array
+    private function seedsForChangedFile(ChangedFileSymbols $file, array &$frontendSeeds, CustomEloquentClasses $eloquent): array
     {
         $precise = [];
         $unplaced = false;
+        $constructors = $eloquent->constructorsOf($file->fqcn);
 
         foreach ($file->resolvableMembers() as $member) {
             $seeds = $this->memberSeeds($file->fqcn, $member->name);
-            $unplaced = $unplaced || ! $this->graph->reachesACall($seeds, self::SELECTION_EXCLUDED_EDGE_TYPES, self::SELECTION_FREE_EDGE_TYPES);
+            $unplaced = $unplaced
+                || ! $this->graph->reachesACall($seeds, self::SELECTION_EXCLUDED_EDGE_TYPES, self::SELECTION_FREE_EDGE_TYPES)
+                || $eloquent->isCalledOnlyByItself($seeds, $file->fqcn);
             $precise = [...$precise, ...$seeds];
         }
 
@@ -632,7 +642,7 @@ final readonly class ImpactAnalyzer
             $precise = [...$precise, ...$this->seedsFor($file->fqcn)];
         }
 
-        $coarse = $file->needsCoarseSeed() ? $this->seedsFor($file->fqcn) : [];
+        $coarse = $file->needsCoarseSeed() ? array_values(array_unique([...$this->seedsFor($file->fqcn), ...$constructors])) : [];
 
         if (($precise !== [] || $coarse !== []) && ! $unplaced) {
             return ['precise' => $precise, 'coarse' => $coarse, 'coarseDependencies' => Fqcn::memberNodesOf($coarse, $file->fqcn), 'declared' => []];
@@ -640,7 +650,7 @@ final readonly class ImpactAnalyzer
 
         ['seeds' => $seeds, 'declared' => $declared] = $this->definedNodes($file, $frontendSeeds);
 
-        return ['precise' => array_values(array_unique([...$precise, ...$seeds])), 'coarse' => $coarse, 'coarseDependencies' => Fqcn::memberNodesOf($coarse, $file->fqcn), 'declared' => $declared];
+        return ['precise' => array_values(array_unique([...$precise, ...$seeds, ...$constructors])), 'coarse' => $coarse, 'coarseDependencies' => Fqcn::memberNodesOf($coarse, $file->fqcn), 'declared' => $declared];
     }
 
     /**
