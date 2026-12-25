@@ -16,6 +16,7 @@ A test is selected when richter sees a link from the test to the change. This pa
 An entry point is a way into your app, such as a route, a command, a schedule or an MCP server. These count as a name:
 
 - a route name, a literal URI, or an Artisan command name;
+- a URI with [a variable part](#a-uri-with-a-variable-part), such as `"/posts/{$post->id}"`;
 - a method that returns a route, such as `$post->editUrl()` for `route('posts.edit', $this)`, when no other app method has that name;
 - a string that equals a route name, in a test that calls `route($page)` with a variable;
 - a Livewire component by class, or by string when it follows Livewire's default naming, such as `livewire('admin.dashboard')`;
@@ -26,6 +27,14 @@ A scheduled command counts for the tests that run the command. A test that runs 
 When the change is in a middleware of a group, or reaches one, every route of that group counts. So does a test that registers its own route in the group, such as `Route::middleware('web')->get(...)`.
 
 When only a trait, a base class or a helper names the entry point, the tests that [use that file](26-changes-outside-app.md#support-files-under-tests) are selected.
+
+### A URI with a variable part
+
+A test can build the URI from literals and variables, in a string, with a dot or with `sprintf()`. Richter ignores the host and the query, and matches the rest with the routes. A variable part fits each route parameter.
+
+It can also stand for literal text of the route. `"/api/{$path}"` in a helper method counts for `/api/posts` when the test, or a support file it uses, has the text `posts`. When no route fits that way, the URI counts for every route it can mean.
+
+These tests are only selected. The report still shows a route as unreferenced when no test names it another way.
 
 ### MCP servers
 
@@ -91,5 +100,6 @@ A determined selection can still miss a test that gives no name to match:
 - The entry point or the class is more than six calls away from the change.
 - A test loads a child model through its parent, and something else already reaches the child. See [Classes the framework builds](23-full-suite-runs.md#classes-the-framework-builds).
 - A test reaches a model only through a relation, and [the change is in another method of that model](25-models-in-tests.md#relations).
+- A test builds a URI without a literal segment, such as `"/{$path}"`, or a route name, such as `route("posts.{$action}")`.
 
 An entry point that no test names selects nothing. The report prints how many there are, and `unreferencedEntryPoints` holds the count.

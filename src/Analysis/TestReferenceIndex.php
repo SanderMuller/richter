@@ -66,6 +66,8 @@ final class TestReferenceIndex
 
     private readonly MemberMentions $mentions;
 
+    private readonly BuiltUrls $builtUrls;
+
     /** @param  string|null  $projectRoot  where an include by `base_path()` is read ({@see InertIncludes}) */
     public function __construct(?string $projectRoot = null)
     {
@@ -74,6 +76,7 @@ final class TestReferenceIndex
         $this->selectionOnly = new SelectionOnlyTests();
         $this->factories = new FactoryReferences();
         $this->mentions = new MemberMentions($this->supportUsers, $projectRoot);
+        $this->builtUrls = new BuiltUrls($this->mentions, $this->supportUsers, $projectRoot);
     }
 
     /**
@@ -185,6 +188,7 @@ final class TestReferenceIndex
             $this->factories->add($source, $file);
             $this->selectionOnly->add($source, $file);
             $this->mentions->add($source, $file);
+            $this->builtUrls->add($source, $file);
         }
     }
 
@@ -268,17 +272,17 @@ final class TestReferenceIndex
 
     /**
      * {@see testsReferencing()} plus the tests that run the entry point without naming it
-     * ({@see SelectionOnlyTests}). For test selection only: the report grades the entry point by
-     * its real references.
+     * ({@see SelectionOnlyTests}), and those that build its URL ({@see BuiltUrls}). For test selection
+     * only: the report grades the entry point by its real references.
      *
      * @return list<string>|null
      */
     public function testsSelecting(string $entryPointNode): ?array
     {
         $tests = $this->testsReferencing($entryPointNode);
-        $documenting = $tests === null ? [] : $this->selectionOnly->documenting($entryPointNode);
+        $unnamed = $tests === null ? [] : [...$this->selectionOnly->documenting($entryPointNode), ...$this->builtUrls->requesting($entryPointNode)];
 
-        return $documenting === [] ? $tests : $this->unique([...$tests ?? [], ...$documenting]);
+        return $unnamed === [] ? $tests : $this->unique([...$tests ?? [], ...$unnamed]);
     }
 
     /**
