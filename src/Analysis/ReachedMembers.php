@@ -76,6 +76,12 @@ final class ReachedMembers
 
     private ?CustomEloquentClasses $eloquent = null;
 
+    /** @var array<string, non-empty-list<string>> model => how a test writes a reached pivot through it ({@see PivotWriters}) */
+    private array $pivotWrites = [];
+
+    /** @var array<string, string> the classes that change or reach the change, without those that {@see modelsRunning()} adds */
+    private array $considered = [];
+
     /** @var array<string, true> every reached node, the changed ones included */
     private array $nodes = [];
 
@@ -146,8 +152,10 @@ final class ReachedMembers
                 $appTypes = [...$appTypes, ...$types];
             }
 
+            $writes = array_merge(...array_values(array_intersect_key($this->pivotWrites, array_flip($appTypes))));
+
             if ($names === []) {
-                return null;
+                return $writes === [] || array_intersect_key($this->considered, array_flip($appTypes)) !== [] ? null : $writes;
             }
 
             $names = array_values(array_unique($names));
@@ -155,7 +163,7 @@ final class ReachedMembers
                 ? array_any($names, $this->uses->hasUseOf(...))
                 : array_any([...array_intersect($names, $this->distinctNames()), ...$queryNames], $this->uses->hasCallOf(...));
 
-            return $isUsedUnseen ? null : $names;
+            return $isUsedUnseen ? null : [...$names, ...$writes];
         } catch (Throwable) {
             // A class that cannot be inspected keeps every test that imports it.
             return null;
@@ -172,6 +180,28 @@ final class ReachedMembers
     public function modelsQuerying(?CodeGraph $graph): array
     {
         return $graph instanceof CodeGraph ? $this->eloquentIn($graph)->modelsQuerying(array_keys($this->members)) : [];
+    }
+
+    /**
+     * The models that run the change and that no edge of the walk reaches: those of {@see modelsQuerying()},
+     * and those with a many-to-many relation whose pivot class counts as a whole. A test writes such a
+     * pivot through the relation, and names only the models.
+     *
+     * @param  array<string, 'changed'|'caller'|'reader'>  $classes
+     * @return array<string, 'builder'|'pivot'>
+     */
+    public function modelsRunning(array $classes, ?CodeGraph $graph): array
+    {
+        $this->considered = $classes;
+
+        if (! $graph instanceof CodeGraph) {
+            return [];
+        }
+
+        $reached = array_keys($classes + $this->childrenOf($classes, $graph->parentClasses()));
+        $this->pivotWrites = new PivotWriters($graph)->of(array_values(array_filter($reached, fn (string $class): bool => PivotWriters::isPivot($class) && $this->namesFor($class) === null)));
+
+        return array_fill_keys($this->modelsQuerying($graph), 'builder') + array_fill_keys(array_keys($this->pivotWrites), 'pivot');
     }
 
     private function eloquentIn(CodeGraph $graph): CustomEloquentClasses
@@ -194,7 +224,7 @@ final class ReachedMembers
      * an event under the name of the model's own class, so a handler registered on the parent does not
      * run for a child. {@see ModelEventTracer} links each child that a registration does cover.
      *
-     * @param  array<string, 'changed'|'caller'|'reader'|'builder'>  $classes
+     * @param  array<string, 'changed'|'caller'|'reader'|'builder'|'pivot'>  $classes
      * @param  array<string, string>  $parents  {@see CodeGraph::parentClasses()}
      * @return array<string, 'child'>
      */

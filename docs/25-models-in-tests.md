@@ -15,7 +15,7 @@ Building the model also runs code. Richter links `Post::factory()` to:
 - the code that runs when those models are built: casts, boot hooks, mutators, the create and save handlers of their observers, and the package methods that a custom query builder or collection overrides;
 - the methods that a package trait calls back, such as `transformAudit()`.
 
-So when one of those changes, a test that imports `Post` is selected. A factory state method is not followed.
+So when one of those changes, a test that imports `Post` is selected. A factory state method is not followed, except where it writes a [pivot class](#pivot-classes).
 
 A change to the factory file itself selects tests too. See [Changes outside `app/`](26-changes-outside-app.md).
 
@@ -47,6 +47,17 @@ A static method of `Post` that registers the handler counts too. The handler run
 
 A handler on `Post` does not count for a child such as `Article`, because Eloquent fires the event under the name of `Article`.
 
+### Pivot classes
+
+A many-to-many relation can name a class for its rows, with `->using(Membership::class)`. Then `$club->members()->attach($member)` saves a `Membership`, and a handler or an observer of `Membership` runs. The test names only `Club` and `Member`.
+
+So a change to such a handler, or another change that counts for every import of `Membership`, also selects each test that imports a model on either side of the relation and writes a row through it:
+
+- `attach()`, `detach()`, `sync()`, `toggle()`, `updateExistingPivot()` and their variants, on any relation;
+- `$club->members()->create()`, `save()` and their variants, on that relation;
+- `Club::factory()->hasAttached(...)`, `->has(Member::factory())` and `->hasMembers()`;
+- a factory state that does one of these, such as `->withOwner()`.
+
 ## Tests that save through other code
 
 A test can save the model through an action and name only the action:
@@ -56,7 +67,7 @@ A test can save the model through an action and name only the action:
 new PublishPost()->handle($post);
 ```
 
-Richter links each method that writes a model to the code the write runs: an event handler, an observer method, a boot hook or a package callback. `save()`, `saveOrFail()`, `Post::create()`, `$user->posts()->create()` and `$post->delete()` all count.
+Richter links each method that writes a model to the code the write runs: an event handler, an observer method, a boot hook or a package callback. `save()`, `saveOrFail()`, `Post::create()`, `$user->posts()->create()` and `$post->delete()` all count. So does `$club->members()->attach()` when the relation names a [pivot class](#pivot-classes).
 
 Three writes do not count:
 

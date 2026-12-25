@@ -51,7 +51,7 @@ final class RelationIndex
     private const string SCOPE_ATTRIBUTE = 'Illuminate\\Database\\Eloquent\\Attributes\\Scope';
 
     /**
-     * @var array<string, array{parent: string|null, traits: list<string>, relations: array<string, array{related: string, toMany: bool}>, scopes: array<string, string>}>
+     * @var array<string, array{parent: string|null, traits: list<string>, relations: array<string, array{related: string, toMany: bool, pivot?: string}>, scopes: array<string, string>}>
      *   keyed by FQCN
      */
     private array $records = [];
@@ -96,7 +96,7 @@ final class RelationIndex
      * {@see ConstantReferenceTracer} both follow), so a
      * `SomeTrait::comments` node would name code no call ever reaches.
      *
-     * @return array{owner: string, method: string, related: string, toMany: bool}|null
+     * @return array{owner: string, method: string, related: string, toMany: bool, pivot?: string}|null
      */
     public function relationOf(string $class, string $method): ?array
     {
@@ -157,7 +157,8 @@ final class RelationIndex
      * Counted toward risk, unlike the class-level association: `comments()` demonstrably returns a
      * `Comment` — the `hasMany(Comment::class)` argument says so — so a change to `Comment` really
      * does affect that method. It is a call-like dependency read from a declaration, neither an
-     * association nor an over-approximation ({@see ImpactAnalyzer}).
+     * association nor an over-approximation ({@see ImpactAnalyzer}). The pivot class that `->using()`
+     * names gets an edge too, because each model that the relation loads holds one.
      *
      * @return list<array{source: string, target: string, type: string}>
      */
@@ -169,7 +170,9 @@ final class RelationIndex
 
         foreach ($this->records as $fqcn => $record) {
             foreach ($record['relations'] as $method => $relation) {
-                $edges[] = ['source' => "{$fqcn}::{$method}", 'target' => $relation['related'], 'type' => 'relation-to-model'];
+                foreach ([$relation['related'], ...array_values(array_intersect_key($relation, ['pivot' => true]))] as $model) {
+                    $edges[] = ['source' => "{$fqcn}::{$method}", 'target' => $model, 'type' => 'relation-to-model'];
+                }
             }
         }
 
@@ -244,7 +247,7 @@ final class RelationIndex
      *
      * @param  list<string>  $traits
      * @param  array<string, true>  $seen
-     * @return array<string, array{related: string, toMany: bool}>
+     * @return array<string, array{related: string, toMany: bool, pivot?: string}>
      */
     private function traitRelationsOf(array $traits, array $seen): array
     {
@@ -327,7 +330,7 @@ final class RelationIndex
      * from state this cannot see, and naming one would send a reader to a model the code may never
      * return — the same abort {@see ReferenceEdgeTracer} and the contract parsers make.
      *
-     * @return array<string, array{related: string, toMany: bool}>
+     * @return array<string, array{related: string, toMany: bool, pivot?: string}>
      */
     private function relationsIn(ClassLike $node): array
     {
@@ -336,9 +339,11 @@ final class RelationIndex
 
         foreach ($node->getMethods() as $method) {
             $targets = [];
+            $pivots = [];
 
             foreach ($finder->findInstanceOf($method, MethodCall::class) as $call) {
                 $related = $this->relatedIn($call);
+                $pivots += $this->pivotIn($call);
 
                 if ($related !== null) {
                     $targets[$related['related']] = $related;
@@ -346,7 +351,7 @@ final class RelationIndex
             }
 
             if (count($targets) === 1) {
-                $relations[$method->name->toString()] = array_values($targets)[0];
+                $relations[$method->name->toString()] = array_values($targets)[0] + (count($pivots) === 1 ? ['pivot' => array_key_first($pivots)] : []);
             }
         }
 
@@ -358,19 +363,34 @@ final class RelationIndex
      * a call on another receiver, a relationship method with no class argument (`morphTo()`), a
      * variable target, or a model outside the app namespace, whose node no lane could walk anyway.
      *
-     * @return array{related: string, toMany: bool}|null
+     * @return array{related: string, toMany: bool, pivot?: string}|null
      */
     private function relatedIn(MethodCall $call): ?array
     {
         if (! $call->var instanceof Variable
             || $call->var->name !== 'this'
             || ! $call->name instanceof Identifier
-            || ! in_array($call->name->toString(), ModelAnalyzer::RELATIONSHIP_METHODS, true)
-            || $call->isFirstClassCallable()) {
+            || ! in_array($call->name->toString(), ModelAnalyzer::RELATIONSHIP_METHODS, true)) {
             return null;
         }
 
-        $argument = $call->getArgs()[0]->value ?? null;
+        $related = $this->appClassIn($call);
+
+        return $related === null ? null : ['related' => $related, 'toMany' => in_array($call->name->toString(), self::TO_MANY, true)];
+    }
+
+    /** @return array<string, true> the pivot class that a `->using(Membership::class)` call names, as a key */
+    private function pivotIn(MethodCall $call): array
+    {
+        $pivot = $call->name instanceof Identifier && $call->name->toString() === 'using' ? $this->appClassIn($call) : null;
+
+        return $pivot === null ? [] : [$pivot => true];
+    }
+
+    /** The app class that the call names with `::class` as its first argument. */
+    private function appClassIn(MethodCall $call): ?string
+    {
+        $argument = $call->isFirstClassCallable() ? null : ($call->getArgs()[0]->value ?? null);
 
         if (! $argument instanceof ClassConstFetch
             || ! $argument->name instanceof Identifier
@@ -379,13 +399,9 @@ final class RelationIndex
             return null;
         }
 
-        $related = AppFiles::resolveName($argument->class);
+        $class = AppFiles::resolveName($argument->class);
 
-        if (! AppNamespace::isInApp($related)) {
-            return null;
-        }
-
-        return ['related' => $related, 'toMany' => in_array($call->name->toString(), self::TO_MANY, true)];
+        return AppNamespace::isInApp($class) ? $class : null;
     }
 
     /**

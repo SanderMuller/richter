@@ -24,7 +24,7 @@ final readonly class ReceiverType
     /** The part of a union that names a type outside the app. The value can be an object no other part describes. */
     public const string UNKNOWN = 'unknown';
 
-    private function __construct(public string $kind, public string $class, public string $owner = '') {}
+    private function __construct(public string $kind, public string $class, public string $owner = '', public string $pivot = '') {}
 
     public static function object(string $class): self
     {
@@ -36,10 +36,10 @@ final readonly class ReceiverType
         return new self(self::BUILDER, $model);
     }
 
-    /** The relation object of a relation method: `$owner` declares it, `$related` is the model it loads. */
-    public static function relation(string $owner, string $related): self
+    /** The relation object of a relation method: `$owner` declares it, `$related` is the model it loads, `$pivot` the class of its rows. */
+    public static function relation(string $owner, string $related, string $pivot = ''): self
     {
-        return new self(self::RELATION, $related, $owner);
+        return new self(self::RELATION, $related, $owner, $pivot);
     }
 
     public static function many(string $class): self
@@ -72,7 +72,7 @@ final readonly class ReceiverType
         $unique = [];
 
         foreach ($types as $type) {
-            $unique["{$type->kind} {$type->class} {$type->owner}"] = $type;
+            $unique["{$type->kind} {$type->class} {$type->owner} {$type->pivot}"] = $type;
         }
 
         return array_values($unique);

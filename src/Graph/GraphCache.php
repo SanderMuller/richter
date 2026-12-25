@@ -234,7 +234,8 @@ final class GraphCache
      * each method of the builder, and it lacks the edges to a package method that a parent of the
      * builder replaces. Code that builds an object with `new` also links to `handle()`, `__invoke()`
      * and the inherited package methods of the object, and a static method to the constructor of its
-     * own class. A 43 entry misses the tests of that code.
+     * own class. A relation links to the class that its `->using()` names, and code that writes a row
+     * of such a relation links to the events of that class. A 43 entry misses the tests of all that code.
      */
     private const int FORMAT_VERSION = 44;
 

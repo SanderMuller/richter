@@ -44,6 +44,18 @@ final class ModelWrites
         'incrementOrCreate' => 'save', 'restoreOrCreate' => 'restore-or-create', 'createOrRestore' => 'restore-or-create', 'createMany' => 'save', 'save' => 'save', 'saveMany' => 'save',
     ];
 
+    /**
+     * Calls on a many-to-many relation that write its rows. With a pivot class (`->using()`), Eloquent
+     * builds, saves or deletes one object of that class for each row, so its events fire.
+     */
+    public const array ON_PIVOT = [
+        'attach' => ['save'], 'updateExistingPivot' => ['save'], 'detach' => ['delete'], 'toggle' => ['save', 'delete'],
+        'sync' => ['save', 'delete'], 'syncWithoutDetaching' => ['save'], 'syncWithPivotValues' => ['save', 'delete'],
+    ];
+
+    /** Calls on a many-to-many relation that save the related model, and then attach it. */
+    public const array ATTACHING = ['save', 'saveMany', 'create', 'createMany', 'firstOrCreate', 'createOrFirst', 'updateOrCreate'];
+
     private const array EVENTS = [
         'save' => ['creating', 'created', 'updating', 'updated', 'saving', 'saved'],
         'delete' => ['deleting', 'deleted', 'trashed', 'forceDeleting', 'forceDeleted'],
@@ -51,8 +63,8 @@ final class ModelWrites
         'restore-or-create' => ['creating', 'created', 'updating', 'updated', 'saving', 'saved', 'restoring', 'restored'],
     ];
 
-    /** @return array{source: string, target: string, type: string}|null */
-    public static function marker(string $source, ReceiverType $type, string $method): ?array
+    /** @return list<array{source: string, target: string, type: string}> */
+    public static function markers(string $source, ReceiverType $type, string $method): array
     {
         $write = match ($type->kind) {
             // A static call names the model too: `Post::create()`.
@@ -61,7 +73,22 @@ final class ModelWrites
             default => null,
         };
 
-        return $write === null ? null : ['source' => $source, 'target' => $type->class, 'type' => self::MARKER . $write];
+        $markers = $write === null ? [] : [['source' => $source, 'target' => $type->class, 'type' => self::MARKER . $write]];
+
+        foreach ($type->pivot === '' ? [] : self::pivotWrites($method) as $pivotWrite) {
+            $markers[] = ['source' => $source, 'target' => $type->pivot, 'type' => self::MARKER . $pivotWrite];
+            // Each row is an object of the pivot class, and the methods of Eloquent that it replaces run.
+            $markers[] = ['source' => $source, 'target' => "{$type->pivot}::__construct", 'type' => 'constructs'];
+        }
+
+        return $markers;
+    }
+
+    /** @return list<'save'|'delete'> */
+    private static function pivotWrites(string $method): array
+    {
+        // `attachOrFail()` runs `attach()` in a transaction, and every other pivot write has such a twin.
+        return in_array($method, self::ATTACHING, true) ? ['save'] : self::ON_PIVOT[(string) preg_replace('/OrFail$/', '', $method)] ?? [];
     }
 
     /**

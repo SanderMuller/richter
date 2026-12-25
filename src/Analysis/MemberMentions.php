@@ -64,7 +64,7 @@ final class MemberMentions
      */
     public function among(array $files, array $names): array
     {
-        $word = '(?<![\w$])(?:' . implode('|', array_map(static fn (string $name): string => preg_quote($name, '/'), $names)) . ')(?!\w)';
+        $word = '(?:' . implode('|', array_map($this->pattern(...), $names)) . ')(?!\w)';
         $silent = array_values(array_filter($files, fn (string $file): bool => ! $this->matches($file, "/{$word}|" . self::DYNAMIC_CALL . '/')));
 
         foreach ($silent === [] ? [] : $this->support() as $support) {
@@ -75,6 +75,12 @@ final class MemberMentions
         }
 
         return array_values(array_diff($files, $silent));
+    }
+
+    /** A name can also be a call, such as `->attach` or `tags()->create`. A test can write that on several lines. */
+    private function pattern(string $name): string
+    {
+        return (str_starts_with($name, '->') ? '' : '(?<![\w$])') . str_replace('\-\>', '\s*\-\>\s*', preg_quote($name, '/'));
     }
 
     /** @return list<string>|null */

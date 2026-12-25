@@ -125,7 +125,7 @@ final class TypeResolver
             $relation = $this->relations->relationOf($on->class, $method);
 
             return $relation !== null
-                ? [ReceiverType::relation($on->class, $relation['related'])]
+                ? [ReceiverType::relation($on->class, $relation['related'], $relation['pivot'] ?? '')]
                 : $this->classes->returnOf($on->class, $method) ?? $this->forwarded($on->class, $method) ?? FrameworkReturns::of($on, $method);
         }
 

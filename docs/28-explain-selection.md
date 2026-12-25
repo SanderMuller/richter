@@ -10,7 +10,7 @@ tests/Feature/PostTest.php IS in the selection.
   - it imports App\Services\PostPublisher (a caller of the change)
 ```
 
-It prints every reason, so you can judge the weakest one. The note after a class says whether the class changed, calls the change, extends a class that does, or queries through a builder or collection that does.
+It prints every reason, so you can judge the weakest one. The note after a class says whether the class changed, calls the change, extends a class that does, queries through a builder or collection that does, or has a relation with a pivot class that does.
 
 The exit code stays that of the selection. When the selection is not determinable, the answer says that the list is a floor, and repeats the reasons.
 

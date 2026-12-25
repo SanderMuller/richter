@@ -31,6 +31,9 @@ final class AffectedTestsCommand extends Command
     /** The selection could not be determined — the caller must run the full suite. */
     public const int UNDETERMINED = 2;
 
+    /** How many members one line of `--explain` names. The JSON answer names them all. */
+    private const int MEMBER_CAP = 15;
+
     /** @var string */
     protected $signature = 'richter:affected-tests
         {--base= : Git ref to diff the current branch against (defaults to the richter.default_base config value)}
@@ -295,9 +298,10 @@ final class AffectedTestsCommand extends Command
                 'changed' => ['a changed class', 'changed or reaches the change'],
                 'child' => ['it extends a class the change involves', 'changed or reaches the change'],
                 'builder' => ['it queries through a builder or collection the change involves', 'changed or reaches the change'],
+                'pivot' => ['it has a relation with a pivot class the change involves', 'writes the pivot'],
                 default => ['a caller of the change', 'reaches the change'],
             };
-            $this->line("  - it imports or builds {$import['class']} ({$kind}), but uses no member that {$members}: " . implode(', ', $import['members']));
+            $this->line("  - it imports or builds {$import['class']} ({$kind}), but uses no member that {$members}: " . implode(', ', array_slice($import['members'], 0, self::MEMBER_CAP)) . (count($import['members']) > self::MEMBER_CAP ? ', …' : ''));
         }
 
         if (($explanation['notSelected'] ?? null) === 'no-axis-matched') {
@@ -376,6 +380,7 @@ final class AffectedTestsCommand extends Command
             'reader' => 'it names a changed file no analysis reads',
             'child' => 'it extends a class the change involves',
             'builder' => 'it queries through a builder or collection the change involves',
+            'pivot' => 'it has a relation with a pivot class the change involves',
             default => 'a caller of the change',
         };
 

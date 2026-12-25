@@ -22,7 +22,7 @@ namespace SanderMuller\Richter\Analysis;
 final class ImportAxis
 {
     /**
-     * @param  array<string, 'changed'|'caller'|'reader'|'builder'|'child'>  $classes  each class, and why it qualified
+     * @param  array<string, 'changed'|'caller'|'reader'|'builder'|'pivot'|'child'>  $classes  each class, and why it qualified
      * @return list<string>
      */
     public static function testsOf(array $classes, TestReferenceIndex $tests, SelectionProvenance $provenance, ReachedMembers $reached): array

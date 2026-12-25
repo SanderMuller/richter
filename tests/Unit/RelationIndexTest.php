@@ -108,6 +108,15 @@ final class RelationIndexTest extends TestCase
     }
 
     #[Test]
+    public function the_pivot_class_of_a_relation_is_indexed_and_linked(): void
+    {
+        $index = $this->index([$this->model('Post', 'public function tags() { return $this->belongsToMany(\\App\Models\Tag::class)->withTimestamps()->using(\\App\Models\Tagging::class); }')]);
+
+        $this->assertSame('App\\Models\\Tagging', $index->relationOf('App\\Models\\Post', 'tags')['pivot'] ?? null);
+        $this->assertSame(['App\\Models\\Tag', 'App\\Models\\Tagging'], array_column($index->modelEdges(), 'target'));
+    }
+
+    #[Test]
     public function an_inherited_relation_resolves_to_the_declaring_ancestor(): void
     {
         $base = $this->model('BaseModel', 'public function comments() { return $this->hasMany(\\App\\Models\\Comment::class); }');

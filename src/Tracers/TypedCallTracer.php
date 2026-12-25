@@ -102,7 +102,7 @@ final class TypedCallTracer
             foreach ($calls as $call) {
                 foreach ($resolver->typesOf($call['on']) as $type) {
                     $edges[] = $call['onThis'] ? $this->forwardedEdge($source, $type, $call['method']) : $this->callEdge($source, $type, $call['method'], $relations);
-                    $edges[] = ModelWrites::marker($source, $type, $call['method']);
+                    array_push($edges, ...ModelWrites::markers($source, $type, $call['method']));
 
                     if ($call['static'] && $type->kind === ReceiverType::OBJECT && $this->classes->buildsModel($type->class, $call['method'])) {
                         array_push($edges, ...$surface->loadedBy($source, $type->class));
