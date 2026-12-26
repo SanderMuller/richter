@@ -8,12 +8,13 @@ final class AddedMember
     /**
      * How a member that did not exist at base classifies. It is ADDED, unless it changes what
      * untouched callers get: a method that overrides one the class inherits
-     * ({@see InheritedMethodOverride}), or a model's first declaration of a property Eloquent reads
-     * ({@see ModelBehaviourProperty}). Both are MODIFIED.
+     * ({@see InheritedMethodOverride}), a method that the framework runs by its name
+     * ({@see FrameworkCalledMethod}), or a model's first declaration of a property Eloquent reads
+     * ({@see ModelBehaviourProperty}). Each is MODIFIED.
      */
     public static function changeType(string $name, string $kind, int $line, string $headSrc, ?string $baseSrc, string $fqcn): string
     {
-        if (InheritedMethodOverride::isOverride($name, $kind, $line, $headSrc, $baseSrc)) {
+        if (InheritedMethodOverride::isOverride($name, $kind, $line, $headSrc, $baseSrc) || FrameworkCalledMethod::isCalled($name, $kind, $line, $headSrc, $baseSrc)) {
             return MemberChange::CHANGE_MODIFIED;
         }
 

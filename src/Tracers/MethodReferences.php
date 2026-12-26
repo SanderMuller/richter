@@ -35,7 +35,7 @@ final class MethodReferences extends NodeVisitorAbstract
     /** @var list<MethodCall|StaticCall> */
     public array $calls = [];
 
-    /** @var list<Name> the classes after `new`, and `self`, `static` or `parent` in a call such as `app(static::class)` */
+    /** @var list<Name> the classes after `new` or in `throw_if()`, and `self`, `static` or `parent` in a call such as `app(static::class)` */
     public array $built = [];
 
     /** @var list<Name> the classes in `app(CheckStock::class)` and in a list such as `[CheckStock::class]` */
@@ -61,6 +61,12 @@ final class MethodReferences extends NodeVisitorAbstract
             $this->built[] = $node->class;
         }
 
+        $thrown = $this->thrownBy($node);
+
+        if ($thrown instanceof Name) {
+            $this->built[] = $thrown;
+        }
+
         $resolved = $this->resolvedBy($node);
 
         if ($resolved instanceof Name) {
@@ -78,6 +84,18 @@ final class MethodReferences extends NodeVisitorAbstract
         }
 
         return null;
+    }
+
+    /** The exception that `throw_if($closed, ShelfIsClosed::class)` builds. */
+    private function thrownBy(Node $node): ?Name
+    {
+        if (! $node instanceof FuncCall || ! $node->name instanceof Name || ! in_array($node->name->toString(), ['throw_if', 'throw_unless'], strict: true)) {
+            return null;
+        }
+
+        $exception = $node->getRawArgs()[1] ?? null;
+
+        return $exception instanceof Arg ? $this->classNamedBy($exception->value) : null;
     }
 
     /** The class in a call that can give it to the container, such as `app(static::class)`. By name alone, so another `make()` counts too. */

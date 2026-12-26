@@ -11,6 +11,7 @@ use SanderMuller\Richter\Support\RichterConfig;
 use SanderMuller\Richter\Support\ScopedRebuild;
 use SanderMuller\Richter\Support\ScopedRebuildDecision;
 use SanderMuller\Richter\Support\Types\ReturnedClasses;
+use SanderMuller\Richter\Tracers\BladeComponentTracer;
 use SanderMuller\Richter\Tracers\ConfigRegistryTracer;
 use SanderMuller\Richter\Tracers\ModelEventTracer;
 use SanderMuller\Richter\Tracers\ModelFactoryTracer;
@@ -239,8 +240,13 @@ final class GraphCache
      * relation that narrows another one have a model and a pivot class. Code that gives a class with
      * `handle()` or `__invoke()` to a package by name links to its constructor. A 43 entry misses the tests
      * of all that code.
+     *
+     * 44 → 45: a view links to the class components it renders, to the objects it builds or gets from the
+     * container, to the class that `@inject` or `::class` names, and to an enum it calls a method on. Code
+     * that gives an exception class to `throw_if()` or `throw_unless()` links to its constructor. A 44 entry
+     * lacks those edges, so a change to that code selects no test that runs it.
      */
-    private const int FORMAT_VERSION = 44;
+    private const int FORMAT_VERSION = 45;
 
     private ?CodeGraph $memoized = null;
 
@@ -524,6 +530,8 @@ final class GraphCache
                 // scope string, not a boolean: all three tiers must fingerprint differently.
                 'second_hop' => RichterConfig::secondHopScope(),
                 'dispatch_helpers' => RichterConfig::dispatchHelpers(),
+                // A package or an environment can register these, with no change in an input file.
+                'blade_components' => BladeComponentTracer::registrations($projectRoot),
                 'laravel-brain' => $this->brainConfigInput(),
                 // The typed calls follow the `@return` docblocks of the installed version ({@see FrameworkReturns}).
                 'laravel' => $this->packageVersion('laravel/framework'),

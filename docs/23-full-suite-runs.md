@@ -65,6 +65,6 @@ A changed class gives this reason when all three are true:
 
 A test that imports the class and calls the changed method clears the reason. A test that only names its factory does not. A changed service provider gives [its own reason](#service-providers) instead.
 
-A `new PostResource()` in app code does not clear the reason for a parent when no code builds another child. A write such as `$club->members()->attach()` does not clear it for a [pivot class](25-models-in-tests.md#pivot-classes).
+A view that renders or builds the class does not clear the reason, because a test or a mail can render the same component. A `new PostResource()` in app code does not clear it for a parent when no code builds another child. A write such as `$club->members()->attach()` does not clear it for a [pivot class](25-models-in-tests.md#pivot-classes).
 
 Two cases stay unseen. When a test, an entry point or a `new` in app code already reaches a child model, richter does not give this reason, and misses a test that loads the child through its parent. A class with nothing from outside the app, such as a plain service, is not checked: richter takes code that nothing reaches as unused.

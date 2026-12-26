@@ -54,7 +54,7 @@ Richter follows class members. An empty report is correct when the diff changes 
 - a new method that nothing calls yet;
 - a new class that nothing uses yet.
 
-A new method does count when it replaces one that the class had from its parent or a trait, such as `getRouteKeyName()` on a model. An added `$fillable` column reaches nothing, but is a [hazard](31-data-hazards.md#models).
+A new method does count when it replaces one that the class had from its parent or a trait, such as `getRouteKeyName()` on a model. It also counts when Laravel calls it by its name, such as `saved()` on an observer, `render()` on an exception or `failed()` on a job. An added `$fillable` column reaches nothing, but is a [hazard](31-data-hazards.md#models).
 
 ## `--explain`
 

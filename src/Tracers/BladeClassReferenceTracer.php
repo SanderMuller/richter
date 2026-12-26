@@ -2,6 +2,7 @@
 
 namespace SanderMuller\Richter\Tracers;
 
+use Illuminate\Database\Eloquent\Model;
 use ReflectionClass;
 use ReflectionClassConstant;
 use ReflectionException;
@@ -9,20 +10,27 @@ use ReflectionMethod;
 use SanderMuller\Richter\Graph\BladeViews;
 use SanderMuller\Richter\Support\AppFiles;
 use SanderMuller\Richter\Support\AppNamespace;
+use SanderMuller\Richter\Support\FrameworkHooks;
 use SanderMuller\Richter\Support\LoadableClass;
 use Symfony\Component\Finder\Finder;
 
 /**
- * A view that names an app class with `::` runs that class's code, but the PHP tracers do not read
- * Blade. So an enum whose cases a view lists, or a helper that a view calls, had no edge from the
- * view, and a change to it reached none of the tests that render the view.
+ * A view that names an app class runs that class's code, but the PHP tracers do not read Blade. So an
+ * enum whose cases a view lists, or a helper that a view calls, had no edge from the view, and a change
+ * to it reached none of the tests that render the view.
  *
  * Draws the edge that the same expression gets in a PHP method: a `static-call` to a method that the
  * app declares, and a `references-constant` to a constant or an enum case on its declaring class. A
  * static call to a method that the app does not declare, such as `cases()`, a query on a model or a
  * magic method, links the class node: the view then works with values of the class, and the calls
  * on those values are untyped. Names resolve against the view's own imports, the `use` lines of a
- * `@php` block and the `@use` directive. `::class` is only a name, so it links nothing.
+ * `@php` block and the `@use` directive.
+ *
+ * An object that a view gets with `new`, `app()` or `@inject` links the whole class ({@see ViewClassUse}):
+ * the calls on it can be anywhere in the view. A method called on an enum case links that method. A class
+ * named by `::class` gets a `names-class` edge, as in PHP. There a model or a controller links nothing:
+ * `@can('create', Post::class)` and `action([PostController::class, 'index'])` run neither, and most views
+ * have one.
  *
  * Dev/CI tooling only.
  *
@@ -49,8 +57,19 @@ final class BladeClassReferenceTracer
     /** A group import: the prefix before `{`, and the names inside the braces. */
     private const string GROUP_PATTERN = '/^\\\\?([\w\\\\]*\\\\)\{([^{}]*)\}$/';
 
-    /** `Status::cases()`, `\App\Enums\Status::Draft`; not `$status::cases()`. */
-    private const string STATIC_PATTERN = '/(?<![\w\\\\$])(\\\\?[A-Za-z_]\w*(?:\\\\[A-Za-z_]\w*)*)::([A-Za-z_]\w*)(\s*\()?/';
+    private const string NAME = '\\\\?[A-Za-z_]\w*(?:\\\\[A-Za-z_]\w*)*';
+
+    /**
+     * `Status::cases()`, `\App\Enums\Status::Draft`, `Status::Draft->label()`; not `$status::cases()`. The last
+     * group matches when nothing is called on what `label()` returns.
+     */
+    private const string STATIC_PATTERN = '/(?<![\w\\\\$])(' . self::NAME . ')::([A-Za-z_]\w*)(?:(\s*\()|\s*\??->\s*(\w+)\s*(?=\()(\((?:[^()]|\([^()]*+\))*+\)(?!\s*\??->))?)?/';
+
+    /** `new Printer`, or the class in `app(Printer::class)`, `App::make(Printer::class)` and `app()->make(Printer::class)`. */
+    private const string OBJECT_PATTERN = '/(?|\bnew\s+(' . self::NAME . ')|(?:(?<![\w\\\\$>:])(?:app|resolve)|\bApp::make|\bapp\(\)->make)\s*\(\s*(' . self::NAME . ')::class\b)/';
+
+    /** `@inject('printer', 'App\Printer')`. */
+    private const string INJECT_PATTERN = '/@inject\s*\(\s*[\'"]\w+[\'"]\s*,\s*[\'"]([\w\\\\]+)[\'"]/';
 
     /** @return list<array{source: string, target: string, type: string}> */
     public function trace(string $projectRoot): array
@@ -81,7 +100,7 @@ final class BladeClassReferenceTracer
     }
 
     /**
-     * The app members and classes one view names with `::`. Pure over the source, so the parsing is
+     * The app members and classes one view uses. Pure over the source, so the parsing is
      * testable without a filesystem.
      *
      * @return list<array{target: string, type: string}>
@@ -90,29 +109,70 @@ final class BladeClassReferenceTracer
     {
         $content = (string) preg_replace(self::COMMENT_PATTERN, '', $content);
 
-        if (preg_match_all(self::STATIC_PATTERN, $content, $matches, PREG_SET_ORDER) === 0) {
-            return [];
-        }
-
         $imports = $this->imports($content);
         $references = [];
 
+        foreach ($this->objectsIn($content, $imports) as $class) {
+            array_push($references, ...ViewClassUse::references($class));
+        }
+
+        preg_match_all(self::STATIC_PATTERN, $content, $matches, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
+
         foreach ($matches as $match) {
-            $member = $match[2];
-            $class = $member === 'class' ? null : $this->appClass($this->resolve($match[1], $imports));
+            $class = $this->appClass($this->resolve((string) $match[1], $imports));
 
-            if ($class === null) {
-                continue;
-            }
-
-            $reference = ($match[3] ?? '') !== '' ? $this->callReference($class, $member) : $this->constantReference($class, $member);
-
-            if ($reference !== null) {
-                $references[$reference['type'] . "\0" . $reference['target']] = $reference;
+            if ($class !== null) {
+                array_push($references, ...$this->memberReferences($class, (string) $match[2], isset($match[3]), $match[4], isset($match[5])));
             }
         }
 
-        return array_values($references);
+        return array_values(array_unique($references, SORT_REGULAR));
+    }
+
+    /**
+     * The classes of the objects a view builds, takes from the container or gets from `@inject`.
+     *
+     * @param  array<string, string>  $imports
+     * @return list<class-string>
+     */
+    private function objectsIn(string $content, array $imports): array
+    {
+        preg_match_all(self::OBJECT_PATTERN, $content, $built);
+        preg_match_all(self::INJECT_PATTERN, $content, $injected);
+
+        $names = [
+            ...array_map(fn (string $name): string => $this->resolve($name, $imports), $built[1]),
+            ...array_map(static fn (string $name): string => ltrim(str_replace('\\\\', '\\', $name), '\\'), $injected[1]),
+        ];
+
+        return array_values(array_filter(array_map($this->appClass(...), $names), is_string(...)));
+    }
+
+    /**
+     * What `Status::cases()`, `Status::Draft`, `Status::Draft->label()` or `Status::class` links.
+     *
+     * @param  class-string  $class
+     * @return list<array{target: string, type: string}>
+     */
+    private function memberReferences(string $class, string $member, bool $isCall, ?string $method, bool $isLast): array
+    {
+        if ($member === 'class') {
+            return is_subclass_of($class, Model::class) || str_ends_with($class, 'Controller') ? [] : ViewClassUse::references($class, FrameworkHooks::NAMES_CLASS);
+        }
+
+        if ($isCall) {
+            return [$this->callReference($class, $member)];
+        }
+
+        $constant = $this->constantReference($class, $member);
+        $references = $constant === null ? [] : [$constant];
+
+        if ($method === null || ! enum_exists($class)) {
+            return $references;
+        }
+
+        // Most views ask a case for one label, so a change to another method of the enum does not reach them.
+        return [...$references, ...$isLast ? [[...$this->callReference($class, $method), 'type' => ViewClassUse::EDGE_TYPE]] : ViewClassUse::references($class)];
     }
 
     /**

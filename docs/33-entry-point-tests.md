@@ -4,7 +4,7 @@ An entry point is a way into your app, such as a route, a command, a schedule or
 
 These count as a name:
 
-- a route name, a literal URI, or an Artisan command name;
+- a route name, also in `URL::signedRoute()`, a literal URI, or an Artisan command name;
 - a URI with [a variable part](#a-uri-with-a-variable-part), such as `"/posts/{$post->id}"`;
 - a method that returns a route, such as `$post->editUrl()` for `route('posts.edit', $this)`, when no other app method has that name;
 - a string that equals a route name, in a test that calls `route($page)` with a variable;

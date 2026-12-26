@@ -14,6 +14,7 @@ use SanderMuller\Richter\Support\FrameworkHooks;
 use SanderMuller\Richter\Support\ParentClasses;
 use SanderMuller\Richter\Support\RelationMethods;
 use SanderMuller\Richter\Tracers\ModelWrites;
+use SanderMuller\Richter\Tracers\ViewClassUse;
 
 /**
  * A changed class that the framework or a package can build, while the change reaches no entry
@@ -154,6 +155,7 @@ final class FrameworkBuiltClasses
      *
      * - `builds-self`: a call of an inherited `Thing::make()` says nothing about `Thing::collection()`.
      * - `names-class`: `[CheckStock::class]` in one place says nothing about where else a package gets the name.
+     * - `view-uses-class`: a view that renders a component says nothing about a test or a mail that renders it.
      * - `model-write` to a pivot class: `$member->pivot->update()` names no relation, and is not found.
      * - `hook` to a class with a child that no app code builds: `new PostResource()` says nothing about
      *   the `CommentResource` that `CommentResource::collection()` builds.
@@ -168,6 +170,7 @@ final class FrameworkBuiltClasses
         return [
             FrameworkHooks::BUILDS_SELF,
             FrameworkHooks::NAMES_CLASS,
+            ViewClassUse::EDGE_TYPE,
             ...RelationMethods::isPivot($fqcn) ? [ModelWrites::EDGE_TYPE] : [],
             ...array_any($children, $isUnbuilt) ? ['hook'] : [],
         ];

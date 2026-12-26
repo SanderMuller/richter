@@ -2,7 +2,6 @@
 
 namespace SanderMuller\Richter\Changes;
 
-use PhpParser\Node;
 use PhpParser\Node\Name;
 use PhpParser\Node\Stmt\Class_;
 use PhpParser\Node\Stmt\ClassLike;
@@ -51,7 +50,7 @@ final class InheritedMethodOverride
             return false;
         }
 
-        $owner = self::ownerAt(AppFiles::parseResolved($headSrc) ?? [], $name, $line);
+        $owner = DeclaringClass::at(AppFiles::parseResolved($headSrc) ?? [], $name, $line);
 
         if ($owner instanceof Trait_) {
             return self::inherits($owner, $name, [], afterParent: false) || self::aUserInherits($owner, $name);
@@ -121,32 +120,6 @@ final class InheritedMethodOverride
     }
 
     /**
-     * The innermost class-like that declares the method at the line, so a second class in the file,
-     * or an anonymous class inside a method, answers for its own members. The line can be the one of
-     * the method's docblock, and an anonymous class can start on the line of the method that builds it.
-     *
-     * @param  array<Node>  $ast
-     */
-    private static function ownerAt(array $ast, string $name, int $line): ?ClassLike
-    {
-        $owner = null;
-
-        foreach (new NodeFinder()->findInstanceOf($ast, ClassLike::class) as $node) {
-            $method = $node->getMethod($name);
-
-            if (! $method instanceof ClassMethod || $line > $method->getEndLine() || $line < ($method->getDocComment()?->getStartLine() ?? $method->getStartLine())) {
-                continue;
-            }
-
-            if ($owner === null || $node->getStartLine() >= $owner->getStartLine()) {
-                $owner = $node;
-            }
-        }
-
-        return $owner;
-    }
-
-    /**
      * Whether a parent, a trait, or a trait alias gives the class-like the method.
      *
      * @param  array<string, true>  $seen
@@ -207,7 +180,7 @@ final class InheritedMethodOverride
             return $loaded;
         }
 
-        $class = AppNamespace::isInApp($type) ? self::classAt($type) : null;
+        $class = AppNamespace::isInApp($type) ? DeclaringClass::inWorkingTree($type) : null;
 
         if (! $class instanceof ClassLike) {
             return true;
@@ -236,23 +209,5 @@ final class InheritedMethodOverride
         } catch (Throwable) {
             return null;
         }
-    }
-
-    /** The class-like as the working tree declares it. */
-    private static function classAt(string $fqcn): ?ClassLike
-    {
-        $path = base_path('app/' . AppNamespace::relativePath($fqcn) . '.php');
-
-        if (! is_file($path)) {
-            return null;
-        }
-
-        foreach (new NodeFinder()->findInstanceOf(AppFiles::parseResolved((string) file_get_contents($path)) ?? [], ClassLike::class) as $node) {
-            if ($node->namespacedName?->toString() === $fqcn) {
-                return $node;
-            }
-        }
-
-        return null;
     }
 }

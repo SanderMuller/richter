@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use Override;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
 use SanderMuller\Richter\Analysis\TestReferenceIndex;
 use SanderMuller\Richter\Graph\CodeGraph;
@@ -243,6 +244,17 @@ final class TestReferenceIndexTest extends TestCase
         $index->useGraph(new CodeGraph([], hasUnparseableFiles: false, routeUrlHelpers: ['loginUrl' => ['login']]));
 
         $this->assertFalse($index->hasReference('route::GET::/login'));
+    }
+
+    #[Test]
+    #[TestWith(["URL::signedRoute('login')", true])]
+    #[TestWith(["url()->temporarySignedRoute('login', now()->addHour())", true])]
+    #[TestWith(["\$name = 'login'; URL::signedRoute(\$name)", true])]
+    #[TestWith(["\$response->assertRedirectToRoute('login')", false])]
+    #[TestWith(["\$response->assertRedirectToSignedRoute('login')", false])]
+    public function a_test_that_signs_the_url_of_a_route_references_the_route(string $code, bool $references): void
+    {
+        $this->assertSame($references, $this->index("<?php\nit('opens', fn () => {$code});")->hasReference('route::GET::/login'));
     }
 
     #[Test]

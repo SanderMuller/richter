@@ -98,10 +98,75 @@ final class BladeClassReferenceTracerTest extends TestCase
         ], new BladeClassReferenceTracer()->referencesIn($content));
     }
 
+    /** @return Iterator<string, array{0: string, 1?: string}> */
+    public static function objects(): Iterator
+    {
+        yield 'an object the view keeps' => ['@php($cast = new App\Casts\Markdown)'];
+        yield 'a call on a new object' => ["{{ e(new \App\Casts\Markdown(')'))->get()->label() }}"];
+        yield 'a class from the container' => ["{{ app(App\Casts\Markdown::class, ['a' => []])->get() }}", 'names-class'];
+        yield 'a class from the container facade' => ['{{ App::make(\App\Casts\Markdown::class)->get() }}', 'names-class'];
+        yield 'a class from the container object' => ['{{ app()->make(\App\Casts\Markdown::class)->get() }}', 'names-class'];
+        yield 'an injected class' => ["@inject('cast', 'App\Casts\Markdown')"];
+        yield 'an injected class with escaped backslashes' => ["@inject('cast', 'App\\\\Casts\\\\Markdown')"];
+    }
+
+    /** `$named` is the type of the edge that `::class` gives. */
+    #[Test]
+    #[DataProvider('objects')]
+    public function an_object_that_a_view_uses_links_its_class(string $content, ?string $named = null): void
+    {
+        $types = ['view-uses-class', ...$named === null ? [] : [$named]];
+
+        $this->assertSame(array_map(static fn (string $type): array => ['target' => 'App\Casts\Markdown', 'type' => $type], $types), new BladeClassReferenceTracer()->referencesIn($content));
+    }
+
+    #[Test]
+    public function an_object_links_the_methods_it_has_from_the_app(): void
+    {
+        $references = new BladeClassReferenceTracer()->referencesIn('{{ new App\Jobs\Exports\CsvExportJob([]) }}');
+
+        $this->assertSame([
+            ['target' => 'App\Jobs\Exports\CsvExportJob', 'type' => 'view-uses-class'],
+            ['target' => 'App\Jobs\Exports\CsvExportJob::__construct', 'type' => 'view-uses-class'],
+        ], $references);
+    }
+
+    /** @return Iterator<string, array{string, string}> */
+    public static function enumCalls(): Iterator
+    {
+        yield 'a method' => ['{{ App\Enums\ExportFormat::Csv?->job([(1)]) }}', 'App\Enums\ExportFormat::job'];
+        yield 'a method inside the call of another object' => ['{{ $a->b(App\Enums\ExportFormat::Csv->job([]))->c() }}', 'App\Enums\ExportFormat::job'];
+        yield 'a call on what the method returns' => ['{{ App\Enums\ExportFormat::Csv->job([])->handle() }}', 'App\Enums\ExportFormat'];
+        yield 'arguments too deep to read' => ['{{ App\Enums\ExportFormat::Csv->job(a(b(c()))) }}', 'App\Enums\ExportFormat'];
+        yield 'a method the enum does not have' => ['{{ App\Enums\ExportFormat::Csv->missing() }}', 'App\Enums\ExportFormat'];
+    }
+
+    #[Test]
+    #[DataProvider('enumCalls')]
+    public function a_call_on_an_enum_case_links_the_method_or_else_the_enum(string $content, string $target): void
+    {
+        $this->assertSame([
+            ['target' => 'App\Enums\ExportFormat::Csv', 'type' => 'references-constant'],
+            ['target' => $target, 'type' => 'view-uses-class'],
+        ], new BladeClassReferenceTracer()->referencesIn($content));
+    }
+
+    #[Test]
+    public function a_static_make_of_the_app_is_not_the_container(): void
+    {
+        $this->assertEqualsCanonicalizing([
+            ['target' => 'App\Jobs\Exports\CsvExportJob::forRows', 'type' => 'static-call'],
+            ['target' => 'App\Models\Post', 'type' => 'references'],
+            ['target' => 'App\Enums\SettingsTab', 'type' => 'names-class'],
+        ], new BladeClassReferenceTracer()->referencesIn('{{ App\Models\Post::make(App\Enums\SettingsTab::class)->a() }} {{ App\Jobs\Exports\CsvExportJob::forRows([]) }}'));
+    }
+
     /** @return Iterator<string, array{string}> */
     public static function namesThatLinkNothing(): Iterator
     {
-        yield 'a class name only' => ['{{ App\Enums\SettingsTab::class }}'];
+        yield 'a model named for a policy check' => ["@can('create', App\Models\Post::class) a @endcan"];
+        yield 'a controller named for a URL' => ["{{ action([App\Http\Controllers\Post\PostController::class, 'index']) }}"];
+        yield 'a vendor object' => ["{{ new Illuminate\\Support\\HtmlString('a') }}"];
         yield 'a value as the receiver' => ['{{ $tab::cases() }}'];
         yield 'a short name that is not imported' => ['{{ SettingsTab::cases() }}'];
         yield 'a vendor class' => ["{{ Illuminate\\Support\\Str::slug('a') }}"];

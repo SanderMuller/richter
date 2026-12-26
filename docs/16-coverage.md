@@ -47,7 +47,8 @@ This page lists what richter follows, and [what it misses](#known-limits).
 |---|---|
 | Views that a class renders | `view('posts.show')`, or the `$view` property of a Filament page |
 | Includes and Livewire components in a view | `@include`, `<livewire:post-comments>` |
-| App classes that a view names with `::` | `Status::cases()`, `Status::Draft`, after `use` in `@php` or `@use` |
+| Class components in a view | `<x-alert>`, to `App\View\Components\Alert` |
+| App classes that a view uses | `Status::cases()`, `new Invoice($order)`, `app(Printer::class)`, `@inject` |
 | Frontend calls to a route | Off by default. See [Frontend changes](13-frontend.md) |
 
 ## Known limits

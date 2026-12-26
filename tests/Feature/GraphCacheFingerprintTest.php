@@ -3,6 +3,7 @@
 namespace SanderMuller\Richter\Tests\Feature;
 
 use Composer\InstalledVersions;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\File;
 use PHPUnit\Framework\Attributes\Test;
@@ -64,6 +65,20 @@ final class GraphCacheFingerprintTest extends TestCase
         $record = new GraphCache(new CodeGraphBuilder())->inputRecord($this->project);
 
         $this->assertStringContainsString('"laravel":"' . InstalledVersions::getVersion('laravel/framework') . '"', $record['nonFile']['config']);
+    }
+
+    /** A package can register an alias, with no change in a file of the project. */
+    #[Test]
+    public function a_registered_component_of_the_app_is_an_input(): void
+    {
+        $cache = new GraphCache(new CodeGraphBuilder());
+        $before = $cache->fingerprint(base_path());
+
+        Blade::component('Acme\\Kit\\Alert', 'kit-alert');
+        $this->assertSame($before, $cache->fingerprint(base_path()));
+
+        Blade::component('App\\Kit\\Alert', 'app-alert');
+        $this->assertNotSame($before, $cache->fingerprint(base_path()));
     }
 
     /** The graph holds what each model factory runs. */
