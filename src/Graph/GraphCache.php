@@ -24,7 +24,7 @@ use Throwable;
  * Serves the {@see CodeGraph} from a fingerprinted on-disk cache, rebuilding through
  * {@see CodeGraphBuilder} only when an input changed. The fingerprint content-hashes everything the
  * build reads — `app/`, `routes/`, `resources/views`, `config/`, the richter and laravel-brain config, the
- * package versions — so a hit can only serve the graph those exact inputs produce; staleness is
+ * registered Blade components, the package versions — so a hit can only serve the graph those exact inputs produce; staleness is
  * designed out rather than expired out. A corrupt or mismatched cache file reads as a miss, and a
  * failed write is ignored: the cache is an optimisation and must never break or pollute a report
  * (JSON mode owns stdout). Registered as a singleton so one MCP session also reuses the parsed
@@ -242,7 +242,7 @@ final class GraphCache
      * of all that code.
      *
      * 44 → 45: a view links to the class components it renders, to the objects it builds or gets from the
-     * container, to the class that `@inject` or `::class` names, and to an enum it calls a method on. Code
+     * container, to the class that `@inject` or `::class` names, and to the method it calls on an enum case. Code
      * that gives an exception class to `throw_if()` or `throw_unless()` links to its constructor. A 44 entry
      * lacks those edges, so a change to that code selects no test that runs it.
      */

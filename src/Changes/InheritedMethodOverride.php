@@ -16,7 +16,7 @@ use SanderMuller\Richter\Support\AppNamespace;
 use Throwable;
 
 /**
- * Recognises the method addition that is not additive: an existing class-like declaring, for the
+ * Recognises a method addition that is not additive ({@see FrameworkCalledMethod} has the other): an existing class-like declaring, for the
  * first time, a method its parent or one of its traits already gives it.
  *
  * A new method normally has no callers at base, which is why {@see ChangedSymbols::changeTypeFor()}

@@ -14,6 +14,7 @@ use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
+use PhpParser\Node\NullableType;
 use PhpParser\Node\Param;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt\ClassLike;
@@ -25,19 +26,19 @@ use SanderMuller\Richter\Support\AppFiles;
 /**
  * Recognises a new accessor or mutator that replaces a value the model already has. `$post->title` was
  * the column, and with `title(): Attribute` every read of it runs the accessor. An accessor over a new
- * name, such as `fullName()` over two columns, has no reader at base, so it stays additive: the model
- * can be the one that most tests load.
+ * name, such as `fullName()` over two columns, has no reader at base, so it stays additive. Counting it
+ * would select each test that loads the model.
  *
  * It replaces a value when it uses the stored value it gets, when it sets one, when its own body, the base
- * source of the model or a migration names the attribute, or when a migration adds that column without
- * its name.
+ * source of the model or a migration names the attribute, or when a migration can add a column of that
+ * name without naming it, such as `created_at`.
  *
  * @internal
  */
 final class ReplacingAccessor
 {
-    /** The columns of `id()`, `timestamps()`, `softDeletes()`, `rememberToken()`, `foreignIdFor()` and `morphs()`. */
-    private const string IMPLICIT_COLUMNS = '/^(?:id|remember_token|(?:created|updated|deleted)_at|\w+_id|\w+able_type)$/';
+    /** The columns of `id()`, `timestamps()`, `softDeletes()`, `rememberToken()`, `foreignIdFor()`, `uuid()` and others, and the ID of `morphs()`. */
+    private const string IMPLICIT_COLUMNS = '/^(?:id|uuid|ulid|ip_address|mac_address|remember_token|(?:created|updated|deleted)_at|\w+_id)$/';
 
     public static function isOne(string $name, ClassLike $owner, string $baseSrc): bool
     {
@@ -65,7 +66,9 @@ final class ReplacingAccessor
             return Str::snake($match[1]);
         }
 
-        return $method->returnType instanceof Name && AppFiles::resolveName($method->returnType) === Attribute::class ? Str::snake($name) : null;
+        $type = $method->returnType instanceof NullableType ? $method->returnType->type : $method->returnType;
+
+        return $type instanceof Name && AppFiles::resolveName($type) === Attribute::class ? Str::snake($name) : null;
     }
 
     /**
@@ -83,6 +86,10 @@ final class ReplacingAccessor
 
         foreach (new NodeFinder()->find($method->stmts ?? [], $builds) as $built) {
             /** @var StaticCall|New_ $built */
+            if ($built->isFirstClassCallable()) {
+                return true;
+            }
+
             $setsOnly = $built instanceof StaticCall && $built->name instanceof Identifier && $built->name->toString() === 'set';
 
             foreach ($built->getArgs() as $position => $argument) {
@@ -122,11 +129,12 @@ final class ReplacingAccessor
         return new NodeFinder()->findFirst($method->stmts ?? [], static fn (Node $node): bool => $node instanceof String_ && $node->value === $attribute) instanceof Node;
     }
 
-    /** Whether a migration or a schema dump has the name as a string, so a table can have the column. */
+    /** Whether a migration or a schema dump has the name as a string, or has the `morphs('subject')` that adds `subject_type`. */
     private static function isInAMigration(string $attribute): bool
     {
+        $pattern = '/([\'"`])' . preg_quote($attribute, '/') . '\1|morphs\(\s*(?:name:\s*)?[\'"]' . preg_quote(Str::beforeLast($attribute, '_type'), '/') . '[\'"]/i';
         $files = array_map(glob(...), [base_path('database/migrations/*.php'), base_path('database/schema/*.sql')]);
 
-        return array_any(array_merge(...array_filter($files, is_array(...))), static fn (string $file): bool => preg_match('/([\'"`])' . preg_quote($attribute, '/') . '\1/', (string) file_get_contents($file)) === 1);
+        return array_any(array_merge(...array_filter($files, is_array(...))), static fn (string $file): bool => preg_match($pattern, (string) file_get_contents($file)) === 1);
     }
 }

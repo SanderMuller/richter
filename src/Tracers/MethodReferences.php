@@ -35,7 +35,7 @@ final class MethodReferences extends NodeVisitorAbstract
     /** @var list<MethodCall|StaticCall> */
     public array $calls = [];
 
-    /** @var list<Name> the classes after `new` or in `throw_if()`, and `self`, `static` or `parent` in a call such as `app(static::class)` */
+    /** @var list<Name> the classes after `new` or in `throw_if()` and `throw_unless()`, and `self`, `static` or `parent` in a call such as `app(static::class)` */
     public array $built = [];
 
     /** @var list<Name> the classes in `app(CheckStock::class)` and in a list such as `[CheckStock::class]` */
@@ -93,9 +93,10 @@ final class MethodReferences extends NodeVisitorAbstract
             return null;
         }
 
-        $exception = $node->getRawArgs()[1] ?? null;
+        $arguments = array_filter($node->getRawArgs(), static fn (Node $argument): bool => $argument instanceof Arg);
+        $exception = array_find($arguments, static fn (Arg $argument): bool => $argument->name?->toString() === 'exception') ?? $arguments[1] ?? null;
 
-        return $exception instanceof Arg ? $this->classNamedBy($exception->value) : null;
+        return $exception === null ? null : $this->classNamedBy($exception->value);
     }
 
     /** The class in a call that can give it to the container, such as `app(static::class)`. By name alone, so another `make()` counts too. */

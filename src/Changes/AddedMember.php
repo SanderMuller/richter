@@ -8,7 +8,7 @@ final class AddedMember
     /**
      * How a member that did not exist at base classifies. It is ADDED, unless it changes what
      * untouched callers get: a method that overrides one the class inherits
-     * ({@see InheritedMethodOverride}), a method that the framework runs by its name
+     * ({@see InheritedMethodOverride}), a method that the framework runs without a call
      * ({@see FrameworkCalledMethod}), or a model's first declaration of a property Eloquent reads
      * ({@see ModelBehaviourProperty}). Each is MODIFIED.
      */

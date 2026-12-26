@@ -24,16 +24,16 @@ use Throwable;
 
 /**
  * Recognises the method addition that PHP, Laravel or Livewire runs without a call in the app: it looks
- * for the name with `method_exists()`, and no parent, interface or trait declares it. An observer that
+ * for the method itself, mostly with `method_exists()`, and no parent, interface or trait declares it. An observer that
  * gains `saved()` runs on each save that the old code already does, and an exception that gains
  * `render()` answers each request that already failed. So such a method has callers at base, and the
  * addition classifies as a modification of it. {@see InheritedMethodOverride} has the methods that a
  * type does declare.
  *
- * A name counts only on a class that builds on the type for which the framework looks for it, because
- * `failed()` and `render()` are ordinary names elsewhere. A trait counts on the name alone: the types of
- * its users are in other files. An accessor counts when it can replace a value that the model already
- * has ({@see ReplacingAccessor}).
+ * An ordinary name, such as `failed()` or `render()`, counts only on a class that builds on the type for
+ * which the framework looks for it. A name with one meaning, such as `saved()` or `__toString()`, counts
+ * on any class. A trait counts on the name alone: the types of its users are in other files. An accessor
+ * counts when it can replace a value that the model already has ({@see ReplacingAccessor}).
  *
  * @internal
  */
@@ -47,6 +47,7 @@ final class FrameworkCalledMethod
     private const string ON_QUEUED = '/^(?:handle|middleware|failed|backoff|tries|retryUntil|displayName|tags|queue|should(?:Queue|FailOnTimeout)|unique(?:Id|For|Via)'
         . '|debounce(?:Id|Via)|deduplicat(?:ionId|or)|messageGroup|via(?:Queue|Connection)s?|with(?:Delay|Deduplicators|MessageGroups))$/';
 
+    /** In a trait, `bootSorts()` and `initializeSorts()` run for a model that uses it too. */
     private const string ON_LIVEWIRE = '/^(?:boot|booted|initialize|mount|hydrate|dehydrate|updating|updated|rendering|rendered|exception|queryString|(?:before|after)(?=[A-Z]))\w*$'
         . '|^(?:render|placeholder|rules|messages|validationAttributes|validationCustomValues|pagination(?:Simple)?View)$/';
 
@@ -93,11 +94,6 @@ final class FrameworkCalledMethod
 
     private static function isNamedForItsType(string $name, ClassLike $owner): bool
     {
-        // A trait's `bootSoftThings()` runs when a model that uses the trait boots.
-        if ($owner instanceof Trait_ && preg_match('/^(?:boot|initialize)[A-Z]/', $name) === 1) {
-            return true;
-        }
-
         // A policy and a middleware build on no type of the framework.
         if ($name === 'before' || $name === 'terminate') {
             return $owner instanceof Trait_ || ($name === 'before' ? str_ends_with((string) $owner->name, 'Policy') : $owner->getMethod('handle') !== null);

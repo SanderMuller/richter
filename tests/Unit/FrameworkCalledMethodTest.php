@@ -50,6 +50,8 @@ final class FrameworkCalledMethodTest extends TestCase
         yield 'an accessor that sets a value' => [self::MODEL, 'protected function title(): ' . self::ATTRIBUTE . ' { return new ' . self::ATTRIBUTE . '(set: fn () => 1); }'];
         yield 'an accessor with a function from another place' => [self::MODEL, 'protected function title(): ' . self::ATTRIBUTE . ' { return ' . self::ATTRIBUTE . '::make($this->titled(...)); }'];
         yield 'an accessor of an attribute that the model names' => [self::MODEL, 'protected function subTitle(): ' . self::ATTRIBUTE . ' { return ' . self::ATTRIBUTE . '::get(fn () => 1); }', "protected \$fillable = ['sub_title'];"];
+        yield 'an accessor that keeps the factory of the attribute' => [self::MODEL, 'protected function title(): ' . self::ATTRIBUTE . ' { $make = ' . self::ATTRIBUTE . '::get(...); return $make(ucfirst(...)); }'];
+        yield 'an accessor with a nullable type' => [self::MODEL, 'protected function title(): ?' . self::ATTRIBUTE . ' { return ' . self::ATTRIBUTE . '::get(fn ($value) => ucfirst($value)); }'];
         yield 'an accessor of a timestamp' => [self::MODEL, 'protected function createdAt(): ' . self::ATTRIBUTE . ' { return ' . self::ATTRIBUTE . '::get(fn () => 1); }'];
         yield 'an accessor that reads its own attribute by name' => [self::MODEL, "public function getSubTitleAttribute() { return \$this->attributes['sub_title']; }"];
         yield 'the serialize() of a cast' => ['class Isbn implements \Illuminate\Contracts\Database\Eloquent\CastsAttributes', 'public function serialize($model, $key, $value, $attributes) {}'];

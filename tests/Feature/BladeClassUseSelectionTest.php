@@ -77,6 +77,38 @@ final class BladeClassUseSelectionTest extends TestCase
         $this->assertStringContainsString($reason, implode('', $selection['reasons']));
     }
 
+    /** A mail, a package or a test can render a view that richter sees nobody render. */
+    #[Test]
+    public function a_class_that_only_an_unreached_view_uses_is_not_placed(): void
+    {
+        $this->write('resources/views/mail/shelf.blade.php', '{{ app(\App\Shelves\ShelfStamp::class)->label() }}');
+        $this->changeBehind('{{ app(\App\Shelves\ShelfStamp::class)->label() }}', ['app/Shelves/ShelfStamp.php' => self::declared('final class ShelfStamp')]);
+
+        $this->assertSame(['exit' => 2, 'tests' => ['tests/Feature/ShelfPageTest.php'], 'reasons' => ['changed file(s) could not be placed in the graph (UNRESOLVED): app/Shelves/ShelfStamp.php']], $this->select());
+    }
+
+    /** @return Iterator<string, array{string, string}> the view, and the interface of the enum */
+    public static function enumViews(): Iterator
+    {
+        yield 'a method of a case' => ['{{ \App\Shelves\ShelfMood::Good->label() }}', ''];
+        yield 'the name of the enum' => ['<x-select :enum="\App\Shelves\ShelfTone::class" />', ''];
+        yield 'an enum with an interface of a package' => ['{{ \App\Shelves\ShelfHue::Good->label() }}', ' implements \JsonSerializable'];
+    }
+
+    /** `$case->label()` has no type, so only the uses of the whole enum lead to the code that calls it. */
+    #[DataProvider('enumViews')]
+    #[Test]
+    public function a_view_does_not_hide_an_untyped_call_of_the_same_method(string $view, string $interface): void
+    {
+        $this->assertSame(1, preg_match('/Shelves.(\w+)::/', $view, $match));
+        $enum = $match[1];
+        $this->write('app/Shelves/ListShelves.php', "<?php\nnamespace App\\Shelves;\n\nfinal class ListShelves\n{\n    public function execute(): array\n    {\n        return array_map(fn (\$case) => \$case->label(), {$enum}::cases());\n    }\n}\n");
+        $this->write('tests/Feature/ListShelvesTest.php', "<?php\nuse App\\Shelves\\ListShelves;\nit('lists', fn () => new ListShelves()->execute());\n");
+        $this->changeBehind($view, ["app/Shelves/{$enum}.php" => str_replace('static function label', 'function label', self::declared("enum {$enum}{$interface}", "    case Good;\n\n    public function jsonSerialize(): mixed\n    {\n        return 1;\n    }\n\n"))]);
+
+        $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/ListShelvesTest.php', 'tests/Feature/ShelfPageTest.php'], 'reasons' => []], $this->select());
+    }
+
     private static function declared(string $head, string $members = '', string $method = 'label', string $body = 'true'): string
     {
         return "{$head}\n{\n{$members}    public static function {$method}(): bool\n    {\n        return {$body};\n    }\n}\n";

@@ -3,7 +3,6 @@
 namespace SanderMuller\Richter\Tracers;
 
 use Illuminate\Database\Eloquent\Model;
-use ReflectionClass;
 use ReflectionClassConstant;
 use ReflectionException;
 use ReflectionMethod;
@@ -11,7 +10,6 @@ use SanderMuller\Richter\Graph\BladeViews;
 use SanderMuller\Richter\Support\AppFiles;
 use SanderMuller\Richter\Support\AppNamespace;
 use SanderMuller\Richter\Support\FrameworkHooks;
-use SanderMuller\Richter\Support\LoadableClass;
 use Symfony\Component\Finder\Finder;
 
 /**
@@ -28,9 +26,9 @@ use Symfony\Component\Finder\Finder;
  *
  * An object that a view gets with `new`, `app()` or `@inject` links the whole class ({@see ViewClassUse}):
  * the calls on it can be anywhere in the view. A method called on an enum case links that method. A class
- * named by `::class` gets a `names-class` edge, as in PHP. There a model or a controller links nothing:
- * `@can('create', Post::class)` and `action([PostController::class, 'index'])` run neither, and most views
- * have one.
+ * named by `::class` gets the same links with the type `names-class`, which does not place a class on its
+ * own. A model or a controller named that way links nothing: `@can('create', Post::class)` and
+ * `action([PostController::class, 'index'])` run neither.
  *
  * Dev/CI tooling only.
  *
@@ -61,11 +59,12 @@ final class BladeClassReferenceTracer
 
     /**
      * `Status::cases()`, `\App\Enums\Status::Draft`, `Status::Draft->label()`; not `$status::cases()`. The last
-     * group matches when nothing is called on what `label()` returns.
+     * group is empty when the view calls something on what `label()` returns, or when the arguments nest too
+     * deep to read. It only looks ahead, because the arguments can name classes too.
      */
-    private const string STATIC_PATTERN = '/(?<![\w\\\\$])(' . self::NAME . ')::([A-Za-z_]\w*)(?:(\s*\()|\s*\??->\s*(\w+)\s*(?=\()(\((?:[^()]|\([^()]*+\))*+\)(?!\s*\??->))?)?/';
+    private const string STATIC_PATTERN = '/(?<![\w\\\\$])(' . self::NAME . ')::([A-Za-z_]\w*)(?:(\s*\()|\s*\??->\s*(\w+)\s*(?=\()(?=(\((?:[^()]|\([^()]*+\))*+\)(?!\s*\??->))?))?/';
 
-    /** `new Printer`, or the class in `app(Printer::class)`, `App::make(Printer::class)` and `app()->make(Printer::class)`. */
+    /** `new Printer`, or the class in `app(Printer::class)`, `resolve(Printer::class)`, `App::make(Printer::class)` and `app()->make(Printer::class)`. */
     private const string OBJECT_PATTERN = '/(?|\bnew\s+(' . self::NAME . ')|(?:(?<![\w\\\\$>:])(?:app|resolve)|\bApp::make|\bapp\(\)->make)\s*\(\s*(' . self::NAME . ')::class\b)/';
 
     /** `@inject('printer', 'App\Printer')`. */
@@ -119,7 +118,7 @@ final class BladeClassReferenceTracer
         preg_match_all(self::STATIC_PATTERN, $content, $matches, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
 
         foreach ($matches as $match) {
-            $class = $this->appClass($this->resolve((string) $match[1], $imports));
+            $class = ViewClassUse::appClass($this->resolve((string) $match[1], $imports));
 
             if ($class !== null) {
                 array_push($references, ...$this->memberReferences($class, (string) $match[2], isset($match[3]), $match[4], isset($match[5])));
@@ -145,7 +144,7 @@ final class BladeClassReferenceTracer
             ...array_map(static fn (string $name): string => ltrim(str_replace('\\\\', '\\', $name), '\\'), $injected[1]),
         ];
 
-        return array_values(array_filter(array_map($this->appClass(...), $names), is_string(...)));
+        return array_values(array_filter(array_map(ViewClassUse::appClass(...), $names), is_string(...)));
     }
 
     /**
@@ -171,7 +170,7 @@ final class BladeClassReferenceTracer
             return $references;
         }
 
-        // Most views ask a case for one label, so a change to another method of the enum does not reach them.
+        // `Status::Draft->next()->label()` can run any method, so it links the whole enum. One call links its method.
         return [...$references, ...$isLast ? [[...$this->callReference($class, $method), 'type' => ViewClassUse::EDGE_TYPE]] : ViewClassUse::references($class)];
     }
 
@@ -245,24 +244,6 @@ final class BladeClassReferenceTracer
         }
 
         return isset($segments[1]) ? $imported . '\\' . $segments[1] : $imported;
-    }
-
-    /**
-     * The class with its declared spelling, or null when it is not an app class that loads.
-     *
-     * @return class-string|null
-     */
-    private function appClass(string $fqcn): ?string
-    {
-        if (! AppNamespace::isInApp($fqcn) || ! LoadableClass::exists($fqcn)) {
-            return null;
-        }
-
-        try {
-            return new ReflectionClass($fqcn)->getName();
-        } catch (ReflectionException) {
-            return null;
-        }
     }
 
     /**

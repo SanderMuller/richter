@@ -152,6 +152,14 @@ final class BladeClassReferenceTracerTest extends TestCase
     }
 
     #[Test]
+    public function the_arguments_of_a_call_on_an_enum_case_are_read_too(): void
+    {
+        $references = new BladeClassReferenceTracer()->referencesIn('{{ App\Enums\ExportFormat::Csv->job(App\Jobs\Exports\CsvExportJob::forRows([])) }}');
+
+        $this->assertContains(['target' => 'App\Jobs\Exports\CsvExportJob::forRows', 'type' => 'static-call'], $references);
+    }
+
+    #[Test]
     public function a_static_make_of_the_app_is_not_the_container(): void
     {
         $this->assertEqualsCanonicalizing([

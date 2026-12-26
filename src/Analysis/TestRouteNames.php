@@ -12,7 +12,7 @@ namespace SanderMuller\Richter\Analysis;
  */
 final class TestRouteNames
 {
-    /** The start of a word, so `assertRedirectToSignedRoute()` is no request. */
+    /** Case-sensitive, so `assertRedirectToSignedRoute()` is no request. */
     private const string SIGNED = '\b(?:signed|temporarySigned)Route';
 
     /** @return list<string> */

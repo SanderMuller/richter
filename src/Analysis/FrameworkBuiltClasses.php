@@ -169,8 +169,7 @@ final class FrameworkBuiltClasses
 
         return [
             FrameworkHooks::BUILDS_SELF,
-            FrameworkHooks::NAMES_CLASS,
-            ViewClassUse::EDGE_TYPE,
+            ...ViewClassUse::ONE_USE,
             ...RelationMethods::isPivot($fqcn) ? [ModelWrites::EDGE_TYPE] : [],
             ...array_any($children, $isUnbuilt) ? ['hook'] : [],
         ];

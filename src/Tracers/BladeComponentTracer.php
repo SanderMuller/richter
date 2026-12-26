@@ -5,11 +5,9 @@ namespace SanderMuller\Richter\Tracers;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Str;
 use Illuminate\View\Component;
-use ReflectionClass;
 use SanderMuller\Richter\Graph\BladeViews;
 use SanderMuller\Richter\Support\AppFiles;
 use SanderMuller\Richter\Support\AppNamespace;
-use SanderMuller\Richter\Support\LoadableClass;
 use SanderMuller\Richter\Support\RunningApplication;
 use Symfony\Component\Finder\Finder;
 use Throwable;
@@ -24,7 +22,8 @@ use Throwable;
  * prefix (`<x-shelves::label>`), then the class name that the tag gives. Aliases and prefixes come from
  * the Blade compiler when the analysed project is the running app.
  *
- * `<x-dynamic-component :component="$name">` can render each component, so its view links all of them.
+ * `<x-dynamic-component :component="$name">` can render each component, so its view links each alias,
+ * and each component in `app/View/Components` or behind a registered prefix.
  *
  * @internal
  */
@@ -99,7 +98,6 @@ final class BladeComponentTracer
         try {
             return ['aliases' => self::inApp(Blade::getClassComponentAliases()), 'namespaces' => self::inApp(Blade::getClassComponentNamespaces())];
         } catch (Throwable) {
-            // Without a Blade compiler only the names in the tags are left.
             return ['aliases' => [], 'namespaces' => []];
         }
     }
@@ -110,7 +108,7 @@ final class BladeComponentTracer
      */
     private static function inApp(array $registered): array
     {
-        $inApp = array_filter($registered, static fn (mixed $class, int|string $name): bool => is_string($class) && is_string($name) && AppNamespace::isInApp(trim($class, '\\') . '\\'), ARRAY_FILTER_USE_BOTH);
+        $inApp = array_filter($registered, static fn (mixed $class, int|string $name): bool => is_string($class) && is_string($name) && AppNamespace::isInApp($class . '\\'), ARRAY_FILTER_USE_BOTH);
         ksort($inApp);
 
         return $inApp;
@@ -122,7 +120,7 @@ final class BladeComponentTracer
         preg_match_all(self::TAG_PATTERN, $content, $tags);
         preg_match_all(self::NAMED_PATTERN, $content, $named);
 
-        $classes = array_map($this->classFor(...), array_unique([...$tags[1], ...$named[1]]));
+        $classes = array_map($this->classFor(...), [...$tags[1], ...$named[1]]);
 
         return array_values(array_filter($classes, static fn (?string $class): bool => $class !== null));
     }
@@ -131,7 +129,7 @@ final class BladeComponentTracer
     private function classFor(string $tag): ?string
     {
         if (isset($this->aliases[$tag])) {
-            return $this->componentClass($this->aliases[$tag]);
+            return ViewClassUse::appClass($this->aliases[$tag]);
         }
 
         $name = Str::after($tag, '::');
@@ -144,20 +142,19 @@ final class BladeComponentTracer
         $class = trim($namespace, '\\') . '\\' . implode('\\', array_map(static fn (string $part): string => ucfirst(Str::camel($part)), explode('.', $name)));
 
         // `<x-card>` can mean `Card\Card`.
-        return $this->componentClass($class) ?? $this->componentClass($class . '\\' . Str::afterLast($class, '\\'));
-    }
-
-    /** @return class-string|null */
-    private function componentClass(string $class): ?string
-    {
-        return AppNamespace::isInApp($class) && LoadableClass::exists($class) ? new ReflectionClass($class)->getName() : null;
+        return ViewClassUse::appClass($class) ?? ViewClassUse::appClass($class . '\\' . Str::afterLast($class, '\\'));
     }
 
     /** @return list<class-string> */
     private function everyComponent(string $projectRoot): array
     {
-        $classes = [...array_values($this->aliases), ...array_column(AppFiles::phpClasses("{$projectRoot}/app/View/Components", $projectRoot), 'fqcn')];
+        $classes = array_values($this->aliases);
 
-        return array_values(array_filter(array_map($this->componentClass(...), $classes), static fn (?string $class): bool => $class !== null && is_subclass_of($class, Component::class)));
+        foreach ([AppNamespace::qualify('View\\Components'), ...array_values($this->namespaces)] as $namespace) {
+            $directory = rtrim("{$projectRoot}/app/" . AppNamespace::relativePath($namespace . '\\'), '/');
+            array_push($classes, ...array_column(AppFiles::phpClasses($directory, $projectRoot), 'fqcn'));
+        }
+
+        return array_values(array_filter(array_map(ViewClassUse::appClass(...), $classes), static fn (?string $class): bool => $class !== null && is_subclass_of($class, Component::class)));
     }
 }

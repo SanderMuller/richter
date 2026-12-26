@@ -20,9 +20,10 @@ Richter takes the first row that applies:
 
 Read step 2 as "not checked", not as "safe".
 
-Two additions do not count as step 0, because existing code behaves differently after them:
+These additions do not count as step 0, because existing code behaves differently after them:
 
 - a method that the class inherited until now, such as `booted()` or `getRouteKeyName()` on a model;
+- a method that Laravel calls by its name, such as `saved()` on an observer or `render()` on an exception;
 - the first declaration of a property that Eloquent reads, such as `$table`, `$perPage` or `$fillable`.
 
 ## Hazards

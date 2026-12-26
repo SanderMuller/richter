@@ -29,7 +29,10 @@ final class FrameworkHooks
     /** From a static method that a class inherits to the constructor of that class, which the method can run. */
     public const string BUILDS_SELF = 'builds-self';
 
-    /** From a method that gives a class to a package or the container by name, to the constructor of the class. */
+    /**
+     * From a method that gives a class to a package or the container by name, to the constructor of the class.
+     * From a view that names a class with `::class`, to the class node.
+     */
     public const string NAMES_CLASS = 'names-class';
 
     /** The methods a package calls by convention, with no interface that declares them. */

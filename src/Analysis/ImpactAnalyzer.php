@@ -17,6 +17,7 @@ use SanderMuller\Richter\Support\ReachReasons;
 use SanderMuller\Richter\Support\RichterConfig;
 use SanderMuller\Richter\Tracers\McpServerTracer;
 use SanderMuller\Richter\Tracers\ModelFactoryTracer;
+use SanderMuller\Richter\Tracers\ViewClassUse;
 
 /**
  * Over a {@see CodeGraph}: impact(symbol) blast radius + detectChanges(files) reached entry points/risk.
@@ -349,7 +350,8 @@ final readonly class ImpactAnalyzer
             // exception: no node means nothing references the class yet, which is a determined answer
             // (and a new class cannot break an existing caller), so it stays "analyzed" with a finding
             // rather than failing every --fail-on-unresolved build that adds a not-yet-wired class.
-            $coverage[$file->file] = $fileSeeds === [] && $declared === [] && ! $file->isNewFile ? 'unresolved' : 'analyzed';
+            $isUnplaced = ($fileSeeds === [] && $declared === []) || ViewClassUse::isOnlyIn($file->fqcn, $this->graph);
+            $coverage[$file->file] = $isUnplaced && ! $file->isNewFile ? 'unresolved' : 'analyzed';
 
             // `$declared` guards the same way it does for coverage: a new routes file declaring a
             // dozen routes IS placed, so "no traced edge reaches it" would be a false statement.
@@ -610,7 +612,8 @@ final readonly class ImpactAnalyzer
      * That lane also runs when a changed member has no node, or a node no call reaches: a caller
      * walk from it crosses only structural edges. A call the graph cannot type, `$widget->label()`
      * on an untyped `$widget`, draws no edge, so such a node gives a precise seed with no caller.
-     * The nodes the file defines stand in for it, as they do when no member has a node at all. On a
+     * The nodes the file defines stand in for it, as they do when no member has a node at all. A view
+     * that uses the class is no such call: `$case->label()` can still run elsewhere. On a
      * model that is every route a sibling member reaches, so the selection can grow a lot. A member
      * with one typed caller counts as reached, so an untyped call next to it is still not seen.
      *
@@ -636,7 +639,7 @@ final readonly class ImpactAnalyzer
         foreach ($file->resolvableMembers() as $member) {
             $seeds = $this->memberSeeds($file->fqcn, $member->name);
             $unplaced = $unplaced
-                || ! $this->graph->reachesACall($seeds, self::SELECTION_EXCLUDED_EDGE_TYPES, self::SELECTION_FREE_EDGE_TYPES)
+                || ! $this->graph->reachesACall($seeds, [...self::SELECTION_EXCLUDED_EDGE_TYPES, ...ViewClassUse::ONE_USE], self::SELECTION_FREE_EDGE_TYPES)
                 || $eloquent->isCalledOnlyByItself($seeds, $file->fqcn);
             $precise = [...$precise, ...$seeds];
         }
