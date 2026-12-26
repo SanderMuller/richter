@@ -5,6 +5,24 @@ All notable changes to `sandermuller/richter` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.92.6 - 2026-12-26
+
+### Changed
+
+- A new method that [Laravel calls by its name](https://sandermuller.github.io/richter/detect-changes#when-a-report-of-nothing-is-correct) now raises the risk level and selects tests.
+- Moved the graph cache to format 45, so the first run rebuilds the graph.
+
+### Fixed
+
+- Fixed missing tests for a new framework method, such as `saved()` on an observer or `render()` on an exception.
+- Fixed missing tests for a new accessor that replaces a column.
+- Fixed missing tests of [class components](https://sandermuller.github.io/richter/coverage#views-and-frontend) that a view renders, such as `<x-alert>`.
+- Fixed missing tests of classes that a view uses through `new`, `app()`, `@inject` or an enum case.
+- Fixed missing tests of an exception that `throw_if()` or `throw_unless()` builds.
+- Fixed missing tests that request a route through [`URL::signedRoute()`](https://sandermuller.github.io/richter/entry-point-tests) or `URL::temporarySignedRoute()`.
+
+**Full Changelog**: https://github.com/SanderMuller/richter/compare/v0.92.5...v0.92.6
+
 ## v0.92.5 - 2026-12-26
 
 ### Changed
