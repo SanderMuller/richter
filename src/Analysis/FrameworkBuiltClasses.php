@@ -12,7 +12,7 @@ use SanderMuller\Richter\Support\AppFiles;
 use SanderMuller\Richter\Support\AppNamespace;
 use SanderMuller\Richter\Support\FrameworkHooks;
 use SanderMuller\Richter\Support\ParentClasses;
-use SanderMuller\Richter\Support\RelationIndex;
+use SanderMuller\Richter\Support\RelationMethods;
 use SanderMuller\Richter\Tracers\ModelWrites;
 
 /**
@@ -79,6 +79,19 @@ final class FrameworkBuiltClasses
     }
 
     /**
+     * Whether the only edges of the class say that it names other classes, as a list of steps does. That
+     * says nothing about who runs the class, so it gives the class no place in the graph.
+     *
+     * @param  list<string>  $nodes  the class and its members
+     */
+    public static function onlyNameOthers(array $nodes, CodeGraph $graph): bool
+    {
+        $edges = array_merge(...array_map(static fn (string $node): array => [...$graph->edgesFrom($node), ...$graph->edgesTo($node)], $nodes));
+
+        return array_values(array_unique(array_diff(array_column($edges, 'via'), ['declares']))) === [FrameworkHooks::NAMES_CLASS];
+    }
+
+    /**
      * The seeds on the file's own class and its members.
      *
      * @param  list<string>  $allSeeds
@@ -140,6 +153,7 @@ final class FrameworkBuiltClasses
      * The edge types that show one way to the class while others can stay unseen, so they lift no veto.
      *
      * - `builds-self`: a call of an inherited `Thing::make()` says nothing about `Thing::collection()`.
+     * - `names-class`: `[CheckStock::class]` in one place says nothing about where else a package gets the name.
      * - `model-write` to a pivot class: `$member->pivot->update()` names no relation, and is not found.
      * - `hook` to a class with a child that no app code builds: `new PostResource()` says nothing about
      *   the `CommentResource` that `CommentResource::collection()` builds.
@@ -153,7 +167,8 @@ final class FrameworkBuiltClasses
 
         return [
             FrameworkHooks::BUILDS_SELF,
-            ...RelationIndex::isPivot($fqcn) ? [ModelWrites::EDGE_TYPE] : [],
+            FrameworkHooks::NAMES_CLASS,
+            ...RelationMethods::isPivot($fqcn) ? [ModelWrites::EDGE_TYPE] : [],
             ...array_any($children, $isUnbuilt) ? ['hook'] : [],
         ];
     }

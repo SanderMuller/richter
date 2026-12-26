@@ -51,7 +51,7 @@ One match is enough. Only files named `*Test.php` under `tests/` are selected.
 | A test is selected when it | Example |
 |---|---|
 | was changed by the diff | you edited `tests/Feature/PostTest.php` |
-| [names an entry point](24-selection-rules.md#tests-that-name-an-entry-point) the change reaches | `route('posts.update')`, a literal URI, an Artisan command, `Livewire::test('admin.dashboard')` |
+| [names an entry point](33-entry-point-tests.md) the change reaches | `route('posts.update')`, a literal URI, an Artisan command, `Livewire::test('admin.dashboard')` |
 | [imports a class](24-selection-rules.md#tests-that-import-a-class) that changed or calls the change, and uses the change | a unit test of `Digest`, when `Digest::build()` calls the changed method |
 | [calls a changed method](24-selection-rules.md#tests-that-call-a-changed-method) by a name that only this method has | `$post->publish()` on a model from a factory |
 | uses a [changed file outside `app/`](26-changes-outside-app.md) | a test trait, a model factory, a config key |

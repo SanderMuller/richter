@@ -4,6 +4,7 @@ namespace SanderMuller\Richter\Analysis;
 
 use PhpParser\Node;
 use PhpParser\Node\Arg;
+use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Const_;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
@@ -44,8 +45,9 @@ use PhpParser\NodeVisitorAbstract;
 use SanderMuller\Richter\Support\AppFiles;
 
 /**
- * The URLs that one test file builds from literals and variables, each as path segments in which a
- * variable part is {@see ANY} or {@see KEY}.
+ * The URLs and the route names that one test file builds from literals and variables. Each is a list of
+ * path segments, or of the parts of the name between its dots, in which a variable part is {@see ANY} or
+ * {@see KEY}.
  *
  * A constant, a property or a variable with one literal value in the file stands for that value.
  *
@@ -61,6 +63,9 @@ final class BuiltUrlPatterns extends NodeVisitorAbstract
 
     /** Stands for a variable part before the path: a host, or a base path such as `/api/v2`. */
     public const string BASE = "?\0";
+
+    /** Stands after a segment that can be absent, as for `$parts` in `url('/posts', $parts)`. */
+    private const string OPTIONAL = "\2";
 
     private const string KEY_NAME = '/(?:^|_)(?:id|uuid|ulid)$|(?:Id|Uuid|Ulid)$|^get(?:Route)?Key$/';
 
@@ -85,6 +90,12 @@ final class BuiltUrlPatterns extends NodeVisitorAbstract
     /** @var list<string> the functions around the current node */
     private array $within = [];
 
+    /** @var array<int|string, true> the expressions that are the name in a call such as `route()`, and the variables that hold one */
+    private array $routeNames = [];
+
+    /** @var array<int, string> the expression => the variable or the property it is assigned to */
+    private array $assigned = [];
+
     /** @var array<int, true> the expressions whose text a larger expression holds */
     private array $read = [];
 
@@ -95,7 +106,7 @@ final class BuiltUrlPatterns extends NodeVisitorAbstract
     /**
      * @param  bool  $isInherited  whether a test can extend a class of the file or use its trait, and then
      *   give a property or a constant another value
-     * @return list<array{path: non-empty-list<string>, callers: list<string>|null}> `callers` are the functions of the file that build the URL, themselves or by a call, null when
+     * @return list<array{path: non-empty-list<string>, isName: bool, callers: list<string>|null}> `callers` are the functions of the file that build the URL, themselves or by a call, null when
      *   the test need not name one
      */
     public static function in(string $source, bool $isInherited): array
@@ -105,10 +116,20 @@ final class BuiltUrlPatterns extends NodeVisitorAbstract
         $patterns = [];
 
         foreach ($reader->strings as ['expression' => $expression, 'function' => $function]) {
-            $path = isset($reader->read[spl_object_id($expression)]) ? null : self::pathOf($reader->textOf($expression));
+            if (isset($reader->read[spl_object_id($expression)])) {
+                continue;
+            }
 
-            if ($path !== null) {
-                $patterns[] = ['path' => $path, 'callers' => $function === null ? null : $reader->callersOf($function)];
+            $text = $reader->textOf($expression);
+
+            foreach (array_unique([str_replace(self::OPTIONAL, '', $text), (string) preg_replace('#/?[^/]*\x02#', '', $text)]) as $variant) {
+                // A test can have a `route()` method of its own that takes a path.
+                $isName = $reader->isRouteName($expression) && ! str_contains($variant, '/');
+                $path = $isName ? self::nameOfRoute($variant) : self::pathOf($variant);
+
+                if ($path !== null) {
+                    $patterns[] = ['path' => $path, 'isName' => $isName, 'callers' => $function === null ? null : $reader->callersOf($function)];
+                }
             }
         }
 
@@ -134,6 +155,14 @@ final class BuiltUrlPatterns extends NodeVisitorAbstract
 
         $this->readValue($node);
 
+        if (($node instanceof FuncCall || $node instanceof StaticCall || $node instanceof MethodCall) && in_array($this->nameOf($node), ['route', 'to_route', 'signedRoute', 'temporarySignedRoute'], strict: true)) {
+            $this->readRouteName($node);
+        }
+
+        if ($node instanceof Assign) {
+            $this->assigned[spl_object_id($node->expr)] = (string) $this->valueName($node->var);
+        }
+
         if ($node instanceof Expr && $this->buildsAString($node)) {
             $this->strings[] = ['expression' => $node, 'function' => $this->within[0] ?? null];
         }
@@ -158,6 +187,23 @@ final class BuiltUrlPatterns extends NodeVisitorAbstract
         return null;
     }
 
+    private function readRouteName(FuncCall|StaticCall|MethodCall $call): void
+    {
+        foreach ($call->getRawArgs() as $position => $argument) {
+            if ($argument instanceof Arg && ($argument->name?->toString() ?? $position) === ($argument->name === null ? 0 : 'name')) {
+                $this->routeNames[spl_object_id($argument->value)] = true;
+                $this->routeNames[(string) $this->valueName($argument->value)] = true;
+            }
+        }
+    }
+
+    private function isRouteName(Expr $expression): bool
+    {
+        $variable = $this->assigned[spl_object_id($expression)] ?? '';
+
+        return isset($this->routeNames[spl_object_id($expression)]) || ($variable !== '' && isset($this->routeNames[$variable]));
+    }
+
     /**
      * The function and those of the file that call it, or null when one of them runs without a call in
      * the test.
@@ -178,12 +224,12 @@ final class BuiltUrlPatterns extends NodeVisitorAbstract
 
     private function buildsAString(Node $node): bool
     {
-        return $node instanceof Concat || $node instanceof AppendAssign || $node instanceof InterpolatedString || $this->isSprintf($node);
+        return $node instanceof Concat || $node instanceof AppendAssign || $node instanceof InterpolatedString || $this->isSprintf($node) || JoinedSegments::in($node) !== [];
     }
 
     private function isSprintf(Node $node): bool
     {
-        return $node instanceof FuncCall && $node->name instanceof Name && $node->name->toLowerString() === 'sprintf';
+        return $node instanceof FuncCall && $this->nameOf($node) === 'sprintf';
     }
 
     /** The name of the member, the variable or the function that the node reads or calls. */
@@ -275,6 +321,15 @@ final class BuiltUrlPatterns extends NodeVisitorAbstract
             return $this->textOf($node->expr);
         }
 
+        $parts = JoinedSegments::in($node);
+
+        if ($parts !== []) {
+            $texts = array_map(fn (Expr|ArrayItem $part): string => $part instanceof ArrayItem ? $this->textOf($part->value) . self::OPTIONAL : $this->textOf($part), $parts);
+
+            // Laravel puts the segments before the query of the path.
+            return implode('/', [(string) preg_replace('/\?.*$/s', '', $texts[0]), ...array_slice($texts, 1)]);
+        }
+
         $format = $this->isSprintf($node) && $node instanceof FuncCall ? ($node->args[0] ?? null) : null;
 
         if ($format instanceof Arg && $format->value instanceof String_) {
@@ -317,8 +372,27 @@ final class BuiltUrlPatterns extends NodeVisitorAbstract
             array_unshift($segments, self::BASE);
         }
 
-        $says = array_any($segments, static fn (string $segment): bool => preg_match('/[\x00\x01]/', $segment) !== 1) || preg_match('/^[^\x00\x01?]/', $segments[0] ?? '') === 1;
+        return self::withLiteral($segments);
+    }
 
-        return $says && $segments !== [] ? $segments : null;
+    /**
+     * The parts of a route name between its dots, or null as for {@see pathOf()}.
+     *
+     * @return non-empty-list<string>|null
+     */
+    private static function nameOfRoute(string $text): ?array
+    {
+        return preg_match('/^[\w.\-:\x00\x01]+$/', $text) === 1 ? self::withLiteral(explode('.', (string) preg_replace('/\x00+/', self::ANY, $text))) : null;
+    }
+
+    /**
+     * @param  list<string>  $segments
+     * @return non-empty-list<string>|null
+     */
+    private static function withLiteral(array $segments): ?array
+    {
+        $isLiteral = array_any($segments, static fn (string $segment): bool => preg_match('/[\x00\x01]/', $segment) !== 1) || preg_match('/^[^\x00\x01?]/', $segments[0] ?? '') === 1;
+
+        return $isLiteral && $segments !== [] ? $segments : null;
     }
 }

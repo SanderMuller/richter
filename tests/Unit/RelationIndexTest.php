@@ -2,8 +2,10 @@
 
 namespace SanderMuller\Richter\Tests\Unit;
 
+use Iterator;
 use PhpParser\Node\Stmt\ClassLike;
 use PhpParser\NodeFinder;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use SanderMuller\Richter\Support\AppFiles;
 use SanderMuller\Richter\Support\RelationIndex;
@@ -176,6 +178,70 @@ final class RelationIndexTest extends TestCase
             'App\\Models\\Note',
             $this->index([$this->commentableTrait(), $model])->relationOf('App\\Models\\Post', 'comments')['related'] ?? null,
         );
+    }
+
+    /** @return Iterator<string, array{0: string, 1: array{0: string, 1: bool}|null}> the body of the class, and the model and the kind of its relation `rel` */
+    public static function narrowedRelations(): Iterator
+    {
+        $type = '\\Illuminate\\Database\\Eloquent\\Relations\\';
+        $members = 'public function members() { return $this->hasMany(\\App\\Models\\User::class); } public function guests() { return $this->hasMany(\\App\\Models\\Guest::class); }';
+
+        yield 'more conditions' => ["{$members} public function rel(): {$type}HasMany { return \$this->members()->where('a', 1)->latest(); }", ['App\\Models\\User', true]];
+        yield 'a closure in the chain' => ["{$members} public function rel(): {$type}HasMany { return \$this->members()->where(function (\$q) { return \$q->where('a', 1); }); }", ['App\\Models\\User', true]];
+        yield 'one of many' => ["{$members} public function rel(): {$type}HasOne { return \$this->members()->one()->latestOfMany(); }", ['App\\Models\\User', false]];
+        yield 'the same relation twice' => ["{$members} public function rel(): {$type}HasMany { if (\$this->a) { return \$this->members()->where('a', 1); } return \$this->members(); }", ['App\\Models\\User', true]];
+        yield 'one of two relations' => ["{$members} public function rel(): {$type}HasMany { if (\$this->a) { return \$this->members()->where('a', 1); } return \$this->guests(); }", null];
+        yield 'a relation of a loaded model' => ["{$members} public function rel(): {$type}HasMany { return \$this->members()->firstOrFail()->posts(); }", null];
+        yield 'no declared type' => ["{$members} public function rel() { return \$this->members()->first(); }", null];
+        yield 'a scope with the name of a model call' => ["{$members} public function rel(): {$type}HasMany { return \$this->members()->createdAfter(1); }", ['App\\Models\\User', true]];
+        yield 'a model of its own class' => ['public function rel(): self { return $this->belongsTo(self::class)->firstOrFail(); }', null];
+        yield 'an untyped model of its own class' => ['public function rel() { return $this->belongsTo(static::class)->first(); }', null];
+        yield 'an untyped relation to its own class' => ['public function rel() { return $this->belongsTo(self::class)->withDefault(); }', ['App\\Models\\Post', false]];
+        yield 'itself or another model' => ['public function rel() { return $this->a ? $this->hasMany(self::class) : $this->hasMany(\\App\\Models\\User::class); }', ['App\\Models\\User', true]];
+    }
+
+    /** @param  array{0: string, 1: bool}|null  $expected */
+    #[DataProvider('narrowedRelations')]
+    #[Test]
+    public function a_relation_that_narrows_another_one_has_its_model(string $body, ?array $expected): void
+    {
+        $relation = $this->index([$this->model('Post', $body)])->relationOf('App\\Models\\Post', 'rel');
+
+        $this->assertSame($expected, $relation === null ? null : [$relation['related'], $relation['toMany']]);
+    }
+
+    #[Test]
+    public function a_static_relation_of_a_parent_gives_the_class_it_is_asked_for(): void
+    {
+        $base = $this->model('Node', 'public function parent() { return $this->belongsTo(static::class); } public function root(): \\Illuminate\\Database\\Eloquent\\Relations\\BelongsTo { return $this->parent()->whereNull("a"); } public function first() { return $this->belongsTo(self::class); }');
+        $index = $this->index([$base, "<?php\nnamespace App\\Models;\nclass Page extends Node {}\n"]);
+
+        $this->assertSame(['App\\Models\\Page', 'App\\Models\\Page', 'App\\Models\\Node'], array_map(static fn (string $method): ?string => $index->relationOf('App\\Models\\Page', $method)['related'] ?? null, ['parent', 'root', 'first']));
+        $this->assertSame(['owner' => 'App\\Models\\Node', 'method' => 'parent', 'related' => 'App\\Models\\Node', 'toMany' => false], $index->relationOf('App\\Models\\Node', 'parent'));
+    }
+
+    #[Test]
+    public function a_narrowed_relation_follows_the_class_that_replaces_the_other_one(): void
+    {
+        $type = '\\Illuminate\\Database\\Eloquent\\Relations\\BelongsToMany';
+        $club = $this->model('Club', "public function members() { return \$this->belongsToMany(User::class); } public function admins(): {$type} { return \$this->members()->where('a', 1); }");
+        $index = $this->index([
+            $club,
+            "<?php\nnamespace App\\Models;\nclass VipClub extends Club { public function members() { return \$this->belongsToMany(Vip::class); } }\n",
+            "<?php\nnamespace App\\Models;\ntrait HasAdmins { public function admins() { return \$this->belongsToMany(Guest::class); } }\n",
+            "<?php\nnamespace App\\Models;\nclass OwnClub { use HasAdmins; public function members() { return \$this->belongsToMany(User::class); } public function admins(): {$type} { return \$this->members()->where('a', 1); } }\n",
+        ]);
+
+        $this->assertSame(['App\\Models\\User', 'App\\Models\\Vip', 'App\\Models\\User'], array_map(static fn (string $class): ?string => $index->relationOf("App\\Models\\{$class}", 'admins')['related'] ?? null, ['Club', 'VipClub', 'OwnClub']));
+    }
+
+    #[Test]
+    public function a_narrowed_relation_can_name_its_own_pivot(): void
+    {
+        $index = $this->index([$this->model('Post', 'public function tags() { return $this->belongsToMany(Tag::class)->using(Tagging::class); } public function pins(): \\Illuminate\\Database\\Eloquent\\Relations\\BelongsToMany { return $this->tags()->using(Pin::class); }')]);
+
+        $this->assertSame('App\\Models\\Pin', $index->relationOf('App\\Models\\Post', 'pins')['pivot'] ?? null);
+        $this->assertContains(['source' => 'App\\Models\\Post::pins', 'target' => 'App\\Models\\Pin', 'type' => 'relation-to-model'], $index->modelEdges());
     }
 
     #[Test]

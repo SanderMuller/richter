@@ -2,27 +2,23 @@
 
 namespace SanderMuller\Richter\Tracers;
 
+use Illuminate\Support\ServiceProvider;
 use PhpParser\Node;
-use PhpParser\Node\Arg;
 use PhpParser\Node\Expr\ArrowFunction;
-use PhpParser\Node\Expr\CallLike;
 use PhpParser\Node\Expr\ClassConstFetch;
 use PhpParser\Node\Expr\Closure;
-use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\MethodCall;
-use PhpParser\Node\Expr\New_;
 use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\Node\Stmt\TraitUse;
 use PhpParser\NodeFinder;
-use PhpParser\NodeTraverser;
-use PhpParser\NodeVisitorAbstract;
 use SanderMuller\Richter\Graph\CodeGraphBuilder;
 use SanderMuller\Richter\Support\AppFiles;
 use SanderMuller\Richter\Support\AppNamespace;
 use SanderMuller\Richter\Support\ContainerResolvedParameters;
+use SanderMuller\Richter\Support\FrameworkHooks;
 use SanderMuller\Richter\Support\LoadableClass;
 use SanderMuller\Richter\Support\RelationIndex;
 
@@ -42,8 +38,9 @@ use SanderMuller\Richter\Support\RelationIndex;
  * edges from the referencing method to the referenced class; the class-level target is deliberate,
  * the member-declaration pass in {@see CodeGraphBuilder} links its methods.
  *
- * One more lane is not a namespace family: a class the container builds for a parameter
- * before the method runs ({@see ContainerResolvedParameters}).
+ * Three more lanes are no namespace family: a class that a method builds, a class that it gives to a
+ * package by name, and a class the container builds for a parameter before the method runs
+ * ({@see ContainerResolvedParameters}).
  *
  * Consumed per file by the consolidated AST loop in {@see CodeGraphBuilder} — this class walks
  * nothing itself; all namespace targets (see NAMESPACE_TYPES) share that one pass. Dev/CI tooling only.
@@ -124,23 +121,26 @@ final class ReferenceEdgeTracer
 
         foreach ($classMethods as $method) {
             $sourceNode = $classFqcn . '::' . $method->name->toString();
-            // One descent of the method feeding both lanes. Each used to run its own NodeFinder over
-            // the same body — three full walks per method, on every app file in the tree.
-            ['names' => $names, 'calls' => $calls, 'built' => $built] = $this->namesAndCalls($method);
+            // One descent feeds each lane: a walk per lane is slow over a whole app.
+            $found = MethodReferences::in($method);
 
-            foreach ($this->referencesIn($names) as $target => $type) {
+            foreach ($this->referencesIn($found->names) as $target => $type) {
                 // A class referencing itself (nested collection of its own type) is not a dependency edge.
                 if ($target !== $classFqcn) {
                     $edges[] = ['source' => $sourceNode, 'target' => $target, 'type' => $type];
                 }
             }
 
-            foreach ($this->relationsLoadedIn($calls, $sourceNode) as $relationNode) {
+            foreach ($this->relationsLoadedIn($found->calls, $sourceNode) as $relationNode) {
                 $edges[] = ['source' => $sourceNode, 'target' => $relationNode, 'type' => 'loads-relation'];
             }
 
-            foreach ($this->constructorsCalledIn($built, $classFqcn, $method->isStatic()) as $constructor) {
+            foreach ($this->constructorsCalledIn($found->built, $classFqcn, $method->isStatic()) as $constructor) {
                 $edges[] = ['source' => $sourceNode, 'target' => $constructor, 'type' => 'constructs'];
+            }
+
+            foreach ($this->constructorsNamedIn($found->named, $classFqcn) as $constructor) {
+                $edges[] = ['source' => $sourceNode, 'target' => $constructor, 'type' => FrameworkHooks::NAMES_CLASS];
             }
 
             foreach (ContainerResolvedParameters::of($method) as $target) {
@@ -323,65 +323,6 @@ final class ReferenceEdgeTracer
     }
 
     /**
-     * Every `Name`, `MethodCall` and `StaticCall` in one method, in one descent — the buckets the two
-     * lanes above consume. Pre-order, so each bucket arrives in the same order a per-type NodeFinder
-     * produced it and the emitted edges keep their order.
-     *
-     * @return array{names: list<Name>, calls: list<MethodCall|StaticCall>, built: list<Name>}
-     */
-    private function namesAndCalls(ClassMethod $method): array
-    {
-        $visitor = new class extends NodeVisitorAbstract {
-            /** @var list<Name> */
-            public array $names = [];
-
-            /** @var list<MethodCall|StaticCall> */
-            public array $calls = [];
-
-            /** @var list<Name> the classes after `new`, and `static` in `app(static::class)` */
-            public array $built = [];
-
-            public function enterNode(Node $node): null
-            {
-                if ($node instanceof Name) {
-                    $this->names[] = $node;
-                } elseif ($node instanceof MethodCall || $node instanceof StaticCall) {
-                    $this->calls[] = $node;
-                } elseif ($node instanceof New_ && $node->class instanceof Name) {
-                    $this->built[] = $node->class;
-                }
-
-                $resolved = $this->resolvedBy($node);
-
-                if ($resolved instanceof Name) {
-                    $this->built[] = $resolved;
-                }
-
-                return null;
-            }
-
-            /** `static` in a call that gives the class to the container, such as `app(static::class)`. */
-            private function resolvedBy(Node $node): ?Name
-            {
-                $name = $node instanceof FuncCall || $node instanceof MethodCall || $node instanceof StaticCall ? $node->name : null;
-
-                if ((! $name instanceof Name && ! $name instanceof Identifier) || ! in_array($name->toString(), ['app', 'resolve', 'make', 'makeWith'], strict: true)) {
-                    return null;
-                }
-
-                $argument = $node instanceof CallLike ? ($node->getRawArgs()[0] ?? null) : null;
-                $class = $argument instanceof Arg ? $argument->value : null;
-
-                return $class instanceof ClassConstFetch && $class->class instanceof Name && $class->class->isSpecialClassName() ? $class->class : null;
-            }
-        };
-
-        new NodeTraverser($visitor)->traverse([$method]);
-
-        return ['names' => $visitor->names, 'calls' => $visitor->calls, 'built' => $visitor->built];
-    }
-
-    /**
      * The constructors an app class is built with here — `new Widget(...)` links the building member to
      * `Widget::__construct`, and to nothing else.
      *
@@ -420,6 +361,25 @@ final class ReferenceEdgeTracer
         }
 
         return array_keys($constructors);
+    }
+
+    /**
+     * The constructors of the classes that the method gives to a package by name, as
+     * `->through([CheckStock::class])` does. Only a class with a method that a package calls by
+     * convention: a list of models or routes says nothing about what runs. A service provider names
+     * classes that run later, and is left out.
+     *
+     * @param  list<Name>  $named
+     * @return list<string>
+     */
+    private function constructorsNamedIn(array $named, string $classFqcn): array
+    {
+        $classes = array_diff(array_unique(array_map(AppFiles::resolveName(...), $named)), [$classFqcn]);
+        $classes = array_filter($classes, static fn (string $class): bool => AppNamespace::isInApp($class) && FrameworkHooks::runsByConvention($class));
+
+        return $classes === [] || (LoadableClass::exists($classFqcn) && is_subclass_of($classFqcn, ServiceProvider::class))
+            ? []
+            : array_values(array_map(static fn (string $class): string => "{$class}::__construct", $classes));
     }
 
     /**

@@ -32,7 +32,8 @@ Measure the magnitude of impact of code changes in a Laravel codebase. For a qui
 
 - [Affected-test selection](12-affected-tests.md): `richter:affected-tests`: the exit-code contract, the CI recipe, the `--json` keys
 - [When the full suite runs](23-full-suite-runs.md): every reason behind exit 2, with its cause and its fix
-- [Which tests are selected](24-selection-rules.md): entry points, imports, method names, and what is missed
+- [Which tests are selected](24-selection-rules.md): imports, method names, and what is missed
+- [Tests that name an entry point](33-entry-point-tests.md): route names, URIs, commands, Livewire components and MCP servers
 - [Models in tests](25-models-in-tests.md): factories, relations, model events and saves
 - [Changes outside `app/`](26-changes-outside-app.md): config files, factories, seeders, fixtures and test helpers
 - [Dispatches richter cannot follow](27-unfollowable-dispatches.md): what to rewrite, and the shapes that work

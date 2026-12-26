@@ -31,14 +31,14 @@ use Symfony\Component\Finder\Finder;
  */
 final class PivotWriters
 {
-    /** @var list<array{factory: string, method: string, calls: list<string>}>|null each factory method, and the methods its body calls */
+    /** @var list<array{factory: string, model: string, method: string, calls: list<string>}>|null each factory method, and the methods its body calls */
     private ?array $factoryMethods = null;
 
     public function __construct(private readonly CodeGraph $graph) {}
 
     /**
-     * Each model on either side of a relation that holds one of the pivots, with the names a test
-     * uses to write it.
+     * Each model on either side of a relation that holds one of the pivots, and each model whose factory
+     * writes one, with the names a test uses to write it.
      *
      * @param  list<string>  $pivots
      * @return array<string, non-empty-list<string>>
@@ -56,9 +56,12 @@ final class PivotWriters
                 [$owner, $method] = explode('::', $relation, 2);
                 $models = [$owner, ...array_diff($this->graph->outgoingTargetsOfType([$relation], 'relation-to-model'), [$pivot])];
                 $writes = $this->writesThrough($method, $models);
+                $writes = [...$writes, ...array_merge(...array_values($this->factoryCalls($writes, $models, ofOthers: false)))];
+                $others = $this->factoryCalls($this->writesOnlyThrough($method, $writes), $models, ofOthers: true);
 
-                foreach ($models as $model) {
-                    $names[$model] = array_values(array_unique([...$names[$model] ?? [], ...$writes]));
+                // A test that builds an `Event` can attach a member to the club of the event.
+                foreach ([...array_diff_key($others, ['' => true]), ...array_fill_keys($models, $writes)] as $model => $calls) {
+                    $names[$model] = array_values(array_unique([...$names[$model] ?? [], ...$calls]));
                 }
             }
         }
@@ -94,45 +97,69 @@ final class PivotWriters
             $calls[] = '->has(' . class_basename($model) . 'Factory';
         }
 
-        return [...$calls, ...$this->factoryCalls($calls, $models)];
+        return $calls;
     }
 
     /**
-     * The factory methods that make one of the calls, themselves or through another factory method.
-     * `definition()` and `configure()` run each time the factory builds its model, so there the name is
-     * the factory of that model.
+     * The calls that name this relation or a model of it. A call such as `->attach` can stand for any
+     * relation, which would make a writer of each factory that attaches something.
      *
      * @param  list<string>  $calls
-     * @param  list<string>  $models
      * @return list<string>
      */
-    private function factoryCalls(array $calls, array $models): array
+    private function writesOnlyThrough(string $relation, array $calls): array
+    {
+        $only = array_filter($calls, static fn (string $call): bool => $call === '->has' . ucfirst($relation) || preg_match('/^->has\(\w/', $call) === 1);
+
+        foreach ([...array_keys(ModelWrites::ON_PIVOT), ...ModelWrites::ATTACHING] as $method) {
+            $only[] = "->{$relation}()->{$method}";
+        }
+
+        return array_values($only);
+    }
+
+    /**
+     * The factory methods that make one of the calls, themselves or through another factory method, for
+     * each model whose factory has one. `definition()` and `configure()` run each time the factory builds
+     * its model, so there the name is the factory of that model.
+     *
+     * @param  list<string>  $calls
+     * @param  list<string>  $models  the models of the relation
+     * @param  bool  $ofOthers  whether to look for the factories of other models: their `definition()` and
+     *   `configure()` then count, and a `has()` that names no model counts only for a model of the relation
+     * @return array<string, non-empty-list<string>> model => the names, with an empty key for the factories of no known model
+     */
+    private function factoryCalls(array $calls, array $models, bool $ofOthers): array
     {
         $names = [];
+        $built = [];
 
         do {
             $count = count($names);
 
-            foreach ($this->factoryMethods() as ['factory' => $factory, 'method' => $method, 'calls' => $made]) {
-                if (array_intersect($made, ['->has', ...$calls, ...$names]) === []) {
+            foreach ($this->factoryMethods() as ['factory' => $factory, 'model' => $model, 'method' => $method, 'calls' => $made]) {
+                $isOfRelation = in_array($model, $models, strict: true);
+                $isRunByEachBuild = in_array($method, ['definition', 'configure'], strict: true);
+                // `has($members)` names no model, which is too loose in the factory of another model.
+                $unnamed = $isOfRelation || ! $ofOthers ? ['->has', '->hasAttached'] : [];
+
+                if (array_intersect($made, [...$unnamed, ...$calls, ...$names]) === [] || ($isRunByEachBuild && ! $isOfRelation && ($model === '' || ! $ofOthers))) {
                     continue;
                 }
 
-                if (! in_array($method, ['definition', 'configure'], strict: true)) {
-                    $names[] = "->{$method}";
-                } elseif (in_array($model = FactoryModels::modelOf($factory), $models, strict: true)) {
-                    $names[] = class_basename($model) . '::factory';
-                    $names[] = class_basename($factory);
-                }
+                $built[$model] = array_values(array_unique([
+                    ...$built[$model] ?? [],
+                    ...$isRunByEachBuild ? [class_basename($model) . '::factory', class_basename($factory)] : ["->{$method}"],
+                ]));
             }
 
-            $names = array_values(array_unique($names));
+            $names = array_merge(...array_values($built));
         } while (count($names) !== $count);
 
-        return $names;
+        return $built;
     }
 
-    /** @return list<array{factory: string, method: string, calls: list<string>}> */
+    /** @return list<array{factory: string, model: string, method: string, calls: list<string>}> */
     private function factoryMethods(): array
     {
         if ($this->factoryMethods !== null) {
@@ -145,9 +172,12 @@ final class PivotWriters
 
         foreach (is_dir($directory) ? Finder::create()->files()->in($directory)->name('*.php') : [] as $file) {
             foreach ($finder->findInstanceOf(AppFiles::parseResolved((string) file_get_contents($file->getPathname())) ?? [], ClassLike::class) as $class) {
+                $factory = (string) $class->namespacedName?->toString();
+                $model = FactoryModels::modelOf($factory) ?? '';
+
                 foreach ($class->getMethods() as $method) {
-                    $calls = array_merge(...array_map($this->written(...), $finder->findInstanceOf($method, MethodCall::class)));
-                    $methods[] = ['factory' => (string) $class->namespacedName?->toString(), 'method' => $method->name->toString(), 'calls' => $calls];
+                    $calls = array_merge(...array_map($this->written(...), $finder->find($method, static fn (Node $node): bool => $node instanceof MethodCall || $node instanceof StaticCall)));
+                    $methods[] = ['factory' => $factory, 'model' => $model, 'method' => $method->name->toString(), 'calls' => $calls];
                 }
             }
         }
@@ -161,9 +191,18 @@ final class PivotWriters
      *
      * @return list<string>
      */
-    private function written(MethodCall $call): array
+    private function written(Node $call): array
     {
-        if (! $call->name instanceof Identifier) {
+        if ($call instanceof StaticCall && $call->class instanceof Name && $call->name instanceof Identifier) {
+            if ($call->class->isSpecialClassName()) {
+                return ["->{$call->name->toString()}"];
+            }
+
+            // `Member::factory()` and `MemberFactory::new()`
+            return [$call->class->getLast() . ($call->name->toString() === 'factory' ? '::factory' : '')];
+        }
+
+        if (! $call instanceof MethodCall || ! $call->name instanceof Identifier) {
             return [];
         }
 

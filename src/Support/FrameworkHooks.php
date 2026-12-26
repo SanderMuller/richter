@@ -29,6 +29,9 @@ final class FrameworkHooks
     /** From a static method that a class inherits to the constructor of that class, which the method can run. */
     public const string BUILDS_SELF = 'builds-self';
 
+    /** From a method that gives a class to a package or the container by name, to the constructor of the class. */
+    public const string NAMES_CLASS = 'names-class';
+
     /** The methods a package calls by convention, with no interface that declares them. */
     private const array BY_CONVENTION = ['handle', '__invoke'];
 
@@ -88,8 +91,9 @@ final class FrameworkHooks
     }
 
     /**
-     * For each class that app code builds with `new`, or writes as a pivot: the methods a package calls by convention, and
-     * the package's methods that an app parent or a trait of the class has. The target names the
+     * For each class that app code builds with `new`, gives to a package by name, or writes as a pivot: the
+     * methods a package calls by convention, and the package's methods that an app parent or a trait of the
+     * class has. The target names the
      * built class, so {@see ClassHierarchyTracer::inheritedEdgesFor()} has to run after this to reach
      * the body of an inherited one.
      *
@@ -98,7 +102,7 @@ final class FrameworkHooks
      */
     public static function builtEdges(array $edges): array
     {
-        $constructors = array_unique(array_column(array_filter($edges, static fn (array $edge): bool => str_ends_with($edge['target'], '::__construct') && in_array($edge['type'], ['constructs', self::BUILDS_SELF, ModelWrites::EDGE_TYPE], strict: true)), 'target'));
+        $constructors = array_unique(array_column(array_filter($edges, static fn (array $edge): bool => str_ends_with($edge['target'], '::__construct') && in_array($edge['type'], ['constructs', self::BUILDS_SELF, self::NAMES_CLASS, ModelWrites::EDGE_TYPE], strict: true)), 'target'));
         $built = [];
 
         foreach ($constructors as $constructor) {
@@ -112,6 +116,34 @@ final class FrameworkHooks
         }
 
         return $built;
+    }
+
+    /**
+     * Without the {@see NAMES_CLASS} edges to a class that no other edge touches. Such an edge would be
+     * the only sign of the class in the graph, and would hide that other code can name it where richter
+     * does not read the name, such as in a property.
+     *
+     * @param  list<array{source: string, target: string, type: string}>  $edges
+     * @return list<array{source: string, target: string, type: string}>
+     */
+    public static function withoutLoneNames(array $edges): array
+    {
+        $touched = [];
+
+        foreach ($edges as $edge) {
+            if ($edge['type'] !== self::NAMES_CLASS) {
+                $touched[explode('::', $edge['source'], 2)[0]] = true;
+                $touched[explode('::', $edge['target'], 2)[0]] = true;
+            }
+        }
+
+        return array_values(array_filter($edges, static fn (array $edge): bool => $edge['type'] !== self::NAMES_CLASS || isset($touched[explode('::', $edge['target'], 2)[0]])));
+    }
+
+    /** Whether app code gives the class a method that a package calls by convention. */
+    public static function runsByConvention(string $fqcn): bool
+    {
+        return array_any(self::BY_CONVENTION, static fn (string $method): bool => self::hasAppBody($fqcn, $method));
     }
 
     private static function hasAppBody(string $fqcn, string $method): bool

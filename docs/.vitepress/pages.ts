@@ -155,6 +155,12 @@ export const sections: DocSection[] = [
                 index: 'how a test is matched: entry points, imports, method names, and what is not selected',
             },
             {
+                file: '33-entry-point-tests',
+                text: 'Tests that name an entry point',
+                blurb: 'What counts as the name of a route, a command or another way into the app.',
+                index: 'which names of a route, a command, a component or an MCP server count, and how a URI with a variable part is read',
+            },
+            {
                 file: '25-models-in-tests',
                 text: 'Models in tests',
                 blurb: 'How a test that only builds, loads or saves a model is linked to the code that runs.',

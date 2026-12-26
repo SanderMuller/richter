@@ -172,7 +172,7 @@ final class PivotEventSelectionTest extends TestCase
 
         Artisan::call('richter:affected-tests', ['--explain' => 'tests/Feature/Clubs/ReadTest.php']);
 
-        $this->assertMatchesRegularExpression('/Club \(it has a relation with a pivot class the change involves\), but uses no member that writes the pivot: (?:[^,\n]+, ){15}…/', Artisan::output());
+        $this->assertMatchesRegularExpression('/Club \(a test can write a pivot class the change involves through it\), but uses no member that writes the pivot: (?:[^,\n]+, ){15}…/', Artisan::output());
     }
 
     #[Test]
@@ -215,6 +215,66 @@ final class PivotEventSelectionTest extends TestCase
         $this->changeForget();
 
         $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/Clubs/JoinClubTest.php', 'tests/Feature/Clubs/LeaveClubTest.php', 'tests/Feature/Clubs/RegisterMemberTest.php'], 'reasons' => []], $this->select());
+    }
+
+    #[Test]
+    public function a_relation_that_narrows_another_one_writes_the_same_pivot(): void
+    {
+        $narrowed = "public function admins(): BelongsToMany\n    {\n        return \$this->members()->wherePivot('role', 'admin');\n    }\n\n    public function members(";
+        $club = (string) file_get_contents(base_path('app/Models/Clubs/Club.php'));
+        $this->write('app/Models/Clubs/Club.php', str_replace('public function members(', $narrowed, $club));
+        $this->write('app/Models/Clubs/AddAdmin.php', "<?php\nnamespace App\\Models\\Clubs;\n\nfinal class AddAdmin\n{\n    public function execute(Club \$club, Member \$member): void\n    {\n        \$club->admins()->attach(\$member);\n    }\n}\n");
+        $this->write('tests/Feature/Clubs/AddAdminTest.php', "<?php\nuse App\\Models\\Clubs\\AddAdmin;\nit('runs', fn () => app()->call([new AddAdmin(), 'execute']));\n");
+        $this->write('tests/Feature/Clubs/AdminTest.php', "<?php\nuse App\\Models\\Clubs\\Club;\nit('creates', fn (Club \$club) => \$club->admins()->create());\n");
+        $this->write('tests/Feature/Clubs/ReadTest.php', "<?php\nuse App\\Models\\Clubs\\Club;\nit('reads', fn (Club \$club) => \$club->admins()->count());\n");
+        $this->changeForget();
+
+        $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/Clubs/AddAdminTest.php', 'tests/Feature/Clubs/AdminTest.php'], 'reasons' => []], $this->select());
+    }
+
+    #[Test]
+    public function a_relation_of_a_model_to_itself_writes_its_pivot(): void
+    {
+        $member = (string) file_get_contents(base_path('app/Models/Clubs/Member.php'));
+        $this->write('app/Models/Clubs/HasFriends.php', "<?php\nnamespace App\\Models\\Clubs;\n\nuse Illuminate\\Database\\Eloquent\\Relations\\BelongsToMany;\n\ntrait HasFriends\n{\n    public function friends(): BelongsToMany\n    {\n        return \$this->belongsToMany(self::class)->using(Membership::class);\n    }\n}\n");
+        $this->write('app/Models/Clubs/Member.php', str_replace(['use HasFactory;', 'Club::class'], ["use HasFactory;\n    use HasFriends;", 'static::class'], $member));
+        $this->write('app/Models/Clubs/Club.php', str_replace('->using(Membership::class)', '', (string) file_get_contents(base_path('app/Models/Clubs/Club.php'))));
+
+        foreach (['Befriend' => 'friends', 'Invite' => 'clubs'] as $action => $relation) {
+            $this->write("app/Models/Clubs/{$action}.php", "<?php\nnamespace App\\Models\\Clubs;\n\nfinal class {$action}\n{\n    public function execute(Member \$member): void\n    {\n        \$member->{$relation}()->attach(1);\n    }\n}\n");
+            $this->write("tests/Feature/Clubs/{$action}Test.php", "<?php\nuse App\\Models\\Clubs\\{$action};\nit('runs', fn () => app()->call([new {$action}(), 'execute']));\n");
+        }
+
+        $this->write('tests/Feature/Clubs/FriendTest.php', "<?php\nuse App\\Models\\Clubs\\Member;\nit('attaches', fn (Member \$member) => \$member->friends()->create());\n");
+        $this->changeForget();
+
+        $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/Clubs/BefriendTest.php', 'tests/Feature/Clubs/FriendTest.php', 'tests/Feature/Clubs/InviteTest.php'], 'reasons' => []], $this->select());
+    }
+
+    #[Test]
+    public function a_factory_of_another_model_that_writes_the_pivot_selects_the_tests_that_build_that_model(): void
+    {
+        $factory = static fn (string $model, string $definition, string $state = ''): string => "<?php\nnamespace Database\\Factories\\Clubs;\n\nuse App\\Models\\Clubs\\{Club, Event, Ticket, Venue};\nuse Illuminate\\Database\\Eloquent\\Factories\\Factory;\n\nfinal class {$model}Factory extends Factory\n{\n    protected \$model = {$model}::class;\n\n    public function definition(): array\n    {\n        return [{$definition}];\n    }\n{$state}}\n";
+        $this->write('database/factories/Clubs/EventFactory.php', $factory('Event', "'club_id' => Club::factory()->withOwner()"));
+        $this->write('database/factories/Clubs/TicketFactory.php', $factory('Ticket', "'event_id' => self::event()", "\n    private static function event(): Factory\n    {\n        return Event::factory();\n    }\n"));
+        $this->write('database/factories/Clubs/VenueFactory.php', $factory('Venue', "'name' => 'a'", "\n    public function booked(): static\n    {\n        return \$this->for(Club::factory()->founded());\n    }\n"));
+
+        // These attach to another relation, which writes no `Membership`.
+        $attaches = "\n    public function configure(): static\n    {\n        return \$this->afterCreating(fn (\$model) => \$model->files()->attach(1));\n    }\n";
+        $this->write('database/factories/Clubs/BadgeFactory.php', str_replace('Club, Event', 'Badge, Club, Event', $factory('Badge', "'name' => 'a'", $attaches)));
+        $this->write('database/factories/Clubs/AttachesFiles.php', "<?php\nnamespace Database\\Factories\\Clubs;\n\ntrait AttachesFiles\n{{$attaches}}\n");
+
+        foreach (['Event', 'Ticket', 'Venue'] as $model) {
+            $this->write("app/Models/Clubs/{$model}.php", "<?php\nnamespace App\\Models\\Clubs;\n\nuse Illuminate\\Database\\Eloquent\\Factories\\HasFactory;\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal class {$model} extends Model\n{\n    use HasFactory;\n}\n");
+        }
+
+        foreach (['Event' => 'Event::factory()->create()', 'Ticket' => 'Ticket::factory()->create()', 'Venue' => 'Venue::factory()->create()', 'VenueBooked' => 'Venue::factory()->booked()->create()', 'EventAttach' => '$files->attach(new Event())', 'Badge' => 'Badge::factory()->create()'] as $name => $code) {
+            $this->write("tests/Feature/Clubs/{$name}Test.php", "<?php\nuse App\\Models\\Clubs\\{Badge, Event, Ticket, Venue};\nit('runs', fn (\$files) => {$code});\n");
+        }
+
+        $this->changeForget();
+
+        $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/Clubs/EventTest.php', 'tests/Feature/Clubs/TicketTest.php', 'tests/Feature/Clubs/VenueBookedTest.php'], 'reasons' => []], $this->select());
     }
 
     #[Test]

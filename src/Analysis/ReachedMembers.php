@@ -16,7 +16,7 @@ use SanderMuller\Richter\Support\AppNamespace;
 use SanderMuller\Richter\Support\ClassLineage;
 use SanderMuller\Richter\Support\LoadableClass;
 use SanderMuller\Richter\Support\ParentClasses;
-use SanderMuller\Richter\Support\RelationIndex;
+use SanderMuller\Richter\Support\RelationMethods;
 use SanderMuller\Richter\Tracers\ModelEventTracer;
 use Throwable;
 
@@ -185,9 +185,9 @@ final class ReachedMembers
     }
 
     /**
-     * The models that run the change through another class: those of {@see modelsQuerying()}, and those on
-     * either side of a relation whose pivot class counts as a whole. A test writes such a pivot through
-     * the relation, and names only the models.
+     * The models that run the change through another class: those of {@see modelsQuerying()}, those on
+     * either side of a relation whose pivot class counts as a whole, and those whose factory writes such a
+     * pivot. A test names only these models, never the pivot.
      *
      * @param  array<string, 'changed'|'caller'|'reader'>  $classes
      * @return array<string, 'builder'|'pivot'>
@@ -201,7 +201,7 @@ final class ReachedMembers
         }
 
         $reached = array_keys($classes + $this->childrenOf($classes, $graph->parentClasses()));
-        $this->pivotWrites = new PivotWriters($graph)->of(array_values(array_filter($reached, fn (string $class): bool => RelationIndex::isPivot($class) && $this->namesFor($class) === null)));
+        $this->pivotWrites = new PivotWriters($graph)->of(array_values(array_filter($reached, fn (string $class): bool => RelationMethods::isPivot($class) && $this->namesFor($class) === null)));
 
         return array_fill_keys($this->modelsQuerying($graph), 'builder') + array_fill_keys(array_keys($this->pivotWrites), 'pivot');
     }

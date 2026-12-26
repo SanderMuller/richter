@@ -20,13 +20,15 @@ final class BuiltUrlSelectionTest extends TestCase
 
     private const array ROUTES = ['/api/v2/books', '/api/v2/books/{book}', '/api/v2/books/{book}/pages', '/api/v2/books/{book}/pages/{page?}', '/api/v2/books/archive', '/api/v2/authors', '/api/v2/authors/{author}', '/settings/billing', '/settings/profile', '/@{user}'];
 
+    private const array NAMES = ['/api/v2/books' => 'books.index', '/api/v2/books/{book}' => 'books.show', '/api/v2/books/archive' => 'books.archive', '/settings/billing' => 'settings.billing', '/settings/profile' => 'settings.profile'];
+
     protected function setUp(): void
     {
         parent::setUp();
 
         // The last route fits many URLs by its parameters alone, and must not hide what they can mean.
         foreach ([...self::ROUTES, '/{category}/{slug}'] as $uri) {
-            Route::get($uri, static fn (): string => $uri);
+            Route::get($uri, static fn (): string => $uri)->name(self::NAMES[$uri] ?? '');
         }
     }
 
@@ -62,6 +64,26 @@ final class BuiltUrlSelectionTest extends TestCase
         yield 'a variable with another value from a list' => ['$tab = "profile"; $this->get("/settings/{$tab}"); [$tab, $status] = ["billing", 200]; $this->get("/settings/{$tab}")', ['/settings/billing', '/settings/profile']];
         yield 'a number in a segment is no ID' => ['$this->get(sprintf("/api/v%d/authors", $version))', ['/api/v2/authors']];
         yield 'a constant that holds one segment' => ['$this->get("/api/v2/" . self::RESOURCE . "/{$id}")', ['/api/v2/authors/{author}'], "private const string RESOURCE = 'authors';"];
+        yield 'implode()' => ["\$this->get('/' . implode('/', ['api', 'v2', 'books', \$id]))", [$show]];
+        yield 'url() with parameters' => ["\$this->get(url('/api/v2/books', [\$book, 'pages']))", ['/api/v2/books', '/api/v2/books/{book}/pages', '/api/v2/books/{book}/pages/{page?}']];
+        yield 'url() with one parameter' => ["\$this->get(url('/api/v2/authors', \$author))", ['/api/v2/authors', '/api/v2/authors/{author}']];
+        yield 'url() with no parameters' => ['$this->get(url("/api/v2/books/{$id}", null, true))', [$show]];
+        yield 'url() with another named argument' => ['$this->get(url("/api/v2/books/{$id}", secure: true))', [$show]];
+        yield 'url() with a named list' => ['$this->get(url(path: "/api/v2/books/{$id}", parameters: ["pages"]))', [$show, '/api/v2/books/{book}/pages', '/api/v2/books/{book}/pages/{page?}']];
+        yield 'url() with a list that can be empty' => ['$this->get(url("/api/v2/books/{$id}", $rest))', [$show, '/api/v2/books/{book}/pages', '/api/v2/books/{book}/pages/{page?}']];
+        yield 'url() with a list that adds another one' => ['$this->get(url("/api/v2/authors/{$id}", [...$rest]))', ['/api/v2/authors/{author}']];
+        yield 'implode() with a list that adds another one' => ['$this->get("/" . implode("/", ["api", "v2", "authors", ...$rest]))', ['/api/v2/authors', '/api/v2/authors/{author}']];
+        yield 'a method of the test that has the name route()' => ['$this->route("/api/v2/books/{$id}")', [$show]];
+        yield 'a route name with a variable that stands in the test' => ["foreach (['show', 'index'] as \$action) { \$this->get(route(\"books.{\$action}\", \$book)); }", ['/api/v2/books', $show]];
+        yield 'a route name whose variable stands nowhere' => ['$this->get(route("settings.{$tab->value}"))', ['/settings/billing', '/settings/profile']];
+        yield 'a route name with a variable before the text' => ["\$this->get(route(\$prefix . '.archive'))", ['/api/v2/books/archive']];
+        yield 'a route name in a string with dots' => ["\$name = 'books.show'; \$this->get(route(\"{\$group}.show\"))", [$show]];
+        yield 'a route name in a variable' => ['$name = "books.{$action}"; $this->get(route($name, $book))', ['/api/v2/books', $show, '/api/v2/books/archive']];
+        yield 'a route name after another named argument' => ['$this->get(route(parameters: $book, name: "settings.{$tab}"))', ['/settings/billing', '/settings/profile']];
+        yield 'url() with a query in the path' => ['$this->get(url("/settings?tab=1", [$tab]))', ['/settings/billing', '/settings/profile']];
+        yield 'implode() with named arguments' => ['$this->get(implode(separator: "/", array: ["api/v2/authors", $id]))', ['/api/v2/authors/{author}']];
+        yield 'url() that adds the slash' => ['$this->get(url("settings", [$tab]))', ['/settings/billing', '/settings/profile']];
+        yield 'a route name of no route' => ['$this->get(route("shelves.{$action}"))', []];
         yield 'text before a parameter' => ["\$this->get('/@' . \$user->name)", ['/@{user}']];
         yield 'a host with no scheme' => ['$this->get("{$tenant}.example.test/api/v2/books/{$id}")', [$show]];
         yield 'an id is never literal text' => ['$this->get("/api/v2/books/{$book->id}"); $x = "archive"', [$show]];

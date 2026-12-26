@@ -229,9 +229,9 @@ final class CodeGraphBuilder
         $edges = InstanceCallResolution::keepResolvable($edges, $tracerBranch['inheritance'], $tracerBranch['declares']);
 
         // Taken out first: the passes below would otherwise read the models that the markers name as
-        // nodes of the graph.
+        // nodes of the graph. Before the lone names too, because a marker would count as another edge.
         $modelWrites = ModelWrites::markersIn($edges);
-        $edges = ModelWrites::withoutMarkers($edges);
+        $edges = FrameworkHooks::withoutLoneNames(ModelWrites::withoutMarkers($edges));
 
         $phaseStart = $onProgress !== null ? (float) hrtime(true) : 0.0;
 

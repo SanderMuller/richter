@@ -13,36 +13,7 @@ A test is selected when richter sees a link from the test to the change. This pa
 
 ## Tests that name an entry point
 
-An entry point is a way into your app, such as a route, a command, a schedule or an MCP server. These count as a name:
-
-- a route name, a literal URI, or an Artisan command name;
-- a URI with [a variable part](#a-uri-with-a-variable-part), such as `"/posts/{$post->id}"`;
-- a method that returns a route, such as `$post->editUrl()` for `route('posts.edit', $this)`, when no other app method has that name;
-- a string that equals a route name, in a test that calls `route($page)` with a variable;
-- a Livewire component by class, or by string when it follows Livewire's default naming, such as `livewire('admin.dashboard')`;
-- an import of the class behind a route, such as a Filament page, when no test names the route or its URI.
-
-A scheduled command counts for the tests that run the command. A test that runs `scramble:export` or `scramble:analyze` counts for every route under Scramble's `api_path`.
-
-When the change is in a middleware of a group, or reaches one, every route of that group counts. So does a test that registers its own route in the group, such as `Route::middleware('web')->get(...)`.
-
-When only a trait, a base class or a helper names the entry point, the tests that [use that file](26-changes-outside-app.md#support-files-under-tests) are selected.
-
-### A URI with a variable part
-
-A test can build the URI from literals and variables, in a string, with a dot or with `sprintf()`. Richter ignores the host and the query, and matches the rest with the routes. A variable part fits each route parameter.
-
-It can also stand for literal text of the route. `"/api/{$path}"` in a helper method counts for `/api/posts` when a string in the test, or in a support file it uses, starts with `posts` or has `/posts`. When no route fits that way, the URI counts for every route it can mean. An ID that fills a segment, such as `{$post->id}`, `{$postId}` or `%d`, never stands for literal text.
-
-A constant, a property or a variable of the test counts as its text when it has one literal value. Richter does not read a URI that `implode()` or `url('/posts', [$id])` builds, or one that starts with a constant of another class and no slash. It takes a route parameter as one segment, also when `->where('path', '.*')` lets it hold more.
-
-The report does not use these tests, except for a string that starts with `/` and differs from the route only in its parameters, such as `"/posts/{$post->id}"`. It can still show another route as unreferenced.
-
-### MCP servers
-
-`Mcp::web('/mcp', OrderServer::class)` gives two entry points: the server and its route. A test that calls `OrderServer::tool(FindOrderTool::class)` names the first, and a test that posts to `/mcp` names the second. `Mcp::local()` gives the server alone.
-
-On a `final` class, an edit to a `laravel/mcp` attribute such as `#[Description]`, or to the server's `$tools`, `$resources` or `$prompts` list, reaches the server too. Without `final`, a subclass can inherit the edit, so the selection is not determinable.
+An entry point is a way into your app, such as a route, a command, a schedule or an MCP server. A test names one with a route name, a URI, a command name or a Livewire component, for example. [Tests that name an entry point](33-entry-point-tests.md) lists every form, and says how richter reads a URI such as `"/posts/{$post->id}"`.
 
 ## Tests that import a class
 
@@ -50,7 +21,9 @@ A test counts for a class when it imports the class, names [a factory that build
 
 Richter looks at each changed class, at each class that calls the change in up to six steps, and at each class that extends one of those. A child runs the members it inherits: a test of `Article`, which extends `Post`, runs `Post::booted()` and names only `Article`.
 
-Code that builds an object with `new` counts as a caller of the methods that a package runs on the object: `handle()`, `__invoke()` and each method that a package type declares. So a change to `CheckStock::handle()` selects the tests of the code that calls `->through([new CheckStock()])`. When some code builds the object with `new`, richter does not see other code that names only the class, such as `->through([CheckStock::class])` or `app(CheckStock::class)`.
+Code that builds an object with `new` counts as a caller of the methods that a package runs on it: `handle()`, `__invoke()` and each method that a package type declares. So a change to `CheckStock::handle()` selects the tests of the code that calls `->through([new CheckStock()])`.
+
+Code that gives the class to a package by name counts too when the class has a `handle()` or `__invoke()`: `->through([CheckStock::class])` or `app(CheckStock::class)`. Richter reads the name only inside a method, in a list or in `app()`, `resolve()`, `make()` or `makeWith()`. It does not read `->pipe(CheckStock::class)`, a constant, a property or a service provider. When such names are the only sign of the class in the app, the selection is not determinable.
 
 The test must also use a member that changed or reaches the change. It does when the name stands in the test, or in a support file it uses: as a call, a property, a string, even in a comment, but not as a variable. A dynamic call such as `$digest->{$method}()` counts for every name.
 
@@ -98,10 +71,10 @@ Richter reads these calls in the test file itself, not in the support files it u
 
 A determined selection can still miss a test that gives no name to match:
 
-- A package finds a method by its name, with no type that declares the method. Richter knows two such names on an object that app code builds: `handle()` and `__invoke()`.
+- A package finds a method by its name, with no type that declares the method. Richter knows two such names on an object that app code builds or names: `handle()` and `__invoke()`.
 - The entry point or the class is more than six calls away from the change.
 - A test loads a child model through its parent, and something else already reaches the child. See [Classes the framework builds](23-full-suite-runs.md#classes-the-framework-builds).
 - A test reaches a model only through a relation, and [the change is in another method of that model](25-models-in-tests.md#relations).
-- A test builds a URI without a literal segment, such as `"/{$path}"`, or a route name, such as `route("posts.{$action}")`.
+- A test builds a URI without a literal segment, such as `"/{$path}"`, or a route name without a literal part between its dots, such as `route($prefix . 'show')`.
 
 An entry point that no test names selects nothing. The report prints how many there are, and `unreferencedEntryPoints` holds the count.

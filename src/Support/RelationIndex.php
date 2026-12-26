@@ -2,22 +2,16 @@
 
 namespace SanderMuller\Richter\Support;
 
-use Illuminate\Database\Eloquent\Relations\Concerns\AsPivot;
 use LaraMint\LaravelBrain\Analysis\ModelAnalyzer;
-use PhpParser\Node\Expr\ClassConstFetch;
-use PhpParser\Node\Expr\MethodCall;
-use PhpParser\Node\Expr\Variable;
-use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use PhpParser\Node\Stmt\Class_;
 use PhpParser\Node\Stmt\ClassLike;
+use PhpParser\Node\Stmt\Trait_;
 use PhpParser\Node\Stmt\TraitUse;
-use PhpParser\NodeFinder;
 use SanderMuller\Richter\Analysis\ImpactAnalyzer;
 use SanderMuller\Richter\Graph\CodeGraphBuilder;
 use SanderMuller\Richter\Tracers\ClassHierarchyTracer;
 use SanderMuller\Richter\Tracers\ConstantReferenceTracer;
-use SanderMuller\Richter\Tracers\ReferenceEdgeTracer;
 
 /**
  * Which model a relation method returns — the map Laravel Brain almost builds and then discards.
@@ -29,7 +23,9 @@ use SanderMuller\Richter\Tracers\ReferenceEdgeTracer;
  *
  * The target is read from the CALL ARGUMENT, not from a return type, which is what keeps this an
  * index rather than type inference: every hop after the first is a lookup here, and only the root of
- * a chain needs a declared type.
+ * a chain needs a declared type. A relation that narrows another one, such as
+ * `return $this->members()->wherePivot(...)`, has the target of that one, and its declared return type
+ * gives only the kind.
  *
  * Cross-file by nature — the model, the trait it uses and the code that traverses it are different
  * files — so it accumulates via {@see collect()} across the consolidated AST pass in
@@ -39,20 +35,11 @@ use SanderMuller\Richter\Tracers\ReferenceEdgeTracer;
  */
 final class RelationIndex
 {
-    /**
-     * The relationship kinds whose value is a COLLECTION rather than a model. A chain through one of
-     * them ends there: `$post->comments` is an Eloquent collection, so a `->author` after it is a
-     * collection member, not a relation on `Comment`.
-     *
-     * @var list<string>
-     */
-    private const array TO_MANY = ['hasMany', 'hasManyThrough', 'belongsToMany', 'morphMany', 'morphToMany', 'morphedByMany'];
-
     /** Marks a method as a query scope under its own name (Laravel 12). */
     private const string SCOPE_ATTRIBUTE = 'Illuminate\\Database\\Eloquent\\Attributes\\Scope';
 
     /**
-     * @var array<string, array{parent: string|null, traits: list<string>, relations: array<string, array{related: string, toMany: bool, pivot?: string}>, scopes: array<string, string>}>
+     * @var array<string, array{parent: string|null, traits: list<string>, isTrait: bool, relations: array<string, array{related: string, toMany: bool, isStatic?: true, pivot?: string}>, narrowed: array<string, array{narrows: string, toMany: bool, pivot?: string}>, scopes: array<string, string>}>
      *   keyed by FQCN
      */
     private array $records = [];
@@ -78,7 +65,9 @@ final class RelationIndex
             $this->records[$fqcn] = [
                 'parent' => $node instanceof Class_ && $node->extends instanceof Name ? AppFiles::resolveName($node->extends) : null,
                 'traits' => $this->traitsUsedBy($node),
-                'relations' => $this->relationsIn($node),
+                'isTrait' => $node instanceof Trait_,
+                'relations' => RelationMethods::in($node, $fqcn),
+                'narrowed' => RelationMethods::narrowedIn($node, $fqcn),
                 'scopes' => $this->scopesIn($node),
             ];
 
@@ -97,21 +86,47 @@ final class RelationIndex
      * {@see ConstantReferenceTracer} both follow), so a
      * `SomeTrait::comments` node would name code no call ever reaches.
      *
+     * `static::class` in a parent is the class of the model that the call is on, so that is the answer.
+     *
      * @return array{owner: string, method: string, related: string, toMany: bool, pivot?: string}|null
      */
     public function relationOf(string $class, string $method): ?array
     {
         $this->mergeTraits();
 
-        $fqcn = ltrim($class, '\\');
+        return $this->declaredRelationOf(ltrim($class, '\\'), $method, []);
+    }
+
+    /**
+     * A relation that narrows another one is read against the class of the call too, because a child can
+     * replace the other one.
+     *
+     * @param  array<string, true>  $narrowing  the relations that lead here, for two that narrow each other
+     * @return array{owner: string, method: string, related: string, toMany: bool, pivot?: string}|null
+     */
+    private function declaredRelationOf(string $class, string $method, array $narrowing): ?array
+    {
+        $fqcn = $class;
         $seen = [];
 
         while (isset($this->records[$fqcn]) && ! isset($seen[$fqcn])) {
             $seen[$fqcn] = true;
             $relation = $this->records[$fqcn]['relations'][$method] ?? null;
+            $narrowed = $this->records[$fqcn]['narrowed'][$method] ?? null;
+
+            if ($relation === null && $narrowed !== null && ! isset($narrowing[$method])) {
+                $relation = $this->declaredRelationOf($class, $narrowed['narrows'], [...$narrowing, $method => true]);
+                $relation = $relation === null ? null : [...$relation, ...$narrowed];
+            }
 
             if ($relation !== null) {
-                return ['owner' => $fqcn, 'method' => $method, ...$relation];
+                return [
+                    'owner' => $fqcn,
+                    'method' => $method,
+                    'related' => isset($relation['isStatic']) ? $class : $relation['related'],
+                    'toMany' => $relation['toMany'],
+                    ...isset($relation['pivot']) ? ['pivot' => $relation['pivot']] : [],
+                ];
             }
 
             $fqcn = $this->records[$fqcn]['parent'] ?? '';
@@ -171,7 +186,13 @@ final class RelationIndex
         $edges = [];
 
         foreach ($this->records as $fqcn => $record) {
-            foreach ($record['relations'] as $method => $relation) {
+            foreach (array_keys($record['relations'] + $record['narrowed']) as $method) {
+                $relation = $this->relationOf($fqcn, $method);
+
+                if ($relation === null || ($this->records[$relation['related']]['isTrait'] ?? false)) {
+                    continue;
+                }
+
                 foreach ([$relation['related'], ...isset($relation['pivot']) ? [$relation['pivot']] : []] as $model) {
                     $edges[] = ['source' => "{$fqcn}::{$method}", 'target' => $model, 'type' => 'relation-to-model'];
                 }
@@ -220,8 +241,8 @@ final class RelationIndex
     }
 
     /**
-     * Copy each trait's relations into the classes that use it, for traits that were themselves
-     * collected. Runs once per collection round rather than per lookup: a chain resolves hop by hop,
+     * Copy the relations and the scopes of each trait into the classes that use it, for traits that
+     * were themselves collected. Runs once per collection round rather than per lookup: a chain resolves hop by hop,
      * so a per-lookup merge would repeat the whole walk on every hop.
      */
     private function mergeTraits(): void
@@ -233,27 +254,37 @@ final class RelationIndex
         $this->traitsMerged = true;
 
         foreach ($this->records as $fqcn => $record) {
-            foreach ($this->traitRelationsOf($record['traits'], []) as $method => $relation) {
-                // A relation the class declares itself wins: the trait's copy is what the class
-                // overrode, and the override is the code that runs.
-                $this->records[$fqcn]['relations'][$method] ??= $relation;
-            }
+            foreach ($this->traitsOf($record['traits'], []) as $trait) {
+                // A relation the class declares itself wins: the trait's copy is what the class overrode,
+                // and the override is the code that runs.
+                $declared = $this->records[$fqcn]['relations'] + $this->records[$fqcn]['narrowed'];
 
-            $this->records[$fqcn]['scopes'] += $this->traitScopesOf($record['traits'], []);
+                foreach (array_diff_key($this->records[$trait]['relations'], $declared) as $method => $relation) {
+                    // `self::class` in a trait is the class that uses it.
+                    if ($this->records[$relation['related']]['isTrait'] ?? false) {
+                        $relation['related'] = $fqcn;
+                    }
+
+                    $this->records[$fqcn]['relations'][$method] = $relation;
+                }
+
+                $this->records[$fqcn]['narrowed'] += array_diff_key($this->records[$trait]['narrowed'], $declared);
+                $this->records[$fqcn]['scopes'] += $this->records[$trait]['scopes'];
+            }
         }
     }
 
     /**
-     * The relations a list of traits supplies, following traits that use traits. `$seen` stops a
+     * The collected traits in a list, each before the traits that it uses itself. `$seen` stops a
      * cyclic `use` from recursing forever — invalid PHP, but a parse of it must not hang a build.
      *
      * @param  list<string>  $traits
      * @param  array<string, true>  $seen
-     * @return array<string, array{related: string, toMany: bool, pivot?: string}>
+     * @return list<string>
      */
-    private function traitRelationsOf(array $traits, array $seen): array
+    private function traitsOf(array $traits, array $seen): array
     {
-        $relations = [];
+        $all = [];
 
         foreach ($traits as $trait) {
             if (isset($seen[$trait]) || ! isset($this->records[$trait])) {
@@ -261,37 +292,10 @@ final class RelationIndex
             }
 
             $seen[$trait] = true;
-            $relations = [
-                ...$this->traitRelationsOf($this->records[$trait]['traits'], $seen),
-                ...$this->records[$trait]['relations'],
-                ...$relations,
-            ];
+            $all = [...$all, $trait, ...$this->traitsOf($this->records[$trait]['traits'], $seen)];
         }
 
-        return $relations;
-    }
-
-    /**
-     * The scopes a list of traits supplies, following traits that use traits, as {@see traitRelationsOf()}.
-     *
-     * @param  list<string>  $traits
-     * @param  array<string, true>  $seen
-     * @return array<string, string>
-     */
-    private function traitScopesOf(array $traits, array $seen): array
-    {
-        $scopes = [];
-
-        foreach ($traits as $trait) {
-            if (isset($seen[$trait]) || ! isset($this->records[$trait])) {
-                continue;
-            }
-
-            $seen[$trait] = true;
-            $scopes = [...$this->traitScopesOf($this->records[$trait]['traits'], $seen), ...$this->records[$trait]['scopes'], ...$scopes];
-        }
-
-        return $scopes;
+        return $all;
     }
 
     /**
@@ -322,97 +326,6 @@ final class RelationIndex
         }
 
         return $scopes;
-    }
-
-    /**
-     * The relation methods one class-like declares: a method whose body calls
-     * `$this-><relationshipMethod>(Related::class)`.
-     *
-     * A method naming two different targets declares nothing here. The runtime picks between them
-     * from state this cannot see, and naming one would send a reader to a model the code may never
-     * return — the same abort {@see ReferenceEdgeTracer} and the contract parsers make.
-     *
-     * @return array<string, array{related: string, toMany: bool, pivot?: string}>
-     */
-    private function relationsIn(ClassLike $node): array
-    {
-        $relations = [];
-        $finder = new NodeFinder();
-
-        foreach ($node->getMethods() as $method) {
-            $targets = [];
-            $pivots = [];
-
-            foreach ($finder->findInstanceOf($method, MethodCall::class) as $call) {
-                $related = $this->relatedIn($call);
-                $pivots += $this->pivotIn($call);
-
-                if ($related !== null) {
-                    $targets[$related['related']] = $related;
-                }
-            }
-
-            if (count($targets) === 1) {
-                $relations[$method->name->toString()] = array_values($targets)[0] + (count($pivots) === 1 ? ['pivot' => array_key_first($pivots)] : []);
-            }
-        }
-
-        return $relations;
-    }
-
-    /**
-     * The model one `$this->hasMany(Related::class)`-shaped call names, or null for anything else:
-     * a call on another receiver, a relationship method with no class argument (`morphTo()`), a
-     * variable target, or a model outside the app namespace, whose node no lane could walk anyway.
-     *
-     * @return array{related: string, toMany: bool}|null
-     */
-    private function relatedIn(MethodCall $call): ?array
-    {
-        if (! $call->var instanceof Variable
-            || $call->var->name !== 'this'
-            || ! $call->name instanceof Identifier
-            || ! in_array($call->name->toString(), ModelAnalyzer::RELATIONSHIP_METHODS, true)) {
-            return null;
-        }
-
-        $related = $this->appClassIn($call);
-
-        return $related === null ? null : ['related' => $related, 'toMany' => in_array($call->name->toString(), self::TO_MANY, true)];
-    }
-
-    /** @return array<string, true> the pivot class that the call names, as a key: `using(Membership::class)`, or a pivot class in place of the table */
-    private function pivotIn(MethodCall $call): array
-    {
-        $method = $call->name instanceof Identifier ? $call->name->toString() : '';
-        $table = $method === 'belongsToMany' ? $this->appClassIn($call, 1) : null;
-        $pivot = $method === 'using' ? $this->appClassIn($call) : $table;
-
-        // A class that only gives the name of the table is no pivot.
-        return $pivot === null || ($pivot === $table && ! self::isPivot($pivot)) ? [] : [$pivot => true];
-    }
-
-    /** Laravel's `Pivot`, or a model with its trait. */
-    public static function isPivot(string $class): bool
-    {
-        return LoadableClass::exists($class) && in_array(AsPivot::class, class_uses_recursive($class), strict: true);
-    }
-
-    /** The app class that the call names with `::class` as its first argument, or a later one. */
-    private function appClassIn(MethodCall $call, int $position = 0): ?string
-    {
-        $argument = $call->isFirstClassCallable() ? null : ($call->getArgs()[$position]->value ?? null);
-
-        if (! $argument instanceof ClassConstFetch
-            || ! $argument->name instanceof Identifier
-            || $argument->name->toString() !== 'class'
-            || ! $argument->class instanceof Name) {
-            return null;
-        }
-
-        $class = AppFiles::resolveName($argument->class);
-
-        return AppNamespace::isInApp($class) ? $class : null;
     }
 
     /**

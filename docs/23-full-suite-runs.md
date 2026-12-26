@@ -1,8 +1,8 @@
 # When the full suite runs
 
-Exit 2 means that richter cannot show that its test list is complete. A missed test costs more than a slow run, so the command then asks for the full suite.
+Exit 2 means that richter cannot show that its test list is complete. A missed test costs more than a slow run, so it then asks for the full suite.
 
-Find the printed reason below. No option turns a reason off, because a wrong "harmless" drops tests and nothing says so. The [`tests.*` config keys](29-tune-selection.md) let you state facts that richter cannot read.
+Find the printed reason below. No option turns a reason off, because that would drop tests silently. The [`tests.*` config keys](29-tune-selection.md) let you state facts that richter cannot read.
 
 ## Reasons about the diff
 
@@ -41,21 +41,21 @@ Find the printed reason below. No option turns a reason off, because a wrong "ha
 
 ## Untracked files
 
-A file you never added is in no form of `git diff`, so a selection without it can miss tests. `git add` is enough; you do not have to commit.
+`git diff` never shows a file you did not add, so a selection without it can miss tests. `git add` is enough, without a commit.
 
 Richter checks `app/`, `routes/`, `resources/views/`, `database/migrations/`, `bootstrap/app.php` and the frontend roots. **It does not see an untracked file anywhere else**, such as a new test, factory or config file. `git add` those before you select.
 
-With `--head` the check is off, because a committed tree cannot hold the file.
+With `--head` the check is off: a committed tree cannot hold the file.
 
 ## Service providers
 
-Every test that boots the app runs your service providers, and most do not name them. So a changed provider under `app/` always asks for the full suite. A change to only comments, formatting or [attributes that only a tool reads](29-tune-selection.md#attributes-that-only-a-tool-reads) does not.
+Every test that boots the app runs your service providers. So a changed provider under `app/` always asks for the full suite. A change to only comments, formatting or [attributes that only a tool reads](29-tune-selection.md#attributes-that-only-a-tool-reads) does not.
 
 So does a [changed file outside `app/`](26-changes-outside-app.md), such as a config file, that a provider or the code it calls names.
 
 ## Classes the framework builds
 
-Laravel and packages run some app code that no app code calls. A query on a parent model returns child models. `Fortify::createUsersUsing(CreateNewUser::class)` hands a class to a package by name. Richter sees no call there, so it cannot list the tests that run the class.
+Laravel and packages run some app code that no app code calls, such as a class in `Fortify::createUsersUsing(CreateNewUser::class)`. Richter sees no call there, so it cannot list the tests that run the class.
 
 A changed class gives this reason when all three are true:
 
@@ -65,6 +65,6 @@ A changed class gives this reason when all three are true:
 
 A test that imports the class and calls the changed method clears the reason. A test that only names its factory does not. A changed service provider gives [its own reason](#service-providers) instead.
 
-A `new PostResource()` in app code does not clear the reason for a parent class when another child, such as `CommentResource`, has no `new`. A write such as `$club->members()->attach()` does not clear it for a [pivot class](25-models-in-tests.md#pivot-classes).
+A `new PostResource()` in app code does not clear the reason for a parent when no code builds another child. A write such as `$club->members()->attach()` does not clear it for a [pivot class](25-models-in-tests.md#pivot-classes).
 
-Two cases stay unseen. When a test, an entry point or a `new` in app code already reaches a child model, richter does not give this reason. A test that loads the child through its parent is then missed. And a class with nothing from outside the app, such as a plain service, is not checked: richter takes code that nothing reaches as unused.
+Two cases stay unseen. When a test, an entry point or a `new` in app code already reaches a child model, richter does not give this reason, and misses a test that loads the child through its parent. A class with nothing from outside the app, such as a plain service, is not checked: richter takes code that nothing reaches as unused.

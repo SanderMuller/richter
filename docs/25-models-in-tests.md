@@ -2,7 +2,7 @@
 
 A test often runs model code it never names. It builds a model through a factory, loads a relation, or saves a model that has an event handler. This page says which of those links richter follows.
 
-The links only select tests. They do not change the impacted count or the risk level.
+These links select tests. Links between app code, such as from a method that saves a model to the event handler that runs, also count as callers in the report, so they can raise the impacted count and the risk level. Links from a test, a factory or an import do not.
 
 ## Factories
 
@@ -28,7 +28,7 @@ Loading a relation does run some code of the related model: its casts, accessors
 A change to the custom collection or query builder counts for the model by the kind of method:
 
 - A package method that the class replaces, such as `get()`, runs on every query or list. A change to it selects every test that imports the model.
-- A method that the class adds, such as `wherePublished()`, runs only when code calls it. A change to it selects the tests of that code, and the tests that [use the name](24-selection-rules.md#tests-that-import-a-class) and import the model or a model with a relation to it.
+- A method that the class adds, such as `wherePublished()`, runs only when called. A change to it selects the tests of the calling code, and tests that [use the name](24-selection-rules.md#tests-that-import-a-class) and import the model or a related one.
 - When richter sees no call to the added method from outside the class, the change counts as a change to the whole class.
 
 A change to any other method of the model selects only the code that calls it. A call on the model, a query, a relation or a list of the model counts for its custom query builder and collection: `Post::wherePublished()` and `Post::query()->wherePublished()` both call `PostBuilder::wherePublished()`. When richter cannot see the type of the value, as with an untyped parameter or a Blade view, it misses that call. An [import of the class](24-selection-rules.md#when-every-import-counts) then still counts.
@@ -49,21 +49,22 @@ A handler on `Post` does not count for a child such as `Article`, because Eloque
 
 ### Pivot classes
 
-A many-to-many relation can name a class for its rows, with `->using(Membership::class)` or as the table: `belongsToMany(Member::class, Membership::class)`. Then `$club->members()->attach($member)` saves a `Membership`, and a handler or an observer of `Membership` runs. The test names only `Club` and `Member`.
+A many-to-many relation can name a class for its rows, with `->using(Membership::class)` or as the table: `belongsToMany(Member::class, Membership::class)`. A relation that narrows another one counts too, such as `admins()` with `return $this->members()->wherePivot(...)` and a declared return type. Then `$club->members()->attach($member)` saves a `Membership`, and a handler or an observer of `Membership` runs. The test names only `Club` and `Member`.
 
-So a change to such a handler, or another change that counts for every import of `Membership`, also selects each test that imports a model on either side of the relation and writes a row through it:
+So a change to such a handler, or another change that counts for every import of `Membership`, also selects each test that writes a row through the relation. The test imports a model on either side, or a model whose factory writes the row:
 
 - `attach()`, `detach()`, `sync()`, `toggle()`, `updateExistingPivot()` and their variants, on any relation;
 - `$club->members()->create()`, `save()` and their variants, on that relation;
 - `Club::factory()->hasAttached(...)`, `->has(Member::factory())` and `->hasMembers()`;
 - a factory state that does one of these, such as `->withOwner()`;
+- a factory of another model that builds one of the two this way, such as `Event::factory()` with `'club_id' => Club::factory()->withOwner()`;
 - `->pivot->update()`, `->pivot->save()` and `->pivot->delete()`.
 
 A change that also runs when a relation loads its rows, such as one to `Membership::booted()` or its casts, selects each test that imports a model on either side.
 
 A change to another method of `Membership` itself makes the selection not determinable when only such writes reach it, because code such as `$member->pivot->label()` does not show which pivot it uses.
 
-Richter misses a write through a relation that another relation method narrows, such as `admins()` with `return $this->members()->wherePivot(...)`. It also misses a relation of a model to itself that is written with `self::class`, a pivot with another name by `->as('membership')`, a pivot class as the table of `morphToMany()`, and a factory of a third model that builds a `Club` with members. An action that runs `->pivot->update()` does not count for its own tests.
+Richter misses a pivot with another name by `->as('membership')`, and a factory of another model that writes the row in an abstract parent factory or through a variable. An action that runs `->pivot->update()` does not count for its own tests.
 
 ## Tests that save through other code
 

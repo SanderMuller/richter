@@ -11,6 +11,9 @@ use Throwable;
  * `"/api/{$path}"`. {@see TestReferenceIndex} reads only a string that starts with `/` and has literal
  * text wherever the route has it.
  *
+ * A route name that a test builds, as `route("posts.{$action}")`, is matched the same way, with the
+ * parts between its dots for the path segments.
+ *
  * Each such URL is a pattern ({@see BuiltUrlPatterns}). A variable part fits a route parameter. It can
  * also stand for text that the route has literally, as `posts` in `url('posts')` for
  * `"/api/{$path}"`. That fits when a string in the test, or in a support file it uses, has that
@@ -23,29 +26,41 @@ use Throwable;
  */
 final class BuiltUrls
 {
-    /** A string next to a dot, a variable in a string, a heredoc or a `sprintf()`. */
-    private const string BUILDS_A_STRING = '/[\'"]\s*\.|\.=?\s*[\'"]|\{\$|"[^"\n]*\$\w|<<<|sprintf\s*\(/';
+    /** A string next to a dot, a variable in a string, a heredoc, or a call that joins strings. */
+    private const string BUILDS_A_STRING = '/[\'"]\s*\.|\.=?\s*[\'"]|\{\$|"[^"\n]*\$\w|<<<|(?:sprintf|implode|join|url|URL::to)\s*\(/';
 
-    /** @var array<string, list<string>> path segment => the files that hold it and build a string */
+    /** A route name that is not one literal. The key of these files in {@see $files}. */
+    private const string BUILDS_A_ROUTE_NAME = '/(?:route|signedRoute)\s*\(\s*(?![\'"][^\'"$]*[\'"]\s*[,)])/i';
+
+    /** @var array<string, list<string>> path segment, or {@see BUILDS_A_ROUTE_NAME} => the files that hold it and build a string */
     private array $files = [];
 
-    /** @var array<string, list<array{path: non-empty-list<string>, callers: list<string>|null}>> */
+    /** @var array<string, list<array{path: non-empty-list<string>, isName: bool, callers: list<string>|null}>> */
     private array $patterns = [];
 
-    /** @var array<string, array<string, bool>> text => test file => whether a string of the test has it */
+    /** @var array<string, array<string, bool>> text after `/` or `.` => test file => whether a string of the test has it */
     private array $having = [];
 
     /** @var array<string, list<string>> file and pattern => {@see fittingNoRoute()} */
     private array $fittingNoRoute = [];
 
-    /** @var list<list<string>>|null the path segments of each registered route */
+    /** @var list<array{uri: list<string>, name: list<string>}>|null the path segments of each registered route, and the parts of its name */
     private ?array $routes = null;
 
     public function __construct(private readonly MemberMentions $mentions, private readonly TestSupportUsers $supportUsers, private readonly ?string $projectRoot = null) {}
 
     public function add(string $source, string $file): void
     {
-        if (preg_match(self::BUILDS_A_STRING, $source) !== 1 || ! str_contains($source, '/')) {
+        if (preg_match(self::BUILDS_A_STRING, $source) !== 1) {
+            return;
+        }
+
+        if (preg_match(self::BUILDS_A_ROUTE_NAME, $source) === 1) {
+            $this->files[self::BUILDS_A_ROUTE_NAME][] = $file;
+        }
+
+        // `url('posts', [$id])` adds the slash itself.
+        if (! str_contains($source, '/') && preg_match('/\burl\s*\(|\bURL::to\s*\(/', $source) !== 1) {
             return;
         }
 
@@ -58,7 +73,7 @@ final class BuiltUrls
     }
 
     /**
-     * The tests that build a URL of the route, and each support file that does and whose users cannot
+     * The tests that build a URL or the name of the route, and each support file that does and whose users cannot
      * be listed.
      *
      * @return list<string>
@@ -72,16 +87,20 @@ final class BuiltUrls
         }
 
         $route = self::segmentsOf($parts[2]);
+        $names = array_column(array_filter($this->registeredRoutes(), static fn (array $registered): bool => $registered['uri'] === $route && $registered['name'] !== ['']), 'name');
         $literals = array_values(array_filter($route, static fn (string $segment): bool => ! str_contains($segment, '{')));
-        $files = array_map(fn (string $segment): array => $this->files[$segment] ?? [], $literals === [] ? [''] : $literals);
+        $keys = [...$literals === [] ? [''] : $literals, ...$names === [] ? [] : [self::BUILDS_A_ROUTE_NAME]];
+        $files = array_map(fn (string $key): array => $this->files[$key] ?? [], $keys);
         $requesting = [];
 
         foreach (array_unique(array_merge(...$files)) as $file) {
             foreach ($this->patternsIn($file) as $pattern) {
-                $texts = self::textsToFit($pattern['path'], $route);
+                foreach ($pattern['isName'] ? $names : [$route] as $target) {
+                    $texts = self::textsToFit($pattern['path'], $target);
 
-                if ($texts !== null) {
-                    $requesting = [...$requesting, ...$this->testsFitting($file, $pattern['path'], $pattern['callers'], $texts)];
+                    if ($texts !== null) {
+                        $requesting = [...$requesting, ...$this->testsFitting($file, $pattern, $texts)];
+                    }
                 }
             }
         }
@@ -90,13 +109,13 @@ final class BuiltUrls
     }
 
     /**
-     * @param  non-empty-list<string>  $path
-     * @param  list<string>|null  $callers
+     * @param  array{path: non-empty-list<string>, isName: bool, callers: list<string>|null}  $pattern
      * @param  list<string>  $texts
      * @return list<string>
      */
-    private function testsFitting(string $file, array $path, ?array $callers, array $texts): array
+    private function testsFitting(string $file, array $pattern, array $texts): array
     {
+        ['path' => $path, 'isName' => $isName, 'callers' => $callers] = $pattern;
         $tests = $this->mentions->isSupport($file) ? $this->supportUsers->runnableUsersOf([$file]) ?? [] : [$file];
 
         if ($tests === []) {
@@ -111,8 +130,8 @@ final class BuiltUrls
         }
 
         return $texts === [] ? $tests : [
-            ...$this->having($texts, $tests),
-            ...$this->fittingNoRoute[implode('/', [$file, ...$callers ?? [], ...$path])] ??= $this->fittingNoRoute($path, $tests),
+            ...$this->having($texts, $tests, $isName),
+            ...$this->fittingNoRoute[implode('/', [$file, $isName ? 'name' : 'uri', ...$callers ?? [], ...$path])] ??= $this->fittingNoRoute($path, $tests, $isName),
         ];
     }
 
@@ -124,32 +143,33 @@ final class BuiltUrls
      * @param  list<string>  $tests
      * @return list<string>
      */
-    private function fittingNoRoute(array $path, array $tests): array
+    private function fittingNoRoute(array $path, array $tests, bool $isName): array
     {
-        foreach ($this->registeredRoutes() as $route) {
+        foreach (array_column($this->registeredRoutes(), $isName ? 'name' : 'uri') as $route) {
             $texts = $tests === [] ? null : self::textsToFit($path, $route);
-            $tests = $texts === null || $texts === [] ? $tests : array_values(array_diff($tests, $this->having($texts, $tests)));
+            $tests = $texts === null || $texts === [] ? $tests : array_values(array_diff($tests, $this->having($texts, $tests, $isName)));
         }
 
         return $tests;
     }
 
     /**
-     * The tests that have each of the texts at the start of a string or of a path segment, themselves
-     * or through a support file.
+     * The tests that have each of the texts at the start of a string, of a path segment, or of a part of a
+     * route name, themselves or through a support file.
      *
      * @param  non-empty-list<string>  $texts
      * @param  list<string>  $tests
      * @return list<string>
      */
-    private function having(array $texts, array $tests): array
+    private function having(array $texts, array $tests, bool $isName): array
     {
         foreach ($texts as $text) {
-            $known = $this->having[$text] ?? [];
+            $start = $isName ? ".{$text}" : "/{$text}";
+            $known = $this->having[$start] ?? [];
             $asked = array_values(array_filter($tests, static fn (string $test): bool => ! isset($known[$test])));
-            $having = $asked === [] ? [] : $this->mentions->among($asked, ["'{$text}", "\"{$text}", "/{$text}"]);
+            $having = $asked === [] ? [] : $this->mentions->among($asked, ["'{$text}", "\"{$text}", $start]);
             $known += array_fill_keys($having, true) + array_fill_keys($asked, false);
-            $this->having[$text] = $known;
+            $this->having[$start] = $known;
             $tests = array_values(array_filter($tests, static fn (string $test): bool => $known[$test]));
         }
 
@@ -222,17 +242,17 @@ final class BuiltUrls
         return preg_match($regex, $segment, $matches) === 1 ? array_values(array_filter(array_slice($matches, 1), static fn (string $text): bool => $text !== '')) : null;
     }
 
-    /** @return list<list<string>> none when the router is not available, and a pattern then counts for each route it can mean */
+    /** @return list<array{uri: list<string>, name: list<string>}> none when the router is not available, and a pattern then counts for each route it can mean */
     private function registeredRoutes(): array
     {
         try {
-            return $this->routes ??= array_values(array_map(static fn (RoutingRoute $route): array => self::segmentsOf($route->uri()), Route::getRoutes()->getRoutes()));
+            return $this->routes ??= array_values(array_map(static fn (RoutingRoute $route): array => ['uri' => self::segmentsOf($route->uri()), 'name' => explode('.', (string) $route->getName())], Route::getRoutes()->getRoutes()));
         } catch (Throwable) {
             return $this->routes = [];
         }
     }
 
-    /** @return list<array{path: non-empty-list<string>, callers: list<string>|null}> */
+    /** @return list<array{path: non-empty-list<string>, isName: bool, callers: list<string>|null}> */
     private function patternsIn(string $file): array
     {
         $path = $this->projectRoot === null ? $file : "{$this->projectRoot}/{$file}";

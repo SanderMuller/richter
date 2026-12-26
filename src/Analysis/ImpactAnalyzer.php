@@ -624,6 +624,11 @@ final readonly class ImpactAnalyzer
      */
     private function seedsForChangedFile(ChangedFileSymbols $file, array &$frontendSeeds, CustomEloquentClasses $eloquent): array
     {
+        // That a class names another one says nothing about who runs the class.
+        if (FrameworkBuiltClasses::onlyNameOthers($this->seedsFor($file->fqcn), $this->graph)) {
+            return ['precise' => [], 'coarse' => [], 'coarseDependencies' => [], 'declared' => []];
+        }
+
         $precise = [];
         $unplaced = false;
         $constructors = $eloquent->constructorsOf($file->fqcn);
@@ -795,15 +800,7 @@ final readonly class ImpactAnalyzer
      */
     private function withFrontendEntryPoints(array $entryPoints, array $frontendSeeds): array
     {
-        foreach ($frontendSeeds as $nodes) {
-            foreach ($nodes as $node) {
-                if (! in_array($node, $entryPoints, strict: true)) {
-                    $entryPoints[] = $node;
-                }
-            }
-        }
-
-        return $entryPoints;
+        return array_values(array_unique([...$entryPoints, ...array_merge(...array_values($frontendSeeds))]));
     }
 
     /**

@@ -298,7 +298,7 @@ final class AffectedTestsCommand extends Command
                 'changed' => ['a changed class', 'changed or reaches the change'],
                 'child' => ['it extends a class the change involves', 'changed or reaches the change'],
                 'builder' => ['it queries through a builder or collection the change involves', 'changed or reaches the change'],
-                'pivot' => ['it has a relation with a pivot class the change involves', 'writes the pivot'],
+                'pivot' => ['a test can write a pivot class the change involves through it', 'writes the pivot'],
                 default => ['a caller of the change', 'reaches the change'],
             };
             $this->line("  - it imports or builds {$import['class']} ({$kind}), but uses no member that {$members}: " . implode(', ', array_slice($import['members'], 0, self::MEMBER_CAP)) . (count($import['members']) > self::MEMBER_CAP ? ', …' : ''));
@@ -380,7 +380,7 @@ final class AffectedTestsCommand extends Command
             'reader' => 'it names a changed file no analysis reads',
             'child' => 'it extends a class the change involves',
             'builder' => 'it queries through a builder or collection the change involves',
-            'pivot' => 'it has a relation with a pivot class the change involves',
+            'pivot' => 'a test can write a pivot class the change involves through it',
             default => 'a caller of the change',
         };
 
