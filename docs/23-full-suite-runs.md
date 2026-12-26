@@ -41,11 +41,11 @@ Find the printed reason below. No option turns a reason off, because that would 
 
 ## Untracked files
 
-`git diff` never shows a file you did not add, so a selection without it can miss tests. `git add` is enough, without a commit.
+`git diff` never shows a file you did not add. `git add` is enough, without a commit.
 
 Richter checks `app/`, `routes/`, `resources/views/`, `database/migrations/`, `bootstrap/app.php` and the frontend roots. **It does not see an untracked file anywhere else**, such as a new test, factory or config file. `git add` those before you select.
 
-With `--head` the check is off: a committed tree cannot hold the file.
+With `--head` the check is off, because a commit holds no such file.
 
 ## Service providers
 
@@ -65,6 +65,6 @@ A changed class gives this reason when all three are true:
 
 A test that imports the class and calls the changed method clears the reason. A test that only names its factory does not. A changed service provider gives [its own reason](#service-providers) instead.
 
-A view that renders or builds the class does not clear the reason, because a test or a mail can render the same component. A `new PostResource()` in app code does not clear it for a parent when no code builds another child. A write such as `$club->members()->attach()` does not clear it for a [pivot class](25-models-in-tests.md#pivot-classes).
+Use of the class in a view does not clear the reason. Nor does `new PostResource()` for a parent when no code builds another child. A write such as `$club->members()->attach()` does not clear it for a [pivot class](25-models-in-tests.md#pivot-classes).
 
 Two cases stay unseen. When a test, an entry point or a `new` in app code already reaches a child model, richter does not give this reason, and misses a test that loads the child through its parent. A class with nothing from outside the app, such as a plain service, is not checked: richter takes code that nothing reaches as unused.
