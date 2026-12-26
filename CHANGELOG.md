@@ -5,6 +5,24 @@ All notable changes to `sandermuller/richter` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.92.5 - 2026-12-26
+
+### Changed
+
+- Changing a method that a custom query builder or collection adds now [selects fewer tests](https://sandermuller.github.io/richter/models-in-tests#relations).
+- `richter:detect-changes` now lists fewer entry points for such a method.
+- Moved the graph cache to format 44, so the first run rebuilds the graph.
+
+### Fixed
+
+- Fixed missing tests that request a [URL or route name with a variable part](https://sandermuller.github.io/richter/entry-point-tests#a-uri-with-a-variable-part), such as `"/posts/{$id}"`.
+- Fixed missing tests of code that gives an object or class to a package, such as `->through([new CheckStock()])`.
+- Fixed missing tests that write a [pivot class](https://sandermuller.github.io/richter/models-in-tests#pivot-classes) through a relation or a factory.
+- Fixed missing tests behind a relation to `self::class` or one that narrows another relation.
+- Fixed a trait method that replaces one from a nested trait not counting as a change.
+
+**Full Changelog**: https://github.com/SanderMuller/richter/compare/v0.92.4...v0.92.5
+
 ## v0.92.4 - 2026-12-24
 
 ### Changed
