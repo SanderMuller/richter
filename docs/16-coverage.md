@@ -75,6 +75,20 @@ A `getFacadeAccessor()` with two possible classes, or a container key that two p
 
 A `RateLimiter::for('login', …)` decides what your login route does, but nothing in the source connects the two. A change to such a provider reaches no entry point, and reads `medium` even when you have tests for the limit. `richter:affected-tests` [asks for the full suite](23-full-suite-runs.md#service-providers).
 
+### Classes that a provider gives to a package
+
+A provider can hand an app class to Laravel or a package: `Fortify::createUsersUsing(CreateNewUser::class)` or `Request::mixin(new RequestMacros())`. Richter does not see where that code runs the class.
+
+So `richter:affected-tests` [asks for the full suite](23-full-suite-runs.md#reasons-about-a-changed-file) when you change that class, its parent, or code that it calls. A route or a command that reaches the change clears this. A test that imports the class does not.
+
+Models, commands, Livewire components, Filament and Nova resources, and bindings of your own classes or interfaces do not count.
+
+Richter does not find a class that the provider:
+
+- stores in a variable first;
+- gives to an object of your own class, as in `app(Registry::class)->add(new Label())`;
+- builds in the closure of such a binding, as in `singleton(Shelf::class, fn () => new Shelf(new Label()))`.
+
 ### Scheduled tasks in a console Kernel
 
 Richter knows the schedule from `routes/console.php`. From an old `app/Console/Kernel.php` it knows only the commands, so a changed cron time reaches no entry point.

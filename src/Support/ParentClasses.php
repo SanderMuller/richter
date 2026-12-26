@@ -6,7 +6,8 @@ namespace SanderMuller\Richter\Support;
  * Which app class each app class extends, as a map of child to parent.
  *
  * The graph has no edge for it, because a walk over such an edge would report every child of a changed
- * class. Only the import axis reads the map, to count the tests that name a child.
+ * class. The import axis reads the map to count the tests that name a child, and other checks read it
+ * to find the children of a changed class.
  *
  * @internal
  */

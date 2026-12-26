@@ -17,28 +17,32 @@ use SanderMuller\Richter\Tracers\ModelWrites;
 use SanderMuller\Richter\Tracers\ViewClassUse;
 
 /**
- * A changed class that the framework or a package can build, while the change reaches no entry
- * point and no test. Laravel builds a child model when a query on its parent returns that row, and
- * a package builds an action that a provider registers by class name (`Fortify::createUsersUsing(...)`).
- * No edge leads to that code, so the tests that run it are not found, and a selection without them
- * must not be determinable.
+ * A changed class that the framework or a package can run, while richter cannot find the tests that
+ * run it. Laravel builds a child model when a query on its parent returns that row, and no edge leads
+ * to that code. A selection without those tests must not be determinable.
  *
  * Only a file with seeds on its own class or members is checked: a route file's seeds are routes,
  * and it declares no class anything builds. The check is per changed file, over that file's seeds
  * only, with the walk the selection uses, so a reached file in the same diff does not hide it.
  *
- * Any reach lifts the veto: an entry point, tested or not, or a test that imports a class on the way
+ * Any reach of such a class lifts the veto: an entry point, tested or not, or a test that imports a class on the way
  * and uses a member of it that is on the way ({@see ReachedMembers}). Code that is reached and
  * untested runs in no test. That is narrower than the import axis: a test that only names the model's
  * factory, or only uses a support file, does not lift the veto. The cost of that rule is a class that
  * is reached one way and also built unseen, such as a child model with its own unit test: the unseen
  * way stays unselected.
  *
+ * Only an entry point lifts the veto for a class that a service provider gives to a package
+ * ({@see ClassesGivenToPackages}), for its parents, and for code that it calls. A unit test of the class
+ * says nothing about the places where the package runs it. A plain class in a namespace such as
+ * `App\Livewire` is no entry point there.
+ *
  * A service provider that the diff changes is not checked: {@see UntracedFiles} gives its reason,
  * whether anything reaches it or not.
  *
  * A class with an app ancestor chain that ends in no framework or package type, such as a plain
- * service, is not checked: code nothing reaches there is taken as unused.
+ * service, is checked only for a class that a provider gives away. Other code that nothing reaches is
+ * taken as unused.
  *
  * @internal
  */
@@ -54,6 +58,8 @@ final class FrameworkBuiltClasses
     public static function reasons(array $result, array $changed, TestReferenceIndex $tests, CodeGraph $graph, UntracedUses $uses): array
     {
         $files = [];
+        $given = [];
+        $allGiven = ClassesGivenToPackages::in(base_path());
         // The entry points the selection asks the test index about. A node the per-file walk reaches
         // is one of them when the selection walk reached it too, which it does from more seeds.
         $entryPoints = array_flip([...$result['entryPoints'], ...$result['selectionOnlyEntryPoints'] ?? []]);
@@ -67,16 +73,29 @@ final class FrameworkBuiltClasses
 
             $seeds = self::seedsOf($file, $result['seeds'] ?? [], $graph);
 
-            if ($seeds !== [] && ! self::isReached($file, $seeds, $entryPoints, $tests, $graph, $groups, $uses) && self::frameworkCanBuild($file->fqcn) && ! self::appBuilds($file->fqcn, $graph)) {
+            if ($seeds === []) {
+                continue;
+            }
+
+            $nodes = self::reaching($file, $seeds, $graph);
+            $classes = self::classesOf($nodes);
+            // No edge leads from a class to a child of it that nothing else touches.
+            $through = array_find([...$classes, ...ParentClasses::descendantsOf($classes, $graph->parentClasses())], static fn (string $class): bool => isset($allGiven[$class]));
+            // The namespace of a class can make it an entry point, but a package can also run that class.
+            $counted = $through === null ? $entryPoints : array_filter($entryPoints, static fn (string $entryPoint): bool => self::isEntryPointNode($entryPoint) || ClassesGivenToPackages::isFollowed($entryPoint), ARRAY_FILTER_USE_KEY);
+            $entered = self::hasEntryPoint($nodes, $counted, $groups);
+
+            if (! $entered && $through !== null) {
+                $given[] = $file->file . ($through === $file->fqcn ? '' : " (through {$through})");
+            } elseif (! $entered && ! self::isTested($file, $nodes, $tests, $graph, $uses) && self::frameworkCanBuild($file->fqcn) && ! self::appBuilds($file->fqcn, $graph)) {
                 $files[] = $file->file;
             }
         }
 
-        if ($files === []) {
-            return [];
-        }
-
-        return ['the framework or a package can build a changed class that reaches no entry point and no test, so the tests that run it cannot be found: ' . implode(', ', $files)];
+        return array_values(array_filter([
+            $files === [] ? null : 'the framework or a package can build a changed class that reaches no entry point and no test, so the tests that run it cannot be found: ' . implode(', ', $files),
+            $given === [] ? null : 'a service provider gives a package a class that runs the change, so the tests that run it cannot be found: ' . implode(', ', $given),
+        ]));
     }
 
     /**
@@ -109,40 +128,46 @@ final class FrameworkBuiltClasses
     }
 
     /**
-     * Whether the file's own change reaches an entry point, tested or not, or a test imports a class on
-     * the way and uses a member of it that is on the way. Reached code with no test runs in no test, so
-     * it needs no veto. Only code that nothing reaches can run where richter does not look.
-     *
      * @param  list<string>  $seeds
-     * @param  array<string, int>  $entryPoints
+     * @return list<string>
      */
-    private static function isReached(ChangedFileSymbols $file, array $seeds, array $entryPoints, TestReferenceIndex $tests, CodeGraph $graph, MiddlewareGroupFindings $groups, UntracedUses $uses): bool
+    private static function reaching(ChangedFileSymbols $file, array $seeds, CodeGraph $graph): array
     {
         $callers = $graph->callersOf($seeds, self::MAX_DEPTH, [...ImpactAnalyzer::SELECTION_EXCLUDED_EDGE_TYPES, ...self::partialEdgeTypes($file->fqcn, $graph)], ImpactAnalyzer::SELECTION_FREE_EDGE_TYPES);
-        $nodes = [...$seeds, ...array_column($callers, 'node')];
-        $classes = [$file->fqcn => true];
 
+        return [...$seeds, ...array_column($callers, 'node')];
+    }
+
+    /**
+     * @param  list<string>  $nodes
+     * @return list<string>
+     */
+    private static function classesOf(array $nodes): array
+    {
+        return array_values(array_unique(array_map(static fn (string $node): string => explode('::', $node, 2)[0], $nodes)));
+    }
+
+    /**
+     * Whether one of the nodes is an entry point, tested or not. Reached code with no test runs in no test.
+     *
+     * @param  list<string>  $nodes
+     * @param  array<string, int>  $entryPoints
+     */
+    private static function hasEntryPoint(array $nodes, array $entryPoints, MiddlewareGroupFindings $groups): bool
+    {
         // A middleware that a group runs reaches the group's routes, with no edge for membership.
-        if ($groups->routesRunning($nodes) !== [] || $groups->groupsRunning($nodes) !== []) {
-            return true;
-        }
+        return $groups->routesRunning($nodes) !== []
+            || $groups->groupsRunning($nodes) !== []
+            || array_any([...$nodes, ...self::classesOf($nodes)], static fn (string $node): bool => isset($entryPoints[$node]) || self::isEntryPointNode($node));
+    }
 
-        foreach ($nodes as $node) {
-            $class = explode('::', $node, 2)[0];
-
-            if (isset($entryPoints[$node]) || isset($entryPoints[$class]) || self::isEntryPointNode($node)) {
-                return true;
-            }
-
-            if (AppNamespace::isAppClass($class)) {
-                $classes[$class] = true;
-            }
-        }
-
+    /** @param  list<string>  $nodes */
+    private static function isTested(ChangedFileSymbols $file, array $nodes, TestReferenceIndex $tests, CodeGraph $graph, UntracedUses $uses): bool
+    {
         $reached = new ReachedMembers($nodes, $graph, [$file], $uses);
-        $classes += array_fill_keys($reached->modelsQuerying($graph), true);
+        $classes = array_unique([$file->fqcn, ...array_filter(self::classesOf($nodes), AppNamespace::isAppClass(...)), ...$reached->modelsQuerying($graph)]);
 
-        return array_any(array_keys($classes), static function (string $class) use ($tests, $reached): bool {
+        return array_any($classes, static function (string $class) use ($tests, $reached): bool {
             $importing = TestReferenceIndex::runnableOnly($tests->testsImporting($class));
             $names = $reached->namesFor($class);
 
