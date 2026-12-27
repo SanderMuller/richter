@@ -43,7 +43,7 @@ No option marks a dispatch as harmless. A wrong mark would drop tests, and nothi
 | A parameter that every caller fills with named jobs | `$this->configureBatch([new SendInvoice($order)])`, for a private or protected method |
 | A factory method with a declared type | `dispatch(SendInvoice::forOrder($order))`, `dispatch(ExportType::Csv->job())` |
 | A closure | `dispatch(function () { … })`, also wrapped in `CallQueuedClosure::create()` |
-| A string, which is an event and no job | `$this->dispatch('order-saved')` in a Livewire component |
+| A string, which is an event and no job | `$this->dispatch('order-saved')` or `$this->dispatch("saved.{$field}")` in a Livewire component |
 
 ## What breaks a shape
 

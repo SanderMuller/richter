@@ -249,8 +249,11 @@ final class GraphCache
      * 45 → 46: a check that names an ability and no policy, such as `$this->authorize('view', $post)`,
      * links to the policy of the model, or to each policy that has the ability. A 45 entry lacks those edges, so a
      * changed policy selects no test that runs the check.
+     *
+     * 46 → 47: an event name that is joined from parts, such as `$this->dispatch("saved.{$name}")`, is no job. A 46
+     * entry lists that dispatch as unfollowable, so a selection stays not determinable.
      */
-    private const int FORMAT_VERSION = 46;
+    private const int FORMAT_VERSION = 47;
 
     private ?CodeGraph $memoized = null;
 

@@ -6,6 +6,7 @@ use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
+use PhpParser\Node\Expr\BinaryOp\Concat;
 use PhpParser\Node\Expr\CallLike;
 use PhpParser\Node\Expr\ClassConstFetch;
 use PhpParser\Node\Expr\FuncCall;
@@ -16,6 +17,7 @@ use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
+use PhpParser\Node\Scalar\InterpolatedString;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt\Class_;
 use PhpParser\Node\Stmt\ClassConst;
@@ -407,7 +409,7 @@ final readonly class DispatchEdgeTracer
     }
 
     /**
-     * Whether the argument is a string — a literal, one of the declaring class's own constants holding
+     * Whether the argument is a string — a literal, text joined from parts, one of the declaring class's own constants holding
      * one, or a string constant of another class that loads.
      *
      * `self::` reads the class's own constants from this file. A named class is read by loading it: a
@@ -424,7 +426,8 @@ final readonly class DispatchEdgeTracer
     {
         $value = $arg?->value;
 
-        if ($value instanceof String_) {
+        // Joined text is a string, whatever its parts hold.
+        if ($value instanceof String_ || $value instanceof InterpolatedString || $value instanceof Concat) {
             return true;
         }
 

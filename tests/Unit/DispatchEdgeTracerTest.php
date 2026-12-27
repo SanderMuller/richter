@@ -634,6 +634,22 @@ final class DispatchEdgeTracerTest extends TestCase
         $this->assertSame([], $result['edges']);
     }
 
+    /** @return Iterator<string, array{string}> */
+    public static function eventNamesInParts(): Iterator
+    {
+        yield 'joined' => ["\$this->dispatch(self::SAVED . '.' . \$attribute);"];
+        yield 'joined with a constant that a subclass can replace' => ['$this->dispatch(static::SAVED . $attribute);'];
+        yield 'with a variable in it' => ['$this->dispatch("saved.{$attribute}", id: 1);'];
+    }
+
+    #[Test]
+    #[DataProvider('eventNamesInParts')]
+    public function an_event_name_in_parts_is_not_a_job_dispatch(string $body): void
+    {
+        $this->assertSame(0, $this->unresolved($body, ''));
+        $this->assertSame([], $this->edges($body, ''));
+    }
+
     #[Test]
     public function a_variable_argument_to_this_dispatch_is_still_a_job_dispatch(): void
     {
