@@ -5,6 +5,18 @@ All notable changes to `sandermuller/richter` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.92.8 - 2026-12-27
+
+### Changed
+
+- Moved the graph cache to format 47, so the first run rebuilds the graph.
+
+### Fixed
+
+- Fixed a needless full suite when a Livewire component [joins an event name from parts](https://sandermuller.github.io/richter/unfollowable-dispatches#shapes-richter-follows), such as `$this->dispatch("saved.{$field}")`.
+
+**Full Changelog**: https://github.com/SanderMuller/richter/compare/v0.92.7...v0.92.8
+
 ## v0.92.7 - 2026-12-27
 
 ### Changed
