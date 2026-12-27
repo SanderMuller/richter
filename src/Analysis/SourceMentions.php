@@ -37,7 +37,8 @@ final class SourceMentions
             $source = (string) file_get_contents("{$projectRoot}/{$relative}");
 
             foreach ($patterns as $id => $pattern) {
-                if (preg_match($pattern, $source) === 1) {
+                // A failed match says nothing about the file, so it counts as one.
+                if (preg_match($pattern, $source) !== 0) {
                     $found[$id][] = $relative;
                 }
             }

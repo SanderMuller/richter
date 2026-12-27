@@ -82,12 +82,12 @@ A check such as `@can('update', $post)` in a view does not say which model `$pos
 Richter does not find:
 
 - a check where richter knows neither the ability nor the model, as in `@can($ability, $post)`;
-- in a view or a route closure, a short enum name or `policy($post)->update()`;
-- a check in a function outside a class, or in a broadcast channel;
+- in a view or a route closure, a short name such as `Ability::Update`, or `policy($post)->update()`;
+- a check in a function outside a class, or in a channel closure;
 - a check that a package runs, such as Filament or Nova for a resource;
 - older code that already asks for the ability that you add to a policy.
 
-A `can` middleware comes from the router, so only for the application that runs the command. In the constructor of a controller, richter finds only a written `'can:update,post'`.
+A `can` middleware comes from the router, so only for the application that runs the command. A group that a controller's constructor names is not read.
 
 ### Classes that a provider gives to a package
 

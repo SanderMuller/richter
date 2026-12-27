@@ -25,7 +25,7 @@ No option turns a reason off, because that would drop tests silently. The [`test
 | `could not be placed in the graph (UNRESOLVED)` | Nothing that richter follows leads to the changed file | `richter:detect-changes` marks each one. See [A changed file reads UNRESOLVED](19-troubleshooting.md#a-changed-file-reads-unresolved) |
 | `could not be pinned to a graph node (low confidence)` | A `property`, a trait `constant` or a `class declaration` changed. None has a place in the graph. Not counted: a Livewire component that no class extends, a default that keeps its value, a model default for a new field | For an attribute that only a tool reads, see [`tooling_attributes`](29-tune-selection.md#attributes-that-only-a-tool-reads) |
 | `can build a changed class that reaches no entry point and no test` | Laravel or a package can run the class unseen | Add a test of the class. See [Classes the framework builds](#classes-the-framework-builds) |
-| `lost an ability that code still asks for` | Code still asks for the removed policy method | Nothing |
+| `lost an ability that code still asks for` | A check seems to use the removed policy method | Correct wrong checks |
 | `gives a package a class that runs the change` | Richter cannot see where the package runs it | Nothing. See [Classes given to a package](16-coverage.md#classes-that-a-provider-gives-to-a-package) |
 
 ## Reasons about the rest of the code

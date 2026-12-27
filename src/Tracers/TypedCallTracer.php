@@ -122,7 +122,8 @@ final class TypedCallTracer
     }
 
     /**
-     * A {@see PolicyChecks} marker for each ability check in the app's methods.
+     * The {@see PolicyChecks} markers for the ability checks in the app's methods: one for each known model,
+     * and one without a model when the value can be something else.
      *
      * @return list<array{source: string, target: string, type: string}>
      */
@@ -136,13 +137,14 @@ final class TypedCallTracer
                 $types = $check['model'] instanceof TypeTerm ? $resolver->typesOf($check['model']) : [];
                 $models = array_values(array_filter($types, static fn (ReceiverType $type): bool => $type->kind === ReceiverType::OBJECT));
 
-                if ($models !== []) {
-                    $markers[] = PolicyChecks::marker($source, $check['abilities'], array_column($models, 'class'));
+                // One for each class, so that a known policy of one does not hide that another has none.
+                foreach (array_column($models, 'class') as $model) {
+                    $markers[] = PolicyChecks::marker($source, $check['abilities'], $model);
                 }
 
                 // The value can also be something that the code does not show.
                 if ($models === [] || count($models) < count($types) || ($check['model'] instanceof TypeTerm && $resolver->hasUnknownPart($check['model']))) {
-                    $markers[] = PolicyChecks::marker($source, $check['abilities'], []);
+                    $markers[] = PolicyChecks::marker($source, $check['abilities'], null);
                 }
             }
         }

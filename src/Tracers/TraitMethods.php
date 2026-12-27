@@ -250,39 +250,27 @@ final class TraitMethods
             return $given[strtolower($method)] ?? null;
         }
 
-        $trait = self::declaring($traits, $fqcn, $method);
+        $trait = array_find(self::traitsOf($traits, $fqcn), static fn (string $trait): bool => isset($traits['declared'][$trait][$method]));
 
         return $trait === null ? null : "{$trait}::{$method}";
     }
 
     /**
-     * The trait, among those the class uses directly or through another trait, that declares the
-     * method. Breadth first, so a trait the class names wins over one a trait pulls in.
+     * The traits that the class uses, directly or through another trait. Breadth first, so a trait the
+     * class names comes before one that a trait pulls in.
      *
      * @param  array{uses: array<string, list<string>>, declared: array<string, array<string, true>>}  $traits
+     * @return list<string>
      */
-    private static function declaring(array $traits, string $fqcn, string $method): ?string
+    private static function traitsOf(array $traits, string $fqcn): array
     {
-        $pending = $traits['uses'][$fqcn] ?? [];
-        $seen = [];
+        $found = $traits['uses'][$fqcn] ?? [];
 
-        while ($pending !== []) {
-            $trait = array_shift($pending);
-
-            if (isset($seen[$trait])) {
-                continue;
-            }
-
-            $seen[$trait] = true;
-
-            if (isset($traits['declared'][$trait][$method])) {
-                return $trait;
-            }
-
-            array_push($pending, ...$traits['uses'][$trait] ?? []);
+        for ($next = 0; isset($found[$next]); ++$next) {
+            $found = array_values(array_unique([...$found, ...$traits['uses'][$found[$next]] ?? []]));
         }
 
-        return null;
+        return $found;
     }
 
     /**
@@ -295,14 +283,11 @@ final class TraitMethods
     public static function declaredFor(array $traits, string $fqcn): array
     {
         $methods = [];
-        $pending = $traits['uses'][$fqcn] ?? [];
 
-        for ($next = 0; isset($pending[$next]); ++$next) {
-            foreach (array_keys($traits['declared'][$pending[$next]] ?? []) as $method) {
-                $methods[strtolower($method)] ??= "{$pending[$next]}::{$method}";
+        foreach (self::traitsOf($traits, $fqcn) as $trait) {
+            foreach (array_keys($traits['declared'][$trait] ?? []) as $method) {
+                $methods[strtolower($method)] ??= "{$trait}::{$method}";
             }
-
-            $pending = array_values(array_unique([...$pending, ...$traits['uses'][$pending[$next]] ?? []]));
         }
 
         return $methods;

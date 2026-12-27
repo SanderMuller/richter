@@ -3,6 +3,8 @@
 namespace SanderMuller\Richter\Tests\Feature;
 
 use Illuminate\Auth\Middleware\Authorize;
+use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Foundation\Http\Kernel as HttpKernel;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -59,6 +61,16 @@ final class PolicyAbilitySelectionTest extends TestCase
         $this->write("app/Http/Controllers/{$class}.php", "<?php\nnamespace App\\Http\\Controllers;\n\nuse App\\Models\\Barrel;\nuse App\\Models\\Crate;\nuse Illuminate\\Support\\Facades\\Auth;\nuse Illuminate\\Support\\Facades\\Gate;\n\n{$signature}\n{\n{$members}\n    {$attribute}\n    public function show({$parameter})\n    {\n        {$body}\n    }\n}\n");
     }
 
+    /** Classes that hold the names of abilities, some of them next to the policies. */
+    private function abilityNames(): void
+    {
+        $this->write('app/Crating/CrateAbility.php', "<?php\nnamespace App\\Crating;\n\nenum CrateAbility: string\n{\n    case View = 'view';\n    case ViewAny = 'view-any';\n    case Print = 'print';\n}\n");
+        $this->write('app/Crating/CrateKeys.php', "<?php\nnamespace App\\Crating;\n\nfinal class CrateKeys\n{\n    public const string VIEW = 'view';\n\n    public const array ALL = ['print', CrateAbility::View];\n}\n");
+        $this->write('app/Policies/PolicyAbility.php', "<?php\nnamespace App\\Policies;\n\nenum PolicyAbility: string\n{\n    case View = 'view';\n}\n");
+        $this->write('app/Policies/SharedPolicy.php', "<?php\nnamespace App\\Policies;\n\nabstract class SharedPolicy\n{\n    public const string VIEW = 'view';\n\n    public function view(): bool\n    {\n        return false;\n    }\n}\n");
+        $this->write('app/Policies/ShelfPolicy.php', "<?php\nnamespace App\\Policies;\n\nfinal class ShelfPolicy extends SharedPolicy\n{\n}\n");
+    }
+
     private function assertSelectsThePage(string $ability = 'view'): void
     {
         $this->change([self::POLICY => [$this->policy('false', $ability), $this->policy('true', $ability)]]);
@@ -73,7 +85,10 @@ final class PolicyAbilitySelectionTest extends TestCase
     public function a_changed_ability_selects_the_tests_of_the_code_that_checks_it(string $check, string $ability = 'view'): void
     {
         $this->write('app/Policies/BarrelPolicy.php', $this->policy(class: 'BarrelPolicy'));
-        $this->write('app/Crating/CrateAbility.php', "<?php\nnamespace App\\Crating;\n\nenum CrateAbility: string\n{\n    case ViewAny = 'view-any';\n}\n");
+        $this->abilityNames();
+        $this->write('app/Crating/ClosedBox.php', "<?php\nnamespace App\\Crating;\n\nfinal class ClosedBox\n{\n    public \\App\\Models\\Barrel \$inside;\n}\n");
+        $this->write('app/Crating/OpenBox.php', "<?php\nnamespace App\\Crating;\n\nfinal class OpenBox\n{\n    public \$inside;\n}\n");
+        $this->write('app/Crating/Stackable.php', "<?php\nnamespace App\\Crating;\n\ninterface Stackable\n{\n}\n");
         $this->controller($check, members: "    public \$thing;\n    private function look() { return request()->route('crate'); }");
 
         $this->assertSelectsThePage($ability);
@@ -104,9 +119,17 @@ final class PolicyAbilitySelectionTest extends TestCase
         yield 'an ability in the value of an enum' => ["\$found = request()->route('crate'); \$this->authorize(\\App\\Crating\\CrateAbility::ViewAny->value, \$found);", 'viewAny'];
         yield 'a model that a method without a type gives in one branch' => ["\$found = request('b') ? new Barrel() : \$this->look(); \$this->authorize('view', \$found);"];
         yield 'a model that a property without a type gives' => ["\$this->authorize('view', \$this->thing ?? new Barrel());"];
+        yield 'arguments that are unpacked' => ["\$found = request()->route('crate'); \$this->authorize('view', ...[\$found]);"];
+        yield 'an ability of the policy that the code computes' => ['policy($crate)->{$crate->ability}(Auth::user(), $crate);'];
         yield 'the policy itself' => ['abort_unless(policy($crate)->view(Auth::user(), $crate), 403);'];
         yield 'the policy from the gate' => ["abort_unless(Gate::getPolicyFor(request()->route('crate'))->view(), 403);"];
         yield 'an anonymous class' => ["return new class { public function show() { return Gate::allows('view', request()->route('crate')); } };"];
+        yield 'abilities in a constant' => ['Gate::any(\App\Crating\CrateKeys::ALL, $crate);'];
+        yield 'abilities in a constant for an unknown model' => ["Gate::any(\\App\\Crating\\CrateKeys::ALL, request()->route('crate'));"];
+        yield 'an enum next to the policies' => ["Gate::authorize(\\App\\Policies\\PolicyAbility::View, request()->route('crate'));"];
+        yield 'a constant of a policy that others extend' => ["Gate::authorize(\\App\\Policies\\SharedPolicy::VIEW, request()->route('crate'));"];
+        yield 'one of two types without a policy' => ["(function (Barrel|\\App\\Crating\\Stackable \$item) { \$this->authorize('view', \$item); })(request()->route('crate'));"];
+        yield 'a property that one of two classes gives no type' => ["(function (\\App\\Crating\\ClosedBox|\\App\\Crating\\OpenBox \$box) { \$this->authorize('view', \$box->inside); })(request()->route('crate'));"];
         yield 'in a closure' => ["return collect([1])->filter(fn (): bool => Gate::allows('view', \$crate));"];
     }
 
@@ -146,7 +169,7 @@ final class PolicyAbilitySelectionTest extends TestCase
     #[DataProvider('viewChecks')]
     public function a_changed_ability_selects_the_tests_of_a_view_that_checks_it(string $check): void
     {
-        $this->write('app/Crating/CrateKeys.php', "<?php\nnamespace App\\Crating;\n\nfinal class CrateKeys\n{\n    public const string VIEW = 'view';\n}\n");
+        $this->abilityNames();
         $this->controller("return view('crates.show', ['crate' => \$crate]);");
         $this->write('resources/views/crates/show.blade.php', "<div>\n{$check}\n</div>\n");
 
@@ -163,6 +186,13 @@ final class PolicyAbilitySelectionTest extends TestCase
         yield 'a class' => ["@can('view', App\\Models\\Crate::class) x @endcan"];
         yield 'a class with other arguments' => ["@can('view', [\\App\\Models\\Crate::class, 1]) x @endcan"];
         yield 'an ability in a constant' => ['@can(App\\Crating\\CrateKeys::VIEW, $crate) x @endcan'];
+        yield 'an ability in the value of an enum' => ['@can(App\Crating\CrateAbility::View->value, $crate) x @endcan'];
+        yield 'abilities in an enum' => ['@canany([App\Crating\CrateAbility::Print, App\Crating\CrateAbility::View], $crate) x @endcanany'];
+        yield 'abilities in a string and in an enum' => ['@canany(["print", App\Crating\CrateAbility::View], $crate) x @endcanany'];
+        yield 'abilities in a constant' => ['@canany(App\Crating\CrateKeys::ALL, $crate) x @endcanany'];
+        yield 'one of two abilities' => ['@can($crate->exists ? "view" : "print", $crate) x @endcan'];
+        yield 'an ability that a call gives' => ['@can($crate->abilityFor([1, 2]), App\Models\Crate::class) x @endcan'];
+        yield 'an enum next to the policies' => ['@can(App\Policies\PolicyAbility::View, $crate) x @endcan'];
         yield 'an ability that the view computes' => ['@can($ability, App\\Models\\Crate::class) x @endcan'];
         yield 'an expression' => ["{{ auth()->user()?->can('view', \$crate) ? 'x' : 'y' }}"];
     }
@@ -199,12 +229,50 @@ final class PolicyAbilitySelectionTest extends TestCase
     }
 
     #[Test]
+    public function a_constant_that_a_child_class_replaces_selects_the_tests_of_a_check(): void
+    {
+        $this->autoload('App\\Http\\Controllers\\', 'app/Http/Controllers/');
+        $this->controller('\Illuminate\Support\Facades\Gate::authorize(static::ABILITY, $crate);', members: "    protected const string ABILITY = 'print';", signature: 'abstract class ParentCrateController');
+        $this->write('app/Http/Controllers/ChildCrateController.php', "<?php\nnamespace App\\Http\\Controllers;\n\nfinal class ChildCrateController extends ParentCrateController\n{\n    protected const string ABILITY = 'view';\n}\n");
+        $this->route(controller: 'ChildCrateController');
+
+        $this->assertSelectsThePage();
+    }
+
+    #[Test]
+    public function a_group_of_the_kernel_is_known_when_a_provider_gives_the_can_alias(): void
+    {
+        $this->autoload('App\\Http\\Controllers\\', 'app/Http/Controllers/');
+        $this->controller('return 1;', signature: 'class KernelCrateController');
+        // As in a command: no request has built the kernel yet.
+        $this->app?->offsetUnset(Kernel::class);
+        $this->app?->singleton(Kernel::class, HttpKernel::class);
+        $this->app?->afterResolving(Kernel::class, static fn (HttpKernel $kernel): HttpKernel => $kernel->setMiddlewareGroups(['crate-staff' => ['can:view,' . 'App\\Models\\Crate']]));
+        Route::aliasMiddleware('can', Authorize::class);
+        $this->route("->middleware('crate-staff')", 'KernelCrateController');
+
+        $this->assertSelectsThePage();
+    }
+
+    #[Test]
     public function middleware_that_a_provider_adds_to_a_group_selects_the_tests_of_its_routes(): void
     {
         $this->autoload('App\\Http\\Controllers\\', 'app/Http/Controllers/');
         $this->controller('return 1;', signature: 'class PushedCrateController');
         Route::pushMiddlewareToGroup('web', 'can:view,' . 'App\\Models\\Crate');
         $this->route("->middleware('web')", 'PushedCrateController');
+
+        $this->assertSelectsThePage();
+    }
+
+    #[Test]
+    public function an_excluded_group_that_reaches_itself_does_not_stop_the_graph(): void
+    {
+        $this->autoload('App\\Http\\Controllers\\', 'app/Http/Controllers/');
+        $this->controller("\\Illuminate\\Support\\Facades\\Gate::authorize('view', \$crate);", signature: 'class CircularCrateController');
+        Route::middlewareGroup('round', ['trip']);
+        Route::middlewareGroup('trip', ['round']);
+        $this->route("->withoutMiddleware('round')", 'CircularCrateController');
 
         $this->assertSelectsThePage();
     }
@@ -357,7 +425,21 @@ final class PolicyAbilitySelectionTest extends TestCase
         yield 'by its name' => ["Gate::authorize('printAll', request()->route('crate'));", 2];
         yield 'in kebab case' => ["\$this->authorize('print-all', request()->route('crate'));", 2];
         yield 'by the action' => ["\$found = request()->route('crate'); \$this->authorize(\$found);", 2];
+        yield 'in a list in a constant' => ["return 1; } private const array NAMES = ['open', 'printAll']; private function ask() { Gate::any(self::NAMES, request()->route('crate'));", 2];
+        yield 'on a policy in a variable' => ["\$policy = Gate::getPolicyFor(request()->route('crate')); return \$policy->printAll();", 2];
+        yield 'after a long list' => ['return 1; } private const array LABELS = [' . str_repeat("'label' => 'Some text', ", 400) . "]; private function ask() { Gate::authorize('printAll', request()->route('crate'));", 2];
+        yield 'in the name of an enum case' => ["return 1; } } enum CrateMark { case printAll; function ask() { return Gate::allows(self::printAll, request()->route('crate'));", 2];
         yield 'another ability' => ["\$this->authorize('view', \$crate); \$name = 'printAll';", 0];
+    }
+
+    #[Test]
+    public function a_removed_before_method_needs_the_full_suite_when_code_checks_an_ability(): void
+    {
+        $this->controller("Gate::authorize('view', request()->route('crate'));");
+        $before = "    public function before(): ?bool\n    {\n        return null;\n    }\n";
+        $this->rewrite([self::POLICY => [$this->policy(more: $before), $this->policy()]]);
+
+        $this->assertSame(2, $this->select()['exit']);
     }
 
     #[Test]
@@ -369,6 +451,38 @@ final class PolicyAbilitySelectionTest extends TestCase
         $this->rewrite(['app/Crating/CrateRights.php' => [$rights("    public function printAll(): bool\n    {\n        return true;\n    }\n"), $rights('')]]);
 
         $this->assertSame(2, $this->select()['exit']);
+    }
+
+    #[Test]
+    #[DataProvider('holders')]
+    public function a_removed_ability_in_a_class_that_a_policy_uses_needs_the_full_suite(string $file, string $kind, string $signature, string $use): void
+    {
+        $this->controller("Gate::authorize('printAll', request()->route('crate'));");
+        $this->write(self::POLICY, $this->policy(more: $use, signature: $signature));
+        $this->write('app/Crating/OuterRights.php', "<?php\nnamespace App\\Crating;\n\ntrait OuterRights\n{\n    use InnerRights;\n}\n");
+        $name = basename($file, '.php');
+        $source = static fn (string $ability): string => "<?php\nnamespace App\\Crating;\n\n{$kind} {$name}\n{\n    public function open(): bool\n    {\n        return true;\n    }\n{$ability}}\n";
+        $this->rewrite([$file => [$source("    public function printAll(): bool\n    {\n        return true;\n    }\n"), $source('')]]);
+
+        $this->assertSame(2, $this->select()['exit']);
+    }
+
+    #[Test]
+    public function a_removed_method_that_the_policy_itself_calls_needs_the_full_suite(): void
+    {
+        $this->controller("Gate::authorize('view', request()->route('crate'));");
+        $this->write(self::POLICY, $this->policy('$this->printAll()', more: "    use \\App\\Crating\\CrateRights;\n"));
+        $trait = static fn (string $method): string => "<?php\nnamespace App\\Crating;\n\ntrait CrateRights\n{\n    public function open(): bool\n    {\n        return true;\n    }\n{$method}}\n";
+        $this->rewrite(['app/Crating/CrateRights.php' => [$trait("    public function printAll(): bool\n    {\n        return true;\n    }\n"), $trait('')]]);
+
+        $this->assertSame(2, $this->select()['exit']);
+    }
+
+    /** @return iterable<string, array{string, string, string, string}> */
+    public static function holders(): iterable
+    {
+        yield 'a parent' => ['app/Crating/BaseRights.php', 'class', ' extends \App\Crating\BaseRights', ''];
+        yield 'a trait in a trait' => ['app/Crating/InnerRights.php', 'trait', '', "    use \\App\\Crating\\OuterRights;\n"];
     }
 
     #[Test]

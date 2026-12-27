@@ -52,8 +52,8 @@ final readonly class AbilityCheck
     private function __construct(public array $abilities, public Expr $model) {}
 
     /**
-     * @param  string  $inClass  the class that holds the call
-     * @param  string  $inMethod  the method that holds the call, which `authorize($post)` takes its ability from
+     * @param  string  $inClass  the named class around the call
+     * @param  string  $inMethod  its method around the call, which `authorize($post)` takes its ability from
      * @return list<self>
      */
     public static function in(MethodCall|NullsafeMethodCall|StaticCall $call, string $inClass, string $inMethod): array
@@ -63,7 +63,7 @@ final readonly class AbilityCheck
         $policyOf = self::policyLookup($call);
 
         $check = match (true) {
-            $policyOf instanceof Expr => new self([$name], $policyOf),
+            $policyOf instanceof Expr => new self([$name === '' ? self::ANY : $name], $policyOf),
             $name === 'authorizeResource' && $first instanceof Expr => new self(array_values(array_unique(self::RESOURCE_ABILITIES)), self::withoutExtra($first) ?? $first),
             in_array($name, [...self::CHECKS, ...self::GATE_CHECKS], strict: true), $name === 'using' && self::isOn($call, [Authorize::class]) => self::named($call, $name, $inClass, $inMethod),
             default => null,
@@ -151,7 +151,14 @@ final readonly class AbilityCheck
         $model = null;
 
         foreach ($call->getRawArgs() as $position => $argument) {
-            if (! $argument instanceof Arg || $argument->unpack) {
+            if (! $argument instanceof Arg) {
+                break;
+            }
+
+            // `authorize('view', ...[$post])`
+            if ($argument->unpack) {
+                $model ??= $ability instanceof Expr ? $argument->value : null;
+
                 break;
             }
 
@@ -190,7 +197,10 @@ final readonly class AbilityCheck
         }
 
         if ($ability instanceof ClassConstFetch && $ability->class instanceof Name && $ability->name instanceof Identifier) {
-            return [($ability->class->isSpecialClassName() ? $inClass : AppFiles::resolveName($ability->class)) . '::' . $ability->name->toString()];
+            $constant = ($ability->class->isSpecialClassName() ? $inClass : AppFiles::resolveName($ability->class)) . '::' . $ability->name->toString();
+
+            // A child class can give `static::ABILITY` another value.
+            return $ability->class->toLowerString() === 'static' ? [$constant, self::ANY] : [$constant];
         }
 
         return [$ability instanceof String_ ? self::policyMethodFor($ability->value) : self::ANY];

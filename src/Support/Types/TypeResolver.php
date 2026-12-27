@@ -62,6 +62,7 @@ final class TypeResolver
 
         return $term->partial
             || (! in_array($term->kind, [TypeTerm::ANY, TypeTerm::VARIABLE], true) && $this->typesOf($term) === [])
+            || array_any($term->terms, fn (TypeTerm $read): bool => array_any($this->typesOf($read), fn (ReceiverType $on): bool => $this->follow($term, $on) === []))
             || array_any($terms, function (TypeTerm $part) use (&$read): bool {
                 return $this->hasUnknownPart($part, $read);
             });
@@ -78,23 +79,23 @@ final class TypeResolver
 
         foreach ($term->terms as $read) {
             foreach ($this->typesOf($read) as $type) {
-                if ($type->kind === ReceiverType::UNKNOWN) {
-                    $types[] = $type;
-
-                    continue;
-                }
-
-                array_push($types, ...match ($term->kind) {
-                    TypeTerm::PROPERTY => $this->property($type, $term->name),
-                    TypeTerm::CALL => $this->result($type, $term->name),
-                    TypeTerm::ELEMENT => $type->kind === ReceiverType::MANY ? [ReceiverType::object($type->class)] : [],
-                    TypeTerm::CALLBACK_VALUE => $this->callbackValue($type, $term->name),
-                    default => [$type],
-                });
+                array_push($types, ...$this->follow($term, $type));
             }
         }
 
         return ReceiverType::unique($types);
+    }
+
+    /** @return list<ReceiverType> what the term gives on one of the types that it reads */
+    private function follow(TypeTerm $term, ReceiverType $on): array
+    {
+        return $on->kind === ReceiverType::UNKNOWN ? [$on] : match ($term->kind) {
+            TypeTerm::PROPERTY => $this->property($on, $term->name),
+            TypeTerm::CALL => $this->result($on, $term->name),
+            TypeTerm::ELEMENT => $on->kind === ReceiverType::MANY ? [ReceiverType::object($on->class)] : [],
+            TypeTerm::CALLBACK_VALUE => $this->callbackValue($on, $term->name),
+            default => [$on],
+        };
     }
 
     /**

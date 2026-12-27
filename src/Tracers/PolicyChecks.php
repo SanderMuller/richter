@@ -34,9 +34,9 @@ use UnitEnum;
  * is known. The markers never reach the graph.
  *
  * When the policy of the model is known, the check gets an `authorizes` edge to the policy class, and to
- * the methods it inherits. Otherwise, as for most checks in a view, it gets a `may-authorize` edge to that
- * method of every policy that has it. That edge is for test selection: it counts for no risk, and shows
- * as context only ({@see ImpactAnalyzer::ASSOCIATION_EDGE_TYPES}).
+ * each inherited method that it runs: the ability, `before()` and the constructor. Otherwise, as for most
+ * checks in a view, it gets a `may-authorize` edge to those methods of every policy that has the ability.
+ * That edge is for test selection: it counts for no risk, and shows as context only ({@see ImpactAnalyzer::ASSOCIATION_EDGE_TYPES}).
  *
  * @phpstan-type Edge array{source: string, target: string, type: string}
  * @phpstan-type Inheritance array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>, abstract?: array<string, list<string>>}>
@@ -49,17 +49,20 @@ final class PolicyChecks
 
     private const string MARKER = 'checks-ability:';
 
-    /** `@can('view', $post)`, and most calls of {@see AbilityCheck}. The last group is the class of `Post::class`. */
-    private const string TEXT_CHECK = '/(?:@(?:else)?can(?:not|any)?|(?:->|::)(?:authorize|can|cannot|cant|canAny|allows|denies|check|any|none|inspect))\s*\(\s*(\[[^\]]*\]|\'[^\']*\'|"[^"]*"|[\w\\\\$:>-]+)\s*,\s*(?:\[\s*)?(?:([\w\\\\]+)::class)?/';
+    /** `@can('view', $post)`, and most calls of {@see AbilityCheck}. The model is the class of `Post::class`. */
+    private const string TEXT_CHECK = '/(?:@(?:else)?can(?:not|any)?|(?:->|::)(?:authorize|can|cannot|cant|canAny|allows|denies|check|any|none|inspect))\s*\(\s*(?<ability>(?:[^,()\[\]]++|(?<nested>[(\[](?:[^()\[\]]++|(?&nested))*+[)\]]))++),\s*(?:\[\s*)?(?:(?<model>[\w\\\\]+)::class)?/';
+
+    /** `'view'`, and `App\Enums\Ability::View`. */
+    private const string TEXT_ABILITY = '/([\'"])(?<name>[^\'"]+)\1|(?<constant>[\w\\\\]+::\w++)(?!\s*\()/';
 
     /**
      * @param  list<string>  $abilities  as {@see AbilityCheck} gives them
-     * @param  list<string>  $models  the classes that the model can have, or none when the code does not say
+     * @param  string|null  $model  a class that the model can have, or null when the code does not say
      * @return Edge
      */
-    public static function marker(string $source, array $abilities, array $models): array
+    public static function marker(string $source, array $abilities, ?string $model): array
     {
-        return ['source' => $source, 'target' => implode('|', $models), 'type' => self::MARKER . implode('|', $abilities)];
+        return ['source' => $source, 'target' => (string) $model, 'type' => self::MARKER . implode('|', $abilities)];
     }
 
     /** @return list<Edge> a marker for each check in the source of a view, or of a route's closure */
@@ -69,10 +72,16 @@ final class PolicyChecks
         $markers = [];
 
         foreach ($checks as $check) {
-            preg_match_all('/[\'"]([^\'"]+)[\'"]/', $check[1], $names);
-            $abilities = $names[1] === [] ? [preg_match('/^[\w\\\\]+::\w+$/', $check[1]) === 1 ? ltrim($check[1], '\\') : AbilityCheck::ANY] : array_map(AbilityCheck::policyMethodFor(...), $names[1]);
-            $model = ltrim($check[2] ?? '', '\\');
-            $markers[] = self::marker($source, $abilities, AppNamespace::isInApp($model) ? [$model] : []);
+            preg_match_all(self::TEXT_ABILITY, $check['ability'], $names, PREG_SET_ORDER);
+            $abilities = array_map(static fn (array $name): string => ltrim($name['constant'] ?? AbilityCheck::policyMethodFor($name['name'] ?? ''), '\\'), $names);
+
+            // A variable or a call can give another ability than the ones the text names.
+            if ($abilities === [] || strpbrk($check['ability'], '$(') !== false) {
+                $abilities[] = AbilityCheck::ANY;
+            }
+
+            $model = ltrim($check['model'] ?? '', '\\');
+            $markers[] = self::marker($source, $abilities, AppNamespace::isInApp($model) ? $model : null);
         }
 
         return $markers;
@@ -119,7 +128,7 @@ final class PolicyChecks
 
             if ($model !== '' && LoadableClass::exists($class) && is_a($class, Authorize::class, allow_string: true)) {
                 $model = str_contains($model, '\\') ? ltrim($model, '\\') : self::boundClass($route, $model);
-                $markers[] = self::marker($node, [AbilityCheck::policyMethodFor($ability)], $model === null ? [] : [$model]);
+                $markers[] = self::marker($node, [AbilityCheck::policyMethodFor($ability)], $model);
             }
         }
 
@@ -143,7 +152,7 @@ final class PolicyChecks
         try {
             $names = $copy->gatherMiddleware();
         } catch (Throwable) {
-            // The static `middleware()` of the controller failed. The route's own list does not need it.
+            // The controller cannot load, or its static `middleware()` or an attribute failed. The route's own list needs none.
             $names = $route->middleware();
         }
 
@@ -152,7 +161,7 @@ final class PolicyChecks
         try {
             return RouteMiddleware::resolve($router, $copy, $names) ?? [];
         } catch (Throwable) {
-            // The router loads each class to sort them, and one of them cannot load.
+            // Laravel loads each middleware to sort them, and the controller for its exclusions. One cannot load.
             $can = $router->getMiddleware()['can'] ?? null;
 
             return array_values(array_map(static fn (string $name): string => is_string($can) && str_starts_with($name, 'can:') ? $can . substr($name, 3) : $name, array_filter($names, is_string(...))));
@@ -211,13 +220,15 @@ final class PolicyChecks
             $methods[$policy] ??= self::methodsOf($policy, $inheritance, $traits);
         }
 
+        // A constant of a policy says which policy the check asks, unless another policy inherits the constant.
+        $leaves = array_diff_key($methods, array_flip(array_filter(array_column($inheritance, 'parent'), is_string(...))));
         $known = [];
         $checks = [];
 
         foreach ($markers as $marker) {
             $known[$marker['target']] ??= array_intersect_key($methods, array_flip(self::policiesFor($marker['target'], $byModel, array_keys($methods), $inheritance)));
 
-            foreach (self::linksOf($marker, $known[$marker['target']], $methods) as $target => $type) {
+            foreach (self::linksOf($marker, $known[$marker['target']], $methods, $leaves) as $target => $type) {
                 $checks[] = ['source' => $marker['source'], 'target' => $target, 'type' => $type];
             }
         }
@@ -229,14 +240,20 @@ final class PolicyChecks
      * @param  Edge  $marker
      * @param  array<string, array<string, string>>  $known  the policies of the model => their methods
      * @param  array<string, array<string, string>>  $all  every policy => its methods
+     * @param  array<string, array<string, string>>  $leaves  the same, for each policy that no class extends
      * @return array<string, 'authorizes'|'may-authorize'> by the node it leads to
      */
-    private static function linksOf(array $marker, array $known, array $all): array
+    private static function linksOf(array $marker, array $known, array $all, array $leaves): array
     {
         $names = explode('|', substr($marker['type'], strlen(self::MARKER)));
-        $abilities = array_map(self::valueOf(...), $names);
-        // `PostPolicy::UPDATE` says which policy it asks.
-        $known = $known === [] ? array_intersect_key($all, array_flip(array_map(static fn (string $name): string => explode('::', $name, 2)[0], $names))) : $known;
+        $abilities = array_merge(...array_map(self::valuesOf(...), $names));
+
+        if ($known === []) {
+            $named = array_intersect_key($leaves, array_flip(array_map(static fn (string $name): string => explode('::', $name, 2)[0], $names)));
+            // An enum of abilities can be in the namespace of the policies.
+            $known = array_filter($named, static fn (array $methods, string $policy): bool => self::nodesOfKnown($policy, $methods, array_values(array_diff($abilities, [AbilityCheck::ANY]))) !== [], ARRAY_FILTER_USE_BOTH);
+        }
+
         $class = explode('::', $marker['source'], 2)[0];
         $links = [];
 
@@ -251,33 +268,38 @@ final class PolicyChecks
         return $links;
     }
 
-    /** The name in a constant or an enum case, such as `App\Enums\Ability::View`. */
-    private static function valueOf(string $ability): string
+    /** @return list<string> the names in a constant or an enum case, such as `App\Enums\Ability::View` */
+    private static function valuesOf(string $ability): array
     {
         if (! str_contains($ability, '::')) {
-            return $ability;
+            return [$ability];
         }
 
         [$class, $constant] = explode('::', $ability, 2);
 
         try {
             // Reads a private constant too.
-            $value = LoadableClass::exists($class) ? new ReflectionClassConstant($class, $constant)->getValue() : AbilityCheck::ANY;
+            return LoadableClass::exists($class) ? self::namesIn(new ReflectionClassConstant($class, $constant)->getValue()) : [AbilityCheck::ANY];
         } catch (Throwable) {
-            return AbilityCheck::ANY;
+            return [AbilityCheck::ANY];
         }
+    }
 
-        $name = match (true) {
-            $value instanceof BackedEnum => $value->value,
-            $value instanceof UnitEnum => $value->name,
-            default => $value,
+    /** @return list<string> */
+    private static function namesIn(mixed $value): array
+    {
+        return match (true) {
+            is_array($value) => array_merge(...array_map(self::namesIn(...), array_values($value))),
+            $value instanceof BackedEnum => self::namesIn($value->value),
+            $value instanceof UnitEnum => [$value->name],
+            is_string($value) => [AbilityCheck::policyMethodFor($value)],
+            default => [],
         };
-
-        return is_string($name) ? AbilityCheck::policyMethodFor($name) : '';
     }
 
     /**
-     * What Laravel runs of a policy for these abilities. It runs nothing of a policy without the ability.
+     * What Laravel runs of a policy for these abilities. Of a policy without the ability it runs only the
+     * constructor, which does not count here.
      *
      * @param  array<string, string>  $methods
      * @param  list<string>  $abilities
@@ -311,7 +333,7 @@ final class PolicyChecks
     }
 
     /**
-     * The policies of the models, of their parents and of their children: a value typed as the parent can
+     * The policies of the model, of its parents and of its children: a value typed as the parent can
      * be a child, and a child without a policy of its own can use that of its parent.
      *
      * @param  array<string, list<string>>  $byModel
@@ -319,16 +341,14 @@ final class PolicyChecks
      * @param  Inheritance  $inheritance
      * @return list<string>
      */
-    private static function policiesFor(string $models, array $byModel, array $policies, array $inheritance): array
+    private static function policiesFor(string $model, array $byModel, array $policies, array $inheritance): array
     {
         $found = [];
 
-        foreach ($models === '' ? [] : explode('|', $models) as $model) {
-            foreach ([...ModelObservers::lineage($model, $inheritance), ...ModelEventTracer::subclassesOf($model, $inheritance)] as $class) {
-                // Also a `{Model}Policy` in another namespace, as a `Gate::guessPolicyNamesUsing()` callback can give.
-                $named = '\\' . class_basename($class) . 'Policy';
-                $found = [...$found, ...$byModel[$class] ?? [], ...array_filter($policies, static fn (string $policy): bool => str_ends_with($policy, $named))];
-            }
+        foreach ($model === '' ? [] : [...ModelObservers::lineage($model, $inheritance), ...ModelEventTracer::subclassesOf($model, $inheritance)] as $class) {
+            // Also a `{Model}Policy` in another namespace, as a `Gate::guessPolicyNamesUsing()` callback can give.
+            $named = '\\' . class_basename($class) . 'Policy';
+            $found = [...$found, ...$byModel[$class] ?? [], ...array_filter($policies, static fn (string $policy): bool => str_ends_with($policy, $named))];
         }
 
         return array_values(array_unique($found));

@@ -24,13 +24,12 @@ final class RouteMiddleware
             throw new RuntimeException('The router binding did not resolve to a Router.');
         }
 
-        // Every kernel of Laravel has this alias.
-        if (! isset($router->getMiddleware()['can'])) {
+        if (! app()->resolved(Kernel::class)) {
             $aliases = $router->getMiddleware();
             $groups = $router->getMiddlewareGroups();
             rescue(static fn (): mixed => resolve(Kernel::class), report: false);
 
-            // The kernel replaces both. In a request it does so before a provider adds to them.
+            // The kernel overwrites each one that it defines. In a request it does so before a provider adds to them.
             foreach (array_filter($aliases, is_string(...)) as $alias => $class) {
                 $router->aliasMiddleware($alias, $class);
             }
@@ -46,7 +45,7 @@ final class RouteMiddleware
     }
 
     /**
-     * Null when a group that the route uses reaches itself: Laravel's own expansion has no cycle guard,
+     * Null when a group that the route uses or excludes reaches itself: Laravel's own expansion has no cycle guard,
      * so `a -> b -> a` would exhaust the stack. A cycle in a group that this route does not use is no problem.
      *
      * @param  array<array-key, mixed>  $names  the middleware of the route, as {@see Route::gatherMiddleware()} gives it
@@ -56,12 +55,13 @@ final class RouteMiddleware
     {
         $groups = $router->getMiddlewareGroups();
         $names = array_values(array_filter($names, is_string(...)));
+        $excluded = $route->excludedMiddleware();
 
-        if (array_any($names, static fn (string $name): bool => self::reachesItself($name, $groups, []))) {
+        if (array_any([...$names, ...array_filter($excluded, is_string(...))], static fn (string $name): bool => self::reachesItself($name, $groups, []))) {
             return null;
         }
 
-        return array_values(array_filter($router->resolveMiddleware($names, $route->excludedMiddleware()), is_string(...)));
+        return array_values(array_filter($router->resolveMiddleware($names, $excluded), is_string(...)));
     }
 
     /**
