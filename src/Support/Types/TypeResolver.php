@@ -42,6 +42,32 @@ final class TypeResolver
     }
 
     /**
+     * Whether the value can also be something that {@see typesOf()} leaves out.
+     *
+     * @param  array<string, true>  $read  the variables already read, so that each is read once
+     */
+    public function hasUnknownPart(TypeTerm $term, array &$read = []): bool
+    {
+        $terms = $term->terms;
+
+        if ($term->scope instanceof VariableScope) {
+            if (! $term->scope->knowsAll($term->name)) {
+                return true;
+            }
+
+            $variable = spl_object_id($term->scope) . $term->name;
+            $terms = isset($read[$variable]) ? [] : $term->scope->bindingsOf($term->name);
+            $read[$variable] = true;
+        }
+
+        return $term->partial
+            || (! in_array($term->kind, [TypeTerm::ANY, TypeTerm::VARIABLE], true) && $this->typesOf($term) === [])
+            || array_any($terms, function (TypeTerm $part) use (&$read): bool {
+                return $this->hasUnknownPart($part, $read);
+            });
+    }
+
+    /**
      * The types that follow from the types of the terms this one reads.
      *
      * @return list<ReceiverType>

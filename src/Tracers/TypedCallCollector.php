@@ -34,6 +34,7 @@ use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\Node\Stmt\Expression;
 use PhpParser\Node\Stmt\Foreach_;
 use PhpParser\Node\Stmt\Return_;
+use PhpParser\NodeFinder;
 use PhpParser\NodeTraverser;
 use PhpParser\NodeVisitor;
 use PhpParser\NodeVisitorAbstract;
@@ -48,8 +49,9 @@ use SanderMuller\Richter\Support\Types\VariableScope;
 
 /**
  * Reads one method body for {@see TypedCallTracer}: what each variable is bound to, and every method
- * call with the term for its receiver. A closure is a scope of its own, and its calls belong to the
- * method that writes it. An anonymous class is skipped, because `$this` in it is that class.
+ * call with the term for its receiver, and every ability check with the term for its model. A closure is
+ * a scope of its own, and its calls belong to the method that writes it. Of an anonymous class only the
+ * ability checks count, because `$this` in it is that class.
  *
  * @internal
  */
@@ -57,6 +59,9 @@ final class TypedCallCollector extends NodeVisitorAbstract
 {
     /** @var list<array{on: TypeTerm, method: string, onThis: bool, static: bool}> */
     public array $calls = [];
+
+    /** @var list<array{abilities: list<string>, model: TypeTerm|null}> one per check, with the term for its model */
+    public array $abilityChecks = [];
 
     /** @var list<TypeTerm|null> the value of each `return` of the method itself */
     private array $returns = [];
@@ -67,7 +72,7 @@ final class TypedCallCollector extends NodeVisitorAbstract
     /** @var non-empty-list<VariableScope> the scope being read, last */
     private array $scopes;
 
-    private function __construct(private readonly string $fqcn, private readonly TypeReader $reader, ClassMethod $method)
+    private function __construct(private readonly string $fqcn, private readonly TypeReader $reader, private readonly ClassMethod $method)
     {
         $this->scopes = [new VariableScope()];
         $this->bindParameters($method, $this->scopes[0]);
@@ -90,6 +95,11 @@ final class TypedCallCollector extends NodeVisitorAbstract
     public function enterNode(Node $node): ?int
     {
         if ($node instanceof ClassLike) {
+            foreach (new NodeFinder()->find($node->stmts, static fn (Node $inner): bool => $inner instanceof MethodCall || $inner instanceof NullsafeMethodCall || $inner instanceof StaticCall) as $call) {
+                /** @var MethodCall|NullsafeMethodCall|StaticCall $call */
+                $this->recordAbilityChecks($call, isInner: true);
+            }
+
             return NodeVisitor::DONT_TRAVERSE_CHILDREN;
         }
 
@@ -97,6 +107,7 @@ final class TypedCallCollector extends NodeVisitorAbstract
             $this->enterFunction($node);
         } elseif ($node instanceof MethodCall || $node instanceof NullsafeMethodCall || $node instanceof StaticCall) {
             $this->recordCall($node);
+            $this->recordAbilityChecks($node);
         } elseif ($node instanceof Return_) {
             $this->recordReturn($node);
         } else {
@@ -173,6 +184,23 @@ final class TypedCallCollector extends NodeVisitorAbstract
                 'method' => $call->name->toString(),
                 'onThis' => $call instanceof StaticCall || ($call->var instanceof Variable && $call->var->name === 'this'),
                 'static' => $call instanceof StaticCall,
+            ];
+        }
+    }
+
+    /** @param  bool  $isInner  whether the call is in an anonymous class, where this method's variables do not exist */
+    private function recordAbilityChecks(MethodCall|NullsafeMethodCall|StaticCall $call, bool $isInner = false): void
+    {
+        foreach (AbilityCheck::in($call, $this->fqcn, $this->method->name->toString()) as $check) {
+            $isClassName = $check->model instanceof ClassConstFetch && $check->model->class instanceof Name && $check->model->name instanceof Identifier && $check->model->name->toString() === 'class';
+
+            $this->abilityChecks[] = [
+                'abilities' => $check->abilities,
+                'model' => match (true) {
+                    $isClassName => $this->objectTerm($check->model->class),
+                    $isInner => null,
+                    default => $this->term($check->model),
+                },
             ];
         }
     }

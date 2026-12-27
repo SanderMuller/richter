@@ -245,8 +245,12 @@ final class GraphCache
      * container, to the class that `@inject` or `::class` names, and to the method it calls on an enum case. Code
      * that gives an exception class to `throw_if()` or `throw_unless()` links to its constructor. A 44 entry
      * lacks those edges, so a change to that code selects no test that runs it.
+     *
+     * 45 → 46: a check that names an ability and no policy, such as `$this->authorize('view', $post)`,
+     * links to the policy of the model, or to each policy that has the ability. A 45 entry lacks those edges, so a
+     * changed policy selects no test that runs the check.
      */
-    private const int FORMAT_VERSION = 45;
+    private const int FORMAT_VERSION = 46;
 
     private ?CodeGraph $memoized = null;
 

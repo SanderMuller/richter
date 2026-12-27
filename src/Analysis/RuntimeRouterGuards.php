@@ -4,8 +4,8 @@ namespace SanderMuller\Richter\Analysis;
 
 use Illuminate\Routing\Route as RoutingRoute;
 use Illuminate\Routing\Router;
-use RuntimeException;
 use SanderMuller\Richter\Graph\NodeMetadata;
+use SanderMuller\Richter\Support\RouteMiddleware;
 use SanderMuller\Richter\Support\RunningApplication;
 use Throwable;
 
@@ -262,24 +262,16 @@ final class RuntimeRouterGuards
 
             $rawTokens = array_values(array_filter($route->gatherMiddleware(), is_string(...)));
 
-            // Before gatherRouteMiddleware(): Laravel's own group expansion recurses without a
-            // cycle guard, so an indirect cycle (a -> b -> a) would exhaust the stack instead of
-            // reaching this lane's Throwable-to-silence contract. Only the groups THIS route
-            // reaches matter — a cycle in an unused group must not silence every other route.
-            foreach ($rawTokens as $token) {
-                $name = explode(':', $token, 2)[0];
+            $resolved = RouteMiddleware::resolve($router, $route, $rawTokens);
 
-                if (isset($groups[$name]) && self::groupReachesItself($name, $groups, [])) {
-                    return null;
-                }
+            if ($resolved === null) {
+                return null;
             }
 
             $effective = [];
 
-            foreach ($router->gatherRouteMiddleware($route) as $middleware) {
-                if (is_string($middleware)) {
-                    $effective[$this->classOf($middleware)] = true;
-                }
+            foreach ($resolved as $middleware) {
+                $effective[$this->classOf($middleware)] = true;
             }
 
             $guards = [];
@@ -350,41 +342,6 @@ final class RuntimeRouterGuards
         }
     }
 
-    /**
-     * Whether the group reaches itself through nesting — Laravel's expansion would recurse forever
-     * on it, so a route referencing such a group is answered with silence.
-     *
-     * @param  array<array-key, mixed>  $groups
-     * @param  array<string, true>  $trail
-     */
-    private static function groupReachesItself(string $group, array $groups, array $trail): bool
-    {
-        if (isset($trail[$group])) {
-            return true;
-        }
-
-        $trail[$group] = true;
-        $members = $groups[$group] ?? null;
-
-        if (! is_array($members)) {
-            return false;
-        }
-
-        foreach ($members as $member) {
-            if (! is_string($member)) {
-                continue;
-            }
-
-            $name = explode(':', $member, 2)[0];
-
-            if (isset($groups[$name]) && self::groupReachesItself($name, $groups, $trail)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     /** The class part of a resolved middleware string, parameters cut. */
     private function classOf(string $middleware): string
     {
@@ -393,13 +350,7 @@ final class RuntimeRouterGuards
 
     private function router(): Router
     {
-        $router = resolve(Router::class);
-
-        if (! $router instanceof Router) {
-            // Callers catch Throwable and read this as silence — the lane's failure mode.
-            throw new RuntimeException('The router binding did not resolve to a Router.');
-        }
-
-        return $router;
+        // Callers catch Throwable and read this as silence — the lane's failure mode.
+        return RouteMiddleware::router();
     }
 }

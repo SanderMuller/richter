@@ -489,7 +489,7 @@ final class AffectedTests
         // Both shapes the `$graph` param documents read unreferenced without it — under-selection.
         if ($graph instanceof CodeGraph) {
             $tests->useGraph($graph);
-            $reasons = [...$reasons, ...UnreadMcpServers::reasons($graph, $result, $changed, self::classOfNode(...)), ...FrameworkBuiltClasses::reasons($result, $changed, $tests, $graph, $uses)];
+            $reasons = [...$reasons, ...UnreadMcpServers::reasons($graph, $result, $changed, self::classOfNode(...)), ...FrameworkBuiltClasses::reasons($result, $changed, $tests, $graph, $uses), ...RemovedAbilities::reasons($changed, $graph)];
         }
 
         $selected = [...$changedTests, ...array_keys($unread['selected'])];
@@ -502,10 +502,10 @@ final class AffectedTests
 
         UnreadFileImpact::recordIn($provenance, $unread);
 
-        // Selection also walks the entry points only its own walk reaches: registry fan-out
-        // surfaces, and routes past the report's depth through free hops. A registry surface is
-        // context in the report, since it cannot tell one class of a registry from another — but
-        // each is a route that really may dispatch the change, and a selection that skips them
+        // Selection also walks the entry points only its own walk reaches: fan-out surfaces, and
+        // routes past the report's depth through free hops. A fan-out surface is context in the
+        // report, since it cannot tell one class from another — but each is a route that really may
+        // run the change, and a selection that skips them
         // under-selects, which is the one direction this command must never fail in.
         $entryPointsConsidered = [
             ...array_diff($result['entryPoints'], $result['relationOnlyEntryPoints'] ?? []),

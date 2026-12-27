@@ -3,6 +3,7 @@
 namespace SanderMuller\Richter\Tests\Unit;
 
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use SanderMuller\Richter\Analysis\HtmlFormatter;
 use SanderMuller\Richter\Analysis\ImpactAnalyzer;
 use SanderMuller\Richter\Analysis\ImpactFormatter;
@@ -80,20 +81,22 @@ final class AssociationEntryPointRenderingTest extends TestCase
     }
 
     #[Test]
-    public function a_registry_fanout_surface_collapses_while_a_named_relation_stays_inline(): void
+    #[TestWith(['config-registry-fanout'])]
+    #[TestWith(['may-authorize'])]
+    public function a_fanout_surface_collapses_while_a_named_relation_stays_inline(string $type): void
     {
-        // The whole point of the split: a registry names no single class, so the same surfaces answer
-        // for every class it lists. Those fold under one shared cause; a model relation names ONE
+        // The whole point of the split: a fan-out names no single class, so the same surfaces answer
+        // for every class it can mean. Those fold under one shared cause; a model relation names ONE
         // model and keeps its line.
         $fanout = 'App\\Filament\\Pages\\FormulaSetup';
 
         $result = new ImpactAnalyzer(new CodeGraph([
             ['source' => 'App\\Models\\Comment', 'target' => 'App\\Models\\Post', 'type' => 'model-relationship'],
             ['source' => self::SURFACE, 'target' => 'App\\Models\\Comment', 'type' => 'call'],
-            ['source' => $fanout, 'target' => 'App\\Models\\Post', 'type' => 'config-registry-fanout'],
+            ['source' => $fanout, 'target' => 'App\\Models\\Post', 'type' => $type],
         ], hasUnparseableFiles: false))->detectChanges($this->changed());
 
-        $this->assertSame(['config-registry-fanout'], $result['associationEntryPointsVia'][$fanout]);
+        $this->assertSame([$type], $result['associationEntryPointsVia'][$fanout]);
 
         $markdown = MarkdownFormatter::detectChanges($result);
 
@@ -101,7 +104,7 @@ final class AssociationEntryPointRenderingTest extends TestCase
         $this->assertStringContainsString($fanout, $markdown);
         $this->assertStringContainsString(self::SURFACE, $markdown);
         $this->assertMatchesRegularExpression(
-            '/<summary>1 surface reached only through a registry lookup that names no single class/',
+            '/<summary>1 surface reached only through a registry lookup or an ability check that names no single class/',
             $markdown,
         );
         // The discriminating surface must NOT be the one inside the collapsed block.

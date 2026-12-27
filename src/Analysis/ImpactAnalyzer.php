@@ -9,6 +9,7 @@ use SanderMuller\Richter\Graph\CodeGraph;
 use SanderMuller\Richter\Graph\NodeMetadata;
 use SanderMuller\Richter\Support\AppNamespace;
 use SanderMuller\Richter\Support\AssociationReasons;
+use SanderMuller\Richter\Support\AssociationSurfaces;
 use SanderMuller\Richter\Support\DispatchTarget;
 use SanderMuller\Richter\Support\EntryPointKeepSet;
 use SanderMuller\Richter\Support\Fqcn;
@@ -17,6 +18,7 @@ use SanderMuller\Richter\Support\ReachReasons;
 use SanderMuller\Richter\Support\RichterConfig;
 use SanderMuller\Richter\Tracers\McpServerTracer;
 use SanderMuller\Richter\Tracers\ModelFactoryTracer;
+use SanderMuller\Richter\Tracers\PolicyChecks;
 use SanderMuller\Richter\Tracers\ViewClassUse;
 
 /**
@@ -80,7 +82,7 @@ final readonly class ImpactAnalyzer
      * reaches is not production impact; it is there for test selection.
      * Reach, coverage, and entry-point discovery still flow through these edges.
      */
-    public const array RISK_EXCLUDED_EDGE_TYPES = ['model-relationship', 'declares', 'uses-trait', 'override', 'model-to-policy', 'config-registry', 'config-registry-fanout', 'factory', McpServerTracer::ROUTE_EDGE, McpServerTracer::PRIMITIVE_EDGE, McpServerTracer::UNREAD_URI_EDGE, McpServerTracer::UNREAD_PRIMITIVES_EDGE];
+    public const array RISK_EXCLUDED_EDGE_TYPES = ['model-relationship', 'declares', 'uses-trait', 'override', 'model-to-policy', 'config-registry', ...AssociationSurfaces::FANOUT_EDGE_TYPES, 'factory', McpServerTracer::ROUTE_EDGE, McpServerTracer::PRIMITIVE_EDGE, McpServerTracer::UNREAD_URI_EDGE, McpServerTracer::UNREAD_PRIMITIVES_EDGE];
 
     /**
      * Edges that carry CONTEXT rather than a call, for the purpose of finding entry points.
@@ -93,7 +95,8 @@ final readonly class ImpactAnalyzer
      *
      * `config-registry-fanout` sits with them: a registry read whose key cannot be enumerated links
      * every class its config file names, so the surfaces behind it are identical for every one of
-     * those classes and cannot tell one change from another.
+     * those classes and cannot tell one change from another. A `may-authorize` edge
+     * ({@see PolicyChecks}) links every policy that has the ability, which has the same effect.
      *
      * `declares` and `uses-trait` stay traversable here on purpose: `declares` is how a changed
      * member reaches its own class node (removing it would cut real reach at the first hop), and a
@@ -101,11 +104,11 @@ final readonly class ImpactAnalyzer
      *
      * @var list<string>
      */
-    public const array ASSOCIATION_EDGE_TYPES = [...self::MODEL_ASSOCIATION_EDGE_TYPES, 'config-registry-fanout'];
+    public const array ASSOCIATION_EDGE_TYPES = [...self::MODEL_ASSOCIATION_EDGE_TYPES, ...AssociationSurfaces::FANOUT_EDGE_TYPES];
 
     /**
-     * The association edges a model relation draws. A walk that excludes only these still crosses a
-     * registry fan-out, which is one way `selectionOnlyEntryPoints` is found. The same walk feeds the import
+     * The association edges a model relation draws. A walk that excludes only these still crosses the
+     * fan-out edges, which is one way `selectionOnlyEntryPoints` is found. The same walk feeds the import
      * axis of {@see AffectedTests}.
      *
      * @var list<string>
@@ -388,10 +391,10 @@ final readonly class ImpactAnalyzer
         // `relatedModels` below); the entry-point list now draws it too.
         $entryPoints = $this->callReachedEntryPoints($seeds, $maxDepth, $reachMemo);
         $associationEntryPoints = array_values(array_diff($this->entryPointsAmong($callers), $entryPoints));
-        // The entry points only the selection walk reaches. Two things put them there. A registry
-        // fan-out is context in the REPORT — it names every class its config file lists, so it
-        // cannot tell one of them from another — but the dispatch behind it is real, and a test
-        // that drives such a route does exercise the change. A free hop does not use up depth, so
+        // The entry points only the selection walk reaches. Two things put them there. A fan-out
+        // edge ({@see AssociationSurfaces::FANOUT_EDGE_TYPES}) is context in the REPORT — it leads to
+        // every class it can mean, so it cannot tell one of them from another — but the call behind
+        // it is real, and a test that drives such a route can exercise the change. A free hop does not use up depth, so
         // the selection walk also reaches past the report's limit. Carried separately so
         // {@see AffectedTests} can select over them without the entry-point list claiming them as
         // callers. Internal, like the walk lists above: no output format reads it. A middleware a

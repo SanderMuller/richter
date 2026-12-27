@@ -18,13 +18,14 @@ No option turns a reason off, because that would drop tests silently. The [`test
 | The reason says | Cause | What you can do |
 |---|---|---|
 | `no analysis reads can change test results` | Richter cannot list the tests of a config file, a fixture, `composer.lock` or another file outside `app/`. | See [Changes outside `app/`](26-changes-outside-app.md) |
-| `whose globs match no runnable test` | A listed attribute changed, and its globs match no test that the runner can execute | The reason names each file with the entries whose globs match no test. Correct the globs of those entries in [`tests.tooling_attributes`](29-tune-selection.md#attributes-that-only-a-tool-reads) |
+| `whose globs match no runnable test` | A listed attribute changed, and its globs match no test that the runner can execute | Correct the globs of the entries that the reason names in [`tests.tooling_attributes`](29-tune-selection.md#attributes-that-only-a-tool-reads) |
 | `whose effect on tests is not traced` | A route file, `bootstrap/app.php`, a migration or a [service provider](#service-providers) changed | Nothing. A route decides what a request test gets, and `RefreshDatabase` runs every migration |
 | `lost an include` | The diff removes or rewrites an `include` in a file under `tests/` | Nothing. [The next diff](26-changes-outside-app.md#includes) that keeps the includes is determinable |
 | `the diff deletes file(s) whose class code or a package can still use` | Richter cannot show that nothing reaches the class any more | See [The diff deletes the class](19-troubleshooting.md#a-changed-file-reads-unresolved) |
 | `could not be placed in the graph (UNRESOLVED)` | Nothing that richter follows leads to the changed file | `richter:detect-changes` marks each one. See [A changed file reads UNRESOLVED](19-troubleshooting.md#a-changed-file-reads-unresolved) |
-| `could not be pinned to a graph node (low confidence)` | A `property`, a trait `constant` or a `class declaration` changed. None has a place in the graph. Not counted: a Livewire component that no class extends, a default that keeps its value, a model default for a new field | The reason names each one as `file (property title, class declaration)`. For an attribute that only a tool reads, see [`tooling_attributes`](29-tune-selection.md#attributes-that-only-a-tool-reads) |
+| `could not be pinned to a graph node (low confidence)` | A `property`, a trait `constant` or a `class declaration` changed. None has a place in the graph. Not counted: a Livewire component that no class extends, a default that keeps its value, a model default for a new field | For an attribute that only a tool reads, see [`tooling_attributes`](29-tune-selection.md#attributes-that-only-a-tool-reads) |
 | `can build a changed class that reaches no entry point and no test` | Laravel or a package can run the class unseen | Add a test of the class. See [Classes the framework builds](#classes-the-framework-builds) |
+| `lost an ability that code still asks for` | Code still asks for the removed policy method | Nothing |
 | `gives a package a class that runs the change` | Richter cannot see where the package runs it | Nothing. See [Classes given to a package](16-coverage.md#classes-that-a-provider-gives-to-a-package) |
 
 ## Reasons about the rest of the code
@@ -42,7 +43,7 @@ No option turns a reason off, because that would drop tests silently. The [`test
 
 ## Untracked files
 
-`git diff` never shows a file you did not add. `git add` is enough, without a commit.
+`git diff` never shows a file you did not add. `git add` is enough.
 
 Richter checks `app/`, `routes/`, `resources/views/`, `database/migrations/`, `bootstrap/app.php` and the frontend roots. **It does not see an untracked file anywhere else**, such as a new test, factory or config file. `git add` those before you select.
 

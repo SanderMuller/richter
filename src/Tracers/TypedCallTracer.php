@@ -48,6 +48,9 @@ final class TypedCallTracer
     /** @var array<string, list<array{on: TypeTerm, method: string, onThis: bool, static: bool}>> calling member => its calls */
     private array $calls = [];
 
+    /** @var array<string, list<array{abilities: list<string>, model: TypeTerm|null}>> calling member => its ability checks */
+    private array $abilityChecks = [];
+
     public function __construct()
     {
         $this->classes = new ClassTypeIndex();
@@ -76,6 +79,10 @@ final class TypedCallTracer
 
                 if ($body->calls !== []) {
                     $this->calls["{$fqcn}::{$method->name->toString()}"] = $body->calls;
+                }
+
+                if ($body->abilityChecks !== []) {
+                    $this->abilityChecks["{$fqcn}::{$method->name->toString()}"] = $body->abilityChecks;
                 }
 
                 // Only a method that declares an app type can give a dispatch its job.
@@ -112,6 +119,35 @@ final class TypedCallTracer
         }
 
         return AppFiles::dedupeEdges(array_values(array_filter($edges, is_array(...))), byType: true);
+    }
+
+    /**
+     * A {@see PolicyChecks} marker for each ability check in the app's methods.
+     *
+     * @return list<array{source: string, target: string, type: string}>
+     */
+    public function abilityMarkers(RelationIndex $relations): array
+    {
+        $resolver = new TypeResolver($this->classes, $relations);
+        $markers = [];
+
+        foreach ($this->abilityChecks as $source => $checks) {
+            foreach ($checks as $check) {
+                $types = $check['model'] instanceof TypeTerm ? $resolver->typesOf($check['model']) : [];
+                $models = array_values(array_filter($types, static fn (ReceiverType $type): bool => $type->kind === ReceiverType::OBJECT));
+
+                if ($models !== []) {
+                    $markers[] = PolicyChecks::marker($source, $check['abilities'], array_column($models, 'class'));
+                }
+
+                // The value can also be something that the code does not show.
+                if ($models === [] || count($models) < count($types) || ($check['model'] instanceof TypeTerm && $resolver->hasUnknownPart($check['model']))) {
+                    $markers[] = PolicyChecks::marker($source, $check['abilities'], []);
+                }
+            }
+        }
+
+        return $markers;
     }
 
     /** @return array{source: string, target: string, type: string}|null */

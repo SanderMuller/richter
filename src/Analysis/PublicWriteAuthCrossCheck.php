@@ -4,14 +4,15 @@ namespace SanderMuller\Richter\Analysis;
 
 use SanderMuller\Richter\Graph\CodeGraph;
 use SanderMuller\Richter\Graph\NodeMetadata;
+use SanderMuller\Richter\Tracers\PolicyChecks;
 use SanderMuller\Richter\Tracers\PolicyEdgeTracer;
 
 /**
  * Cross-checks Brain's `PUBLIC_WRITE` route findings against richter's own `authorizes` edges. Brain
  * classifies a route's exposure from its static middleware surface and misses both middleware-group
  * contents and the policy-constant in-controller gate (`Gate::authorize(PostPolicy::PUBLISH, …)`), so
- * it can flag a genuinely-gated route "requires no authentication". {@see PolicyEdgeTracer} already
- * recorded that gate as an `authorizes` edge; when a `PUBLIC_WRITE` route's reach authorizes a policy,
+ * it can flag a genuinely-gated route "requires no authentication". {@see PolicyEdgeTracer} and
+ * {@see PolicyChecks} recorded that gate as an `authorizes` edge; when a `PUBLIC_WRITE` route's reach authorizes a policy,
  * that contradicts Brain.
  *
  * Annotation only: the result never seeds a walk, never touches `impacted`/`risk`, and the formatters
@@ -44,7 +45,8 @@ final readonly class PublicWriteAuthCrossCheck
             }
 
             $reached = array_column($this->graph->dependenciesOf([$entryPoint], $maxDepth), 'node');
-            $policies = $this->graph->outgoingTargetsOfType($reached, 'authorizes');
+            // An inherited ability is linked by its method, next to the edge to its class.
+            $policies = array_values(array_filter($this->graph->outgoingTargetsOfType($reached, 'authorizes'), static fn (string $target): bool => ! str_contains($target, '::')));
 
             if ($policies !== []) {
                 $gates[$entryPoint] = $policies;

@@ -80,7 +80,7 @@ final class MarkdownFormatter
      * Surfaces a model relation or a registry lookup connects to the change rather than a call.
      * Rendered in both commands: demoting them out of the reached list without printing them anywhere
      * would lose them outright, which is a worse report than the over-counting this split exists to
-     * end. Split by {@see AssociationSurfaces::partition()} so the registry fan-out folds under its
+     * end. Split by {@see AssociationSurfaces::partition()} so the fan-out group folds under its
      * one shared cause instead of spending the reader's attention line by line.
      *
      * @param  list<string>  $association
@@ -98,7 +98,7 @@ final class MarkdownFormatter
         $lines = [
             sprintf('### Entry surfaces reached only by association (%d)', count($association)),
             '',
-            '_Connected by a model relation or a registry lookup, not by a caller — context, not reach._',
+            '_Connected by a model relation, a registry lookup or an ability check on an unknown model, not by a caller — context, not reach._',
             '',
             ...array_map(static fn (string $node): string => "- `{$node}`", self::sorted($named)),
         ];
@@ -113,7 +113,7 @@ final class MarkdownFormatter
         if ($fanout !== []) {
             $lines = [...$lines, ...($named === [] ? [] : ['']), ...self::collapsed(
                 sprintf(
-                    '%d %s reached only through a registry lookup that names no single class — the same surfaces answer for every class it lists',
+                    '%d %s reached only through a registry lookup or an ability check that names no single class — the same surfaces answer for every class it can mean',
                     count($fanout),
                     count($fanout) === 1 ? 'surface' : 'surfaces',
                 ),

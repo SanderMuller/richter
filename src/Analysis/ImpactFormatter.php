@@ -150,7 +150,7 @@ final class ImpactFormatter
         }
 
         // Beside the call-reached list, never inside it. These surfaces are connected to the change
-        // by a model relation, which associates rather than invokes: nothing here runs the changed
+        // by an association and not by a known call: nothing here is known to run the changed
         // code. Listing them together made a long list unreadable and named admin screens as reached
         // surfaces while the routes that do run the code sat elsewhere in the report.
         $lines = [...$lines, ...self::associationSurfaces($result['associationEntryPoints'] ?? [], $result['associationEntryPointsVia'] ?? [])];
@@ -382,7 +382,7 @@ final class ImpactFormatter
         // own "… and N more" plus a breadth note, so a second one would follow a sentence. Both cases
         // drop the prefix. Same reason no format says "more" any more.
         $tail = $fanout === [] ? [] : [sprintf(
-            '  %s%d %s reached only through a registry lookup that names no single class — the same surfaces answer for every class it lists',
+            '  %s%d %s reached only through a registry lookup or an ability check that names no single class — the same surfaces answer for every class it can mean',
             $named === [] || count($named) > self::LIST_CAP ? '' : '… and ',
             count($fanout),
             count($fanout) === 1 ? 'surface' : 'surfaces',

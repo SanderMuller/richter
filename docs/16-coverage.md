@@ -26,7 +26,7 @@ This page lists what richter follows, and [what it misses](#known-limits).
 | Container bindings | An interface bound to a class |
 | Class registries in config | `config("calculators.{$id}")`, to the classes in `config/calculators.php` |
 | Form requests | A controller action with a `StorePostRequest` parameter |
-| Policies | `$user->can(PostPolicy::UPDATE, $post)`, and `@can` in Blade |
+| Policies | `$this->authorize('update', $post)`, `Gate::allows()`, `$user->can(PostPolicy::UPDATE, $post)`, `@can` in Blade, and `can:update,post` on a route. See [Ability checks](#ability-checks-without-a-known-model) |
 | Validation rules, API resources and casts | `casts()` with `Markdown::class` |
 | A model's custom collection and query builder | `#[CollectedBy(PostCollection::class)]`, `$builder` |
 | Old route actions | `'PostController@show'` |
@@ -74,6 +74,20 @@ A `getFacadeAccessor()` with two possible classes, or a container key that two p
 ### Service providers that configure something else
 
 A `RateLimiter::for('login', …)` decides what your login route does, but nothing in the source connects the two. A change to such a provider reaches no entry point, and reads `medium` even when you have tests for the limit. `richter:affected-tests` [asks for the full suite](23-full-suite-runs.md#service-providers).
+
+### Ability checks without a known model
+
+A check such as `@can('update', $post)` in a view does not say which model `$post` holds. Richter then links the check to every policy with an `update()` method. `richter:affected-tests` can select more tests than the change needs, and a report shows these links [as context](05-detect-changes.md#entry-surfaces-reached-only-by-association). In a class, a type on the parameter or property makes the link exact.
+
+Richter does not find:
+
+- a check where richter knows neither the ability nor the model, as in `@can($ability, $post)`;
+- in a view or a route closure, a short enum name or `policy($post)->update()`;
+- a check in a function outside a class, or in a broadcast channel;
+- a check that a package runs, such as Filament or Nova for a resource;
+- older code that already asks for the ability that you add to a policy.
+
+A `can` middleware comes from the router, so only for the application that runs the command. In the constructor of a controller, richter finds only a written `'can:update,post'`.
 
 ### Classes that a provider gives to a package
 

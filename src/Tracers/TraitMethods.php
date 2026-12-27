@@ -286,6 +286,29 @@ final class TraitMethods
     }
 
     /**
+     * Every method that the class can get from a trait it uses, directly or through another trait. For a
+     * class without a `given`, so without its `insteadof` and `as`.
+     *
+     * @param  array{uses: array<string, list<string>>, declared: array<string, array<string, true>>}  $traits
+     * @return array<string, string> lower-cased method => its member node
+     */
+    public static function declaredFor(array $traits, string $fqcn): array
+    {
+        $methods = [];
+        $pending = $traits['uses'][$fqcn] ?? [];
+
+        for ($next = 0; isset($pending[$next]); ++$next) {
+            foreach (array_keys($traits['declared'][$pending[$next]] ?? []) as $method) {
+                $methods[strtolower($method)] ??= "{$pending[$next]}::{$method}";
+            }
+
+            $pending = array_values(array_unique([...$pending, ...$traits['uses'][$pending[$next]] ?? []]));
+        }
+
+        return $methods;
+    }
+
+    /**
      * The traits a class-like uses, the methods an `insteadof` takes from each, and its aliases.
      *
      * @return TraitUsage

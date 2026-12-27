@@ -111,6 +111,6 @@ With both lists empty, nothing folds. [`richter:task-slice`](20-task-slice.md) g
 
 ## Entry surfaces reached only by association
 
-A model relation connects two classes, but does not run the code of either. The report therefore counts entry points behind only a relation or a policy link in a separate section, as context. They do not count for the risk level.
+Some links do not show that one class runs another: a model relation, a policy link, a class registry, or an [ability check on an unknown model](16-coverage.md#ability-checks-without-a-known-model). The report counts entry points behind only such links in a separate section, as context. They do not count for the risk level.
 
 The section "Related by inheritance" does the same for classes that use a changed trait, and for other versions of a changed method in the same class hierarchy.

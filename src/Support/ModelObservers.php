@@ -36,7 +36,7 @@ final readonly class ModelObservers
     {
         $observers = [];
 
-        foreach ($this->lineage($model) as $class) {
+        foreach (self::lineage($model, $this->inheritance) as $class) {
             array_push($observers, ...$this->byModel[$class] ?? []);
         }
 
@@ -55,7 +55,7 @@ final readonly class ModelObservers
 
         foreach ($this->of($model) as $observer) {
             foreach ($events as $event) {
-                foreach ($this->lineage($observer) as $class) {
+                foreach (self::lineage($observer, $this->inheritance) as $class) {
                     $given = $this->inheritance[$class]['given'][strtolower($event)] ?? null;
                     $handler = in_array($event, $this->inheritance[$class]['declared'] ?? [], true) ? "{$class}::{$event}" : $given;
 
@@ -74,13 +74,14 @@ final readonly class ModelObservers
     /**
      * The class and its parents, nearest first.
      *
+     * @param  array<string, array{parent: string|null, declared: list<string>, given?: array<string, string>, abstract?: array<string, list<string>>}>  $inheritance
      * @return list<string>
      */
-    private function lineage(string $class): array
+    public static function lineage(string $class, array $inheritance): array
     {
         $lineage = [];
 
-        for ($current = $class; $current !== null && ! in_array($current, $lineage, true); $current = $this->inheritance[$current]['parent'] ?? null) {
+        for ($current = $class; $current !== null && ! in_array($current, $lineage, true); $current = $inheritance[$current]['parent'] ?? null) {
             $lineage[] = $current;
         }
 

@@ -16,7 +16,8 @@ use Symfony\Component\Finder\Finder;
  * Laravel Brain models authorization only for `$this->authorize('ability', Model)` (as a model call),
  * so the constant-based convention — `$user->can(PostPolicy::ABILITY, $post)` in a controller and
  * `@can(App\Policies\PostPolicy::ABILITY, $post)` in a Blade view — produces no edge. A change to
- * such code therefore gives no signal that it is authorization-sensitive.
+ * such code therefore gives no signal that it is authorization-sensitive. {@see PolicyChecks} links the
+ * checks that name only the ability.
  *
  * Emits `authorizes` edges from the referencing symbol (a controller/service method, or a view) to
  * the `App\Policies\*` class it gates on, so a policy shows up in the changed code's reach. The link
@@ -99,7 +100,7 @@ final class PolicyEdgeTracer
         return AppFiles::dedupeEdges($edges, byType: true);
     }
 
-    /** @return list<array{source: string, target: string, type: string}> */
+    /** @return list<array{source: string, target: string, type: string}> with the markers of {@see PolicyChecks} */
     public function bladeEdges(string $projectRoot): array
     {
         $viewsRoot = $projectRoot . self::VIEWS_DIR;
@@ -110,7 +111,7 @@ final class PolicyEdgeTracer
 
         $edges = [];
 
-        foreach (Finder::create()->files()->in($viewsRoot)->name('*.blade.php') as $file) {
+        foreach (Finder::create()->files()->in($viewsRoot)->name('*.blade.php')->sortByName() as $file) {
             $view = BladeViews::viewNameFromPath(substr($file->getPathname(), strlen($projectRoot) + 1));
 
             if ($view === null) {
@@ -119,9 +120,13 @@ final class PolicyEdgeTracer
 
             $source = BladeViews::nodeId($view);
 
-            foreach ($this->policiesReferencedInBlade((string) file_get_contents($file->getPathname())) as $policy) {
+            $contents = $file->getContents();
+
+            foreach ($this->policiesReferencedInBlade($contents) as $policy) {
                 $edges[] = ['source' => $source, 'target' => $policy, 'type' => 'authorizes'];
             }
+
+            array_push($edges, ...PolicyChecks::textMarkers($source, $contents));
         }
 
         return $edges;

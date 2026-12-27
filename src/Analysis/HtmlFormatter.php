@@ -515,7 +515,7 @@ final class HtmlFormatter
      * demoting them out of the reached list without showing them anywhere loses them outright, which
      * is a worse report than the over-counting the split exists to end.
      *
-     * Split by {@see AssociationSurfaces::partition()}: the registry fan-out folds under the one
+     * Split by {@see AssociationSurfaces::partition()}: the fan-out group folds under the one
      * cause it shares, so the card spends its space on the links that discriminate.
      *
      * @param  list<string>  $association
@@ -532,7 +532,7 @@ final class HtmlFormatter
         // The fan-out group folds into a <details> under the one cause it shares. Never dropped: the
         // count stays on the summary line, so the card cannot read as shorter than the reach it found.
         $collapsed = $fanout === [] ? '' : sprintf(
-            '<details><summary>%d %s reached only through a registry lookup that names no single class — the same surfaces answer for every class it lists</summary>%s</details>',
+            '<details><summary>%d %s reached only through a registry lookup or an ability check that names no single class — the same surfaces answer for every class it can mean</summary>%s</details>',
             count($fanout),
             count($fanout) === 1 ? 'surface' : 'surfaces',
             self::nodeList($fanout),
@@ -540,7 +540,7 @@ final class HtmlFormatter
 
         return self::card(
             'Entry surfaces reached only by association',
-            '<p class="muted">Connected by a model relation or a registry lookup, not by a caller — context, not reach.</p>'
+            '<p class="muted">Connected by a model relation, a registry lookup or an ability check on an unknown model, not by a caller — context, not reach.</p>'
                 . ($named === [] ? '' : self::nodeList($named))
                 . $collapsed,
         );

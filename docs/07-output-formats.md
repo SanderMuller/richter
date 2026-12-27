@@ -73,7 +73,7 @@ Each object below has the entry point as its key. An entry point without a value
 
 | Key | Type | Meaning |
 |---|---|---|
-| `associationEntryPoints` | string[] | Entry points behind only a model relation, a policy link or a class registry |
+| `associationEntryPoints` | string[] | Entry points behind only a model relation, a policy link, a class registry or an [ability check on an unknown model](16-coverage.md#ability-checks-without-a-known-model) |
 | `associationEntryPointsVia` | object | The kind of link for each of those |
 | `relatedModels` | string[] | Models behind only a relation |
 | `traitAndOverrideReach` | string[] | Classes that use a changed trait, and other versions of a changed method in the same class hierarchy |

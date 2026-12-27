@@ -41,6 +41,7 @@ use SanderMuller\Richter\Tracers\McpServerTracer;
 use SanderMuller\Richter\Tracers\ModelEventTracer;
 use SanderMuller\Richter\Tracers\ModelFactoryTracer;
 use SanderMuller\Richter\Tracers\ModelWrites;
+use SanderMuller\Richter\Tracers\PolicyChecks;
 use SanderMuller\Richter\Tracers\PolicyEdgeTracer;
 use SanderMuller\Richter\Tracers\ReferenceEdgeTracer;
 use SanderMuller\Richter\Tracers\RelationTraversalTracer;
@@ -232,7 +233,9 @@ final class CodeGraphBuilder
         // Taken out first: the passes below would otherwise read the models that the markers name as
         // nodes of the graph. Before the lone names too, because a marker would count as another edge.
         $modelWrites = ModelWrites::markersIn($edges);
-        $edges = FrameworkHooks::withoutLoneNames(ModelWrites::withoutMarkers($edges));
+        $abilityChecks = [...PolicyChecks::markersIn($edges), ...PolicyChecks::routeMarkers($projectRoot)];
+        $edges = FrameworkHooks::withoutLoneNames(PolicyChecks::withoutMarkers(ModelWrites::withoutMarkers($edges)));
+        array_push($edges, ...PolicyChecks::edges($abilityChecks, [...$edges, ...array_merge(...array_values($tracerBranch['declares']))], $tracerBranch['inheritance']));
 
         $phaseStart = $onProgress !== null ? (float) hrtime(true) : 0.0;
 
@@ -627,9 +630,10 @@ final class CodeGraphBuilder
         // Relations walked in a body, resolved hop by hop against the same index.
         array_push($edges, ...$traversalTracer->edges($relationIndex));
 
-        // Calls on typed values, and a marker for each call that writes a model.
+        // Calls on typed values, and a marker for each call that writes a model or checks an ability.
         $typedCallEdges = ModelWrites::withSubclasses($typedCallTracer->edges($relationIndex, $hydrationSurface), $hierarchyTracer->inheritanceMap());
         array_push($edges, ...$typedCallEdges);
+        array_push($edges, ...$typedCallTracer->abilityMarkers($relationIndex));
 
         // Each relation method to the model it returns, so a change to that model reaches the code
         // that traverses or eager-loads the relation instead of stopping at the model class node.

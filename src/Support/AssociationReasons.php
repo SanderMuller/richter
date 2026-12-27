@@ -53,8 +53,8 @@ final readonly class AssociationReasons
         // — output-identical, one BFS saved. A narrower guard ("no fan-out hop on any chosen path") is
         // NOT equivalent: the second walk explores a different frontier and can pick a different
         // fan-out-free chain, which changes a reported reason without changing any fold.
-        $withoutFanout = $this->graph->hasEdgeType('config-registry-fanout')
-            ? $this->graph->callerPathsTo($seeds, $targets, $maxDepth, ['config-registry-fanout'])
+        $withoutFanout = array_any(AssociationSurfaces::FANOUT_EDGE_TYPES, $this->graph->hasEdgeType(...))
+            ? $this->graph->callerPathsTo($seeds, $targets, $maxDepth, AssociationSurfaces::FANOUT_EDGE_TYPES)
             : $anyPath;
 
         $reasons = [];
