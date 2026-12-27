@@ -18,22 +18,22 @@ final class PolicyAbilitySelectionTest extends TestCase
 {
     use SelectsForWrittenCode;
 
-    private const string PAGE_TEST = 'tests/Feature/ShelfPageTest.php';
+    private const string PAGE_TEST = 'tests/Feature/CratePageTest.php';
 
-    private const string POLICY = 'app/Policies/ShelfPolicy.php';
+    private const string POLICY = 'app/Policies/CratePolicy.php';
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        $this->autoload('App\\Shelving\\', 'app/Shelving/');
+        $this->autoload('App\\Crating\\', 'app/Crating/');
         $this->autoload('App\\Policies\\', 'app/Policies/');
-        $this->write('app/Models/Shelf.php', $this->model('Shelf'));
-        $this->write('app/Models/Box.php', $this->model('Box'));
-        $this->write('tests/Unit/ShelfPolicyTest.php', "<?php\nuse App\\Policies\\ShelfPolicy;\nit('decides', fn () => expect(new ShelfPolicy()->view())->toBeTrue()->and(new ShelfPolicy()->viewAny())->toBeTrue());\n");
-        $this->write(self::PAGE_TEST, "<?php\nit('shows a shelf', fn () => \$this->get(route('shelves.show', 1))->assertOk());\n");
+        $this->write('app/Models/Crate.php', $this->model('Crate'));
+        $this->write('app/Models/Barrel.php', $this->model('Barrel'));
+        $this->write('tests/Unit/CratePolicyTest.php', "<?php\nuse App\\Policies\\CratePolicy;\nit('decides', fn () => expect(new CratePolicy()->view())->toBeTrue()->and(new CratePolicy()->viewAny())->toBeTrue());\n");
+        $this->write(self::PAGE_TEST, "<?php\nit('shows a crate', fn () => \$this->get(route('crates.show', 1))->assertOk());\n");
         $this->route();
-        $this->controller('return (string) $shelf->getKey();');
+        $this->controller('return (string) $crate->getKey();');
     }
 
     private function model(string $name, string $attribute = '', string $parent = '\\Illuminate\\Database\\Eloquent\\Model'): string
@@ -41,22 +41,22 @@ final class PolicyAbilitySelectionTest extends TestCase
         return "<?php\nnamespace App\\Models;\n\n{$attribute}\nclass {$name} extends {$parent}\n{\n}\n";
     }
 
-    private function policy(string $answer = 'true', string $ability = 'view', string $class = 'ShelfPolicy', string $more = '', string $signature = ''): string
+    private function policy(string $answer = 'true', string $ability = 'view', string $class = 'CratePolicy', string $more = '', string $signature = ''): string
     {
         return "<?php\nnamespace App\\Policies;\n\nclass {$class}{$signature}\n{\n    public function {$ability}(): bool\n    {\n        return {$answer};\n    }\n{$more}}\n";
     }
 
     /** PHP keeps the first class it loads under a name, so a test that autoloads its controller gives it a name of its own. */
-    private function route(string $chain = '', string $controller = 'ShelfController'): void
+    private function route(string $chain = '', string $controller = 'CrateController'): void
     {
-        $this->write('routes/web.php', "<?php\n\nuse Illuminate\\Support\\Facades\\Route;\n\nRoute::get('/shelves/{shelf}', [\\App\\Http\\Controllers\\{$controller}::class, 'show'])->name('shelves.show'){$chain};\n");
+        $this->write('routes/web.php', "<?php\n\nuse Illuminate\\Support\\Facades\\Route;\n\nRoute::get('/crates/{crate}', [\\App\\Http\\Controllers\\{$controller}::class, 'show'])->name('crates.show'){$chain};\n");
         require base_path('routes/web.php');
     }
 
-    private function controller(string $body, string $parameter = 'Shelf $shelf', string $members = '', string $attribute = '', string $signature = 'final class ShelfController'): void
+    private function controller(string $body, string $parameter = 'Crate $crate', string $members = '', string $attribute = '', string $signature = 'final class CrateController'): void
     {
         $class = explode(' ', Str::after($signature, 'class '))[0];
-        $this->write("app/Http/Controllers/{$class}.php", "<?php\nnamespace App\\Http\\Controllers;\n\nuse App\\Models\\Box;\nuse App\\Models\\Shelf;\nuse Illuminate\\Support\\Facades\\Auth;\nuse Illuminate\\Support\\Facades\\Gate;\n\n{$signature}\n{\n{$members}\n    {$attribute}\n    public function show({$parameter})\n    {\n        {$body}\n    }\n}\n");
+        $this->write("app/Http/Controllers/{$class}.php", "<?php\nnamespace App\\Http\\Controllers;\n\nuse App\\Models\\Barrel;\nuse App\\Models\\Crate;\nuse Illuminate\\Support\\Facades\\Auth;\nuse Illuminate\\Support\\Facades\\Gate;\n\n{$signature}\n{\n{$members}\n    {$attribute}\n    public function show({$parameter})\n    {\n        {$body}\n    }\n}\n");
     }
 
     private function assertSelectsThePage(string $ability = 'view'): void
@@ -72,9 +72,9 @@ final class PolicyAbilitySelectionTest extends TestCase
     #[DataProvider('checks')]
     public function a_changed_ability_selects_the_tests_of_the_code_that_checks_it(string $check, string $ability = 'view'): void
     {
-        $this->write('app/Policies/BoxPolicy.php', $this->policy(class: 'BoxPolicy'));
-        $this->write('app/Shelving/ShelfAbility.php', "<?php\nnamespace App\\Shelving;\n\nenum ShelfAbility: string\n{\n    case ViewAny = 'view-any';\n}\n");
-        $this->controller($check, members: "    public \$thing;\n    private function look() { return request()->route('shelf'); }");
+        $this->write('app/Policies/BarrelPolicy.php', $this->policy(class: 'BarrelPolicy'));
+        $this->write('app/Crating/CrateAbility.php', "<?php\nnamespace App\\Crating;\n\nenum CrateAbility: string\n{\n    case ViewAny = 'view-any';\n}\n");
+        $this->controller($check, members: "    public \$thing;\n    private function look() { return request()->route('crate'); }");
 
         $this->assertSelectsThePage($ability);
     }
@@ -82,46 +82,46 @@ final class PolicyAbilitySelectionTest extends TestCase
     /** @return iterable<string, array{0: string, 1?: string}> */
     public static function checks(): iterable
     {
-        yield 'authorize' => ["\$this->authorize('view', \$shelf);"];
-        yield 'authorize with a class' => ["\$this->authorize('viewAny', Shelf::class);", 'viewAny'];
-        yield 'an ability in kebab case' => ["\$this->authorize('view-any', Shelf::class);", 'viewAny'];
-        yield 'authorize for another user' => ["\$this->authorizeForUser(\$shelf->owner, 'view', \$shelf);"];
-        yield 'the gate' => ["Gate::authorize('view', \$shelf);"];
-        yield 'the gate for another user' => ["if (Gate::forUser(\$shelf->owner)->denies('view', \$shelf)) { abort(403); }"];
-        yield 'an object of the gate' => ["\$gate = app(\\Illuminate\\Contracts\\Auth\\Access\\Gate::class); \$gate->allows('view', \$shelf);"];
-        yield 'a user' => ["abort_unless(Auth::user()?->can('view', \$shelf), 403);"];
-        yield 'one of several abilities' => ["abort_unless(request()->user()->canAny(['print', 'view'], \$shelf), 403);"];
-        yield 'a model with more arguments' => ["Gate::inspect('view', [\$shelf, 'top']);"];
-        yield 'named arguments' => ["Gate::authorize(arguments: \$shelf, ability: 'view');"];
-        yield 'an ability that the code computes' => ['$this->authorize($shelf->ability, $shelf);'];
-        yield 'a value with no known type' => ["\$found = request()->route('shelf'); \$this->authorize('view', \$found);"];
-        yield 'one of several computed abilities' => ["\$found = request()->route('shelf'); \$this->authorize(\$shelf->isOpen() ? 'view' : 'open', \$found);"];
-        yield 'an ability in a match' => ["\$found = request()->route('shelf'); Gate::authorize(match (true) { \$shelf->isOpen() => 'view', default => \$shelf->ability }, \$found);"];
-        yield 'an ability next to one that the code computes' => ["\$found = request()->route('shelf'); Gate::any(['view', \$shelf->ability], \$found);"];
-        yield 'an ability in an enum' => ["\$found = request()->route('shelf'); \$this->authorize(\\App\\Shelving\\ShelfAbility::ViewAny, \$found);", 'viewAny'];
-        yield 'a model that is only sometimes known' => ["\$found = request()->route('shelf'); if (\$found instanceof Box) { return 1; } \$this->authorize('view', \$found);"];
-        yield 'a model that is known in one branch' => ["\$found = request('b') ? new Box() : request()->route('shelf'); \$this->authorize('view', \$found);"];
-        yield 'an ability in the value of an enum' => ["\$found = request()->route('shelf'); \$this->authorize(\\App\\Shelving\\ShelfAbility::ViewAny->value, \$found);", 'viewAny'];
-        yield 'a model that a method without a type gives in one branch' => ["\$found = request('b') ? new Box() : \$this->look(); \$this->authorize('view', \$found);"];
-        yield 'a model that a property without a type gives' => ["\$this->authorize('view', \$this->thing ?? new Box());"];
-        yield 'the policy itself' => ['abort_unless(policy($shelf)->view(Auth::user(), $shelf), 403);'];
-        yield 'the policy from the gate' => ["abort_unless(Gate::getPolicyFor(request()->route('shelf'))->view(), 403);"];
-        yield 'an anonymous class' => ["return new class { public function show() { return Gate::allows('view', request()->route('shelf')); } };"];
-        yield 'in a closure' => ["return collect([1])->filter(fn (): bool => Gate::allows('view', \$shelf));"];
+        yield 'authorize' => ["\$this->authorize('view', \$crate);"];
+        yield 'authorize with a class' => ["\$this->authorize('viewAny', Crate::class);", 'viewAny'];
+        yield 'an ability in kebab case' => ["\$this->authorize('view-any', Crate::class);", 'viewAny'];
+        yield 'authorize for another user' => ["\$this->authorizeForUser(\$crate->owner, 'view', \$crate);"];
+        yield 'the gate' => ["Gate::authorize('view', \$crate);"];
+        yield 'the gate for another user' => ["if (Gate::forUser(\$crate->owner)->denies('view', \$crate)) { abort(403); }"];
+        yield 'an object of the gate' => ["\$gate = app(\\Illuminate\\Contracts\\Auth\\Access\\Gate::class); \$gate->allows('view', \$crate);"];
+        yield 'a user' => ["abort_unless(Auth::user()?->can('view', \$crate), 403);"];
+        yield 'one of several abilities' => ["abort_unless(request()->user()->canAny(['print', 'view'], \$crate), 403);"];
+        yield 'a model with more arguments' => ["Gate::inspect('view', [\$crate, 'top']);"];
+        yield 'named arguments' => ["Gate::authorize(arguments: \$crate, ability: 'view');"];
+        yield 'an ability that the code computes' => ['$this->authorize($crate->ability, $crate);'];
+        yield 'a value with no known type' => ["\$found = request()->route('crate'); \$this->authorize('view', \$found);"];
+        yield 'one of several computed abilities' => ["\$found = request()->route('crate'); \$this->authorize(\$crate->isOpen() ? 'view' : 'open', \$found);"];
+        yield 'an ability in a match' => ["\$found = request()->route('crate'); Gate::authorize(match (true) { \$crate->isOpen() => 'view', default => \$crate->ability }, \$found);"];
+        yield 'an ability next to one that the code computes' => ["\$found = request()->route('crate'); Gate::any(['view', \$crate->ability], \$found);"];
+        yield 'an ability in an enum' => ["\$found = request()->route('crate'); \$this->authorize(\\App\\Crating\\CrateAbility::ViewAny, \$found);", 'viewAny'];
+        yield 'a model that is only sometimes known' => ["\$found = request()->route('crate'); if (\$found instanceof Barrel) { return 1; } \$this->authorize('view', \$found);"];
+        yield 'a model that is known in one branch' => ["\$found = request('b') ? new Barrel() : request()->route('crate'); \$this->authorize('view', \$found);"];
+        yield 'an ability in the value of an enum' => ["\$found = request()->route('crate'); \$this->authorize(\\App\\Crating\\CrateAbility::ViewAny->value, \$found);", 'viewAny'];
+        yield 'a model that a method without a type gives in one branch' => ["\$found = request('b') ? new Barrel() : \$this->look(); \$this->authorize('view', \$found);"];
+        yield 'a model that a property without a type gives' => ["\$this->authorize('view', \$this->thing ?? new Barrel());"];
+        yield 'the policy itself' => ['abort_unless(policy($crate)->view(Auth::user(), $crate), 403);'];
+        yield 'the policy from the gate' => ["abort_unless(Gate::getPolicyFor(request()->route('crate'))->view(), 403);"];
+        yield 'an anonymous class' => ["return new class { public function show() { return Gate::allows('view', request()->route('crate')); } };"];
+        yield 'in a closure' => ["return collect([1])->filter(fn (): bool => Gate::allows('view', \$crate));"];
     }
 
     #[Test]
     #[DataProvider('routeChecks')]
-    public function a_changed_ability_selects_the_tests_of_a_route_that_checks_it(string $chain, string $signature = 'class PlainShelfController', string $members = ''): void
+    public function a_changed_ability_selects_the_tests_of_a_route_that_checks_it(string $chain, string $signature = 'class PlainCrateController', string $members = ''): void
     {
         $this->autoload('App\\Http\\Controllers\\', 'app/Http/Controllers/');
         $this->autoload('App\\Models\\', 'app/Models/');
         $this->controller('return 1;', members: $members, signature: $signature);
         $class = explode(' ', Str::after($signature, 'class '))[0];
-        Route::middlewareGroup('shelf-pages', ['can:view,' . 'App\\Models\\Shelf']);
+        Route::middlewareGroup('crate-pages', ['can:view,' . 'App\\Models\\Crate']);
         Route::aliasMiddleware('ability', Authorize::class);
         $this->route($chain, $class);
-        $this->write('app/Policies/BoxPolicy.php', $this->policy(class: 'BoxPolicy'));
+        $this->write('app/Policies/BarrelPolicy.php', $this->policy(class: 'BarrelPolicy'));
 
         $this->assertSelectsThePage();
     }
@@ -129,16 +129,16 @@ final class PolicyAbilitySelectionTest extends TestCase
     /** @return iterable<string, array{0: string, 1?: string, 2?: string}> */
     public static function routeChecks(): iterable
     {
-        yield 'can' => ["->can('view', 'shelf')"];
-        yield 'can with a class' => ["->can('view', \\App\\Models\\Shelf::class)"];
-        yield 'a group' => ["->middleware('shelf-pages')"];
-        yield 'another alias' => ["->middleware('ability:view,shelf')"];
-        yield 'middleware by class' => ["->middleware(\\Illuminate\\Auth\\Middleware\\Authorize::using('view', 'shelf'))"];
-        yield 'the constructor of the controller' => ['', 'class GuardedShelfController extends \\Illuminate\\Routing\\Controller', "    public function __construct() { \$this->middleware('can:view,shelf'); }"];
-        yield 'a constructor that fails' => ['', 'class FailingShelfController extends \\Illuminate\\Routing\\Controller', "    public function __construct() { \$this->middleware('can:view,' . Shelf::class); throw new \\RuntimeException('built'); }"];
-        yield 'middleware by class in the constructor' => ['', 'class UsingShelfController extends \\Illuminate\\Routing\\Controller', "    public function __construct() { \$this->middleware(['auth', \\Illuminate\\Auth\\Middleware\\Authorize::using('view', 'shelf')]); }"];
-        yield 'a resource controller' => ['', 'class ResourceShelfController extends \\Illuminate\\Routing\\Controller', "    use \\Illuminate\\Foundation\\Auth\\Access\\AuthorizesRequests;\n    public function __construct() { \$this->authorizeResource(Shelf::class); }"];
-        yield 'the list of the controller' => ['', 'class ListedShelfController implements \\Illuminate\\Routing\\Controllers\\HasMiddleware', "    public static function middleware(): array { return [new \\Illuminate\\Routing\\Controllers\\Middleware('can:view,shelf')]; }"];
+        yield 'can' => ["->can('view', 'crate')"];
+        yield 'can with a class' => ["->can('view', \\App\\Models\\Crate::class)"];
+        yield 'a group' => ["->middleware('crate-pages')"];
+        yield 'another alias' => ["->middleware('ability:view,crate')"];
+        yield 'middleware by class' => ["->middleware(\\Illuminate\\Auth\\Middleware\\Authorize::using('view', 'crate'))"];
+        yield 'the constructor of the controller' => ['', 'class GuardedCrateController extends \\Illuminate\\Routing\\Controller', "    public function __construct() { \$this->middleware('can:view,crate'); }"];
+        yield 'a constructor that fails' => ['', 'class FailingCrateController extends \\Illuminate\\Routing\\Controller', "    public function __construct() { \$this->middleware('can:view,' . Crate::class); throw new \\RuntimeException('built'); }"];
+        yield 'middleware by class in the constructor' => ['', 'class UsingCrateController extends \\Illuminate\\Routing\\Controller', "    public function __construct() { \$this->middleware(['auth', \\Illuminate\\Auth\\Middleware\\Authorize::using('view', 'crate')]); }"];
+        yield 'a resource controller' => ['', 'class ResourceCrateController extends \\Illuminate\\Routing\\Controller', "    use \\Illuminate\\Foundation\\Auth\\Access\\AuthorizesRequests;\n    public function __construct() { \$this->authorizeResource(Crate::class); }"];
+        yield 'the list of the controller' => ['', 'class ListedCrateController implements \\Illuminate\\Routing\\Controllers\\HasMiddleware', "    public static function middleware(): array { return [new \\Illuminate\\Routing\\Controllers\\Middleware('can:view,crate')]; }"];
         yield 'a parameter with no known type' => ["->can('view', 'rack')"];
     }
 
@@ -146,9 +146,9 @@ final class PolicyAbilitySelectionTest extends TestCase
     #[DataProvider('viewChecks')]
     public function a_changed_ability_selects_the_tests_of_a_view_that_checks_it(string $check): void
     {
-        $this->write('app/Shelving/ShelfKeys.php', "<?php\nnamespace App\\Shelving;\n\nfinal class ShelfKeys\n{\n    public const string VIEW = 'view';\n}\n");
-        $this->controller("return view('shelves.show', ['shelf' => \$shelf]);");
-        $this->write('resources/views/shelves/show.blade.php', "<div>\n{$check}\n</div>\n");
+        $this->write('app/Crating/CrateKeys.php', "<?php\nnamespace App\\Crating;\n\nfinal class CrateKeys\n{\n    public const string VIEW = 'view';\n}\n");
+        $this->controller("return view('crates.show', ['crate' => \$crate]);");
+        $this->write('resources/views/crates/show.blade.php', "<div>\n{$check}\n</div>\n");
 
         $this->assertSelectsThePage();
     }
@@ -156,21 +156,21 @@ final class PolicyAbilitySelectionTest extends TestCase
     /** @return iterable<string, array{string}> */
     public static function viewChecks(): iterable
     {
-        yield 'can' => ["@can('view', \$shelf) x @endcan"];
-        yield 'cannot' => ['@cannot("view", $shelf) x @endcannot'];
-        yield 'canany' => ["@canany(['print', 'view'], \$shelf) x @endcanany"];
-        yield 'else' => ["@can('print') x @elsecan('view', \$shelf) y @endcan"];
-        yield 'a class' => ["@can('view', App\\Models\\Shelf::class) x @endcan"];
-        yield 'a class with other arguments' => ["@can('view', [\\App\\Models\\Shelf::class, 1]) x @endcan"];
-        yield 'an ability in a constant' => ['@can(App\\Shelving\\ShelfKeys::VIEW, $shelf) x @endcan'];
-        yield 'an ability that the view computes' => ['@can($ability, App\\Models\\Shelf::class) x @endcan'];
-        yield 'an expression' => ["{{ auth()->user()?->can('view', \$shelf) ? 'x' : 'y' }}"];
+        yield 'can' => ["@can('view', \$crate) x @endcan"];
+        yield 'cannot' => ['@cannot("view", $crate) x @endcannot'];
+        yield 'canany' => ["@canany(['print', 'view'], \$crate) x @endcanany"];
+        yield 'else' => ["@can('print') x @elsecan('view', \$crate) y @endcan"];
+        yield 'a class' => ["@can('view', App\\Models\\Crate::class) x @endcan"];
+        yield 'a class with other arguments' => ["@can('view', [\\App\\Models\\Crate::class, 1]) x @endcan"];
+        yield 'an ability in a constant' => ['@can(App\\Crating\\CrateKeys::VIEW, $crate) x @endcan'];
+        yield 'an ability that the view computes' => ['@can($ability, App\\Models\\Crate::class) x @endcan'];
+        yield 'an expression' => ["{{ auth()->user()?->can('view', \$crate) ? 'x' : 'y' }}"];
     }
 
     #[Test]
     public function a_changed_ability_selects_the_tests_of_a_route_closure_that_checks_it(): void
     {
-        $this->write('routes/web.php', "<?php\n\nuse Illuminate\\Support\\Facades\\Gate;\nuse Illuminate\\Support\\Facades\\Route;\n\nRoute::get('/shelves/{shelf}', function (string \$shelf) {\n    Gate::authorize('view', \$shelf);\n})->name('shelves.show');\n");
+        $this->write('routes/web.php', "<?php\n\nuse Illuminate\\Support\\Facades\\Gate;\nuse Illuminate\\Support\\Facades\\Route;\n\nRoute::get('/crates/{crate}', function (string \$crate) {\n    Gate::authorize('view', \$crate);\n})->name('crates.show');\n");
         require base_path('routes/web.php');
 
         $this->assertSelectsThePage();
@@ -181,9 +181,9 @@ final class PolicyAbilitySelectionTest extends TestCase
     {
         $this->autoload('App\\Http\\Middleware\\', 'app/Http/Middleware/');
         $this->autoload('App\\Http\\Controllers\\', 'app/Http/Controllers/');
-        $this->controller('return 1;', signature: 'class BrokenShelfController');
+        $this->controller('return 1;', signature: 'class BrokenCrateController');
         $this->write('app/Http/Middleware/OrphanMiddleware.php', "<?php\nnamespace App\\Http\\Middleware;\n\nclass OrphanMiddleware extends MissingMiddleware\n{\n}\n");
-        $this->route("->middleware([\\App\\Http\\Middleware\\OrphanMiddleware::class . ':1,2', 'can:view,shelf'])", 'BrokenShelfController');
+        $this->route("->middleware([\\App\\Http\\Middleware\\OrphanMiddleware::class . ':1,2', 'can:view,crate'])", 'BrokenCrateController');
 
         $this->assertSelectsThePage();
     }
@@ -192,8 +192,8 @@ final class PolicyAbilitySelectionTest extends TestCase
     public function an_ability_in_a_private_constant_selects_the_tests_of_a_check(): void
     {
         $this->autoload('App\\Http\\Controllers\\', 'app/Http/Controllers/');
-        $this->controller("\\Illuminate\\Support\\Facades\\Gate::authorize(self::ABILITY, request()->route('shelf'));", members: "    private const string ABILITY = 'view';", signature: 'class ConstantShelfController');
-        $this->route(controller: 'ConstantShelfController');
+        $this->controller("\\Illuminate\\Support\\Facades\\Gate::authorize(self::ABILITY, request()->route('crate'));", members: "    private const string ABILITY = 'view';", signature: 'class ConstantCrateController');
+        $this->route(controller: 'ConstantCrateController');
 
         $this->assertSelectsThePage();
     }
@@ -202,9 +202,9 @@ final class PolicyAbilitySelectionTest extends TestCase
     public function middleware_that_a_provider_adds_to_a_group_selects_the_tests_of_its_routes(): void
     {
         $this->autoload('App\\Http\\Controllers\\', 'app/Http/Controllers/');
-        $this->controller('return 1;', signature: 'class PushedShelfController');
-        Route::pushMiddlewareToGroup('web', 'can:view,' . 'App\\Models\\Shelf');
-        $this->route("->middleware('web')", 'PushedShelfController');
+        $this->controller('return 1;', signature: 'class PushedCrateController');
+        Route::pushMiddlewareToGroup('web', 'can:view,' . 'App\\Models\\Crate');
+        $this->route("->middleware('web')", 'PushedCrateController');
 
         $this->assertSelectsThePage();
     }
@@ -213,21 +213,21 @@ final class PolicyAbilitySelectionTest extends TestCase
     public function middleware_that_a_route_excludes_selects_nothing(): void
     {
         $this->autoload('App\\Http\\Controllers\\', 'app/Http/Controllers/');
-        $this->controller('return 1;', signature: 'class OpenShelfController');
-        Route::middlewareGroup('shelf-pages', ['can:view,' . 'App\\Models\\Shelf']);
-        $this->route("->middleware('shelf-pages')->withoutMiddleware('shelf-pages')", 'OpenShelfController');
+        $this->controller('return 1;', signature: 'class OpenCrateController');
+        Route::middlewareGroup('crate-pages', ['can:view,' . 'App\\Models\\Crate']);
+        $this->route("->middleware('crate-pages')->withoutMiddleware('crate-pages')", 'OpenCrateController');
         $this->change([self::POLICY => [$this->policy('false'), $this->policy('true')]]);
 
-        $this->assertSame(['tests/Unit/ShelfPolicyTest.php'], $this->select()['tests']);
+        $this->assertSame(['tests/Unit/CratePolicyTest.php'], $this->select()['tests']);
     }
 
     #[Test]
     public function an_ability_that_another_ability_asks_for_selects_the_tests_of_a_check(): void
     {
-        $this->controller("Gate::authorize('edit', request()->route('shelf'));");
+        $this->controller("Gate::authorize('edit', request()->route('crate'));");
         // Another caller of the changed method, so that its class does not stand in for it.
-        $this->write('app/Shelving/Peek.php', "<?php\nnamespace App\\Shelving;\n\nfinal class Peek\n{\n    public function show(\$found): bool\n    {\n        return \\Illuminate\\Support\\Facades\\Gate::allows('view', \$found);\n    }\n}\n");
-        $edit = "    public function edit(\$user, \$shelf): bool\n    {\n        return \$user->can('view', \$shelf);\n    }\n";
+        $this->write('app/Crating/Peek.php', "<?php\nnamespace App\\Crating;\n\nfinal class Peek\n{\n    public function show(\$found): bool\n    {\n        return \\Illuminate\\Support\\Facades\\Gate::allows('view', \$found);\n    }\n}\n");
+        $edit = "    public function edit(\$user, \$crate): bool\n    {\n        return \$user->can('view', \$crate);\n    }\n";
         $this->change([self::POLICY => [$this->policy('false', more: $edit), $this->policy('true', more: $edit)]]);
 
         $this->assertContains(self::PAGE_TEST, $this->select()['tests']);
@@ -237,10 +237,10 @@ final class PolicyAbilitySelectionTest extends TestCase
     #[DataProvider('modelsWithAType')]
     public function an_ability_under_the_name_that_an_alias_gives_selects_the_tests_of_a_check(string $model): void
     {
-        $this->controller("{$model} \$this->authorize('view', \$shelf);", $model === '' ? 'Shelf $shelf' : '');
-        $this->write(self::POLICY, "<?php\nnamespace App\\Policies;\n\nclass ShelfPolicy\n{\n    use ReadsShelves { read as view; }\n}\n");
-        $trait = static fn (string $answer): string => "<?php\nnamespace App\\Policies;\n\ntrait ReadsShelves\n{\n    public function read(): bool\n    {\n        return {$answer};\n    }\n}\n";
-        $this->change(['app/Policies/ReadsShelves.php' => [$trait('false'), $trait('true')]]);
+        $this->controller("{$model} \$this->authorize('view', \$crate);", $model === '' ? 'Crate $crate' : '');
+        $this->write(self::POLICY, "<?php\nnamespace App\\Policies;\n\nclass CratePolicy\n{\n    use ReadsCrates { read as view; }\n}\n");
+        $trait = static fn (string $answer): string => "<?php\nnamespace App\\Policies;\n\ntrait ReadsCrates\n{\n    public function read(): bool\n    {\n        return {$answer};\n    }\n}\n";
+        $this->change(['app/Policies/ReadsCrates.php' => [$trait('false'), $trait('true')]]);
 
         $this->assertContains(self::PAGE_TEST, $this->select()['tests']);
     }
@@ -249,10 +249,10 @@ final class PolicyAbilitySelectionTest extends TestCase
     #[DataProvider('modelsWithAType')]
     public function an_ability_in_a_trait_next_to_a_trait_of_a_package_selects_the_tests_of_a_check(string $model): void
     {
-        $this->controller("{$model} \$this->authorize('view', \$shelf);", $model === '' ? 'Shelf $shelf' : '');
-        $this->write(self::POLICY, "<?php\nnamespace App\\Policies;\n\nclass ShelfPolicy\n{\n    use \\Illuminate\\Auth\\Access\\HandlesAuthorization;\n    use ShowsShelves;\n}\n");
-        $trait = static fn (string $answer): string => "<?php\nnamespace App\\Policies;\n\ntrait ShowsShelves\n{\n    public function view(): bool\n    {\n        return {$answer};\n    }\n}\n";
-        $this->change(['app/Policies/ShowsShelves.php' => [$trait('false'), $trait('true')]]);
+        $this->controller("{$model} \$this->authorize('view', \$crate);", $model === '' ? 'Crate $crate' : '');
+        $this->write(self::POLICY, "<?php\nnamespace App\\Policies;\n\nclass CratePolicy\n{\n    use \\Illuminate\\Auth\\Access\\HandlesAuthorization;\n    use ShowsCrates;\n}\n");
+        $trait = static fn (string $answer): string => "<?php\nnamespace App\\Policies;\n\ntrait ShowsCrates\n{\n    public function view(): bool\n    {\n        return {$answer};\n    }\n}\n";
+        $this->change(['app/Policies/ShowsCrates.php' => [$trait('false'), $trait('true')]]);
 
         $this->assertContains(self::PAGE_TEST, $this->select()['tests']);
     }
@@ -261,8 +261,8 @@ final class PolicyAbilitySelectionTest extends TestCase
     public function a_form_request_that_checks_an_ability_links_the_controller_that_takes_it(): void
     {
         $this->autoload('App\\Http\\Requests\\', 'app/Http/Requests/');
-        $this->write('app/Http/Requests/ShowShelfRequest.php', "<?php\nnamespace App\\Http\\Requests;\n\nfinal class ShowShelfRequest extends \\Illuminate\\Foundation\\Http\\FormRequest\n{\n    public function authorize(): bool\n    {\n        return \$this->user()->can('view', \$this->route('shelf'));\n    }\n}\n");
-        $this->controller('return 1;', '\\App\\Http\\Requests\\ShowShelfRequest $request, Shelf $shelf');
+        $this->write('app/Http/Requests/ShowCrateRequest.php', "<?php\nnamespace App\\Http\\Requests;\n\nfinal class ShowCrateRequest extends \\Illuminate\\Foundation\\Http\\FormRequest\n{\n    public function authorize(): bool\n    {\n        return \$this->user()->can('view', \$this->route('crate'));\n    }\n}\n");
+        $this->controller('return 1;', '\\App\\Http\\Requests\\ShowCrateRequest $request, Crate $crate');
 
         $this->assertSelectsThePage();
     }
@@ -270,7 +270,7 @@ final class PolicyAbilitySelectionTest extends TestCase
     #[Test]
     public function an_ability_that_the_action_names_is_found_without_a_string(): void
     {
-        $this->controller('$found = request()->route(\'shelf\'); $this->authorize($found);');
+        $this->controller('$found = request()->route(\'crate\'); $this->authorize($found);');
 
         $this->assertSelectsThePage();
     }
@@ -281,13 +281,13 @@ final class PolicyAbilitySelectionTest extends TestCase
     {
         $namespace = str_replace('/', '\\', ucfirst(dirname($file)));
         $source = static fn (string $answer): string => "<?php\nnamespace {$namespace};\n\nclass {$class}\n{\n    public function view(): bool\n    {\n        return {$answer};\n    }\n}\n";
-        $this->write('app/Models/Shelf.php', $this->model('Shelf', $attribute));
+        $this->write('app/Models/Crate.php', $this->model('Crate', $attribute));
 
         if ($provider !== '') {
-            $this->write('app/Providers/ShelfServiceProvider.php', "<?php\nnamespace App\\Providers;\n\nfinal class ShelfServiceProvider extends \\Illuminate\\Support\\ServiceProvider\n{\n    public function boot(): void\n    {\n        {$provider}\n    }\n}\n");
+            $this->write('app/Providers/CrateServiceProvider.php', "<?php\nnamespace App\\Providers;\n\nfinal class CrateServiceProvider extends \\Illuminate\\Support\\ServiceProvider\n{\n    public function boot(): void\n    {\n        {$provider}\n    }\n}\n");
         }
 
-        $this->controller("\$this->authorize('view', \$shelf);");
+        $this->controller("\$this->authorize('view', \$crate);");
         $this->change([$file => [$source('false'), $source('true')]]);
 
         $this->assertContains(self::PAGE_TEST, $this->select()['tests']);
@@ -296,17 +296,17 @@ final class PolicyAbilitySelectionTest extends TestCase
     /** @return iterable<string, array{0: string, 1: string, 2?: string, 3?: string}> */
     public static function policies(): iterable
     {
-        yield 'by an attribute' => ['app/Shelving/ShelfRules.php', 'ShelfRules', '#[\\Illuminate\\Database\\Eloquent\\Attributes\\UsePolicy(\\App\\Shelving\\ShelfRules::class)]'];
-        yield 'by a call' => ['app/Shelving/ShelfAccess.php', 'ShelfAccess', '', '\\Illuminate\\Support\\Facades\\Gate::policy(\\App\\Models\\Shelf::class, \\App\\Shelving\\ShelfAccess::class);'];
-        yield 'by its name in another namespace' => ['app/Shelving/ShelfPolicy.php', 'ShelfPolicy'];
+        yield 'by an attribute' => ['app/Crating/CrateRules.php', 'CrateRules', '#[\\Illuminate\\Database\\Eloquent\\Attributes\\UsePolicy(\\App\\Crating\\CrateRules::class)]'];
+        yield 'by a call' => ['app/Crating/CrateAccess.php', 'CrateAccess', '', '\\Illuminate\\Support\\Facades\\Gate::policy(\\App\\Models\\Crate::class, \\App\\Crating\\CrateAccess::class);'];
+        yield 'by its name in another namespace' => ['app/Crating/CratePolicy.php', 'CratePolicy'];
     }
 
     #[Test]
     public function a_check_on_a_parent_model_reaches_the_policy_of_a_child(): void
     {
-        $this->write('app/Models/TallShelf.php', $this->model('TallShelf', parent: 'Shelf'));
-        $this->controller("\$this->authorize('view', \$shelf);");
-        $this->change(['app/Policies/TallShelfPolicy.php' => [$this->policy('false', class: 'TallShelfPolicy'), $this->policy('true', class: 'TallShelfPolicy')]]);
+        $this->write('app/Models/TallCrate.php', $this->model('TallCrate', parent: 'Crate'));
+        $this->controller("\$this->authorize('view', \$crate);");
+        $this->change(['app/Policies/TallCratePolicy.php' => [$this->policy('false', class: 'TallCratePolicy'), $this->policy('true', class: 'TallCratePolicy')]]);
 
         $this->assertContains(self::PAGE_TEST, $this->select()['tests']);
     }
@@ -315,7 +315,7 @@ final class PolicyAbilitySelectionTest extends TestCase
     #[DataProvider('modelsWithAType')]
     public function code_that_runs_with_every_ability_selects_the_tests_of_a_check(string $model): void
     {
-        $this->controller("{$model} \$this->authorize('view', \$shelf);", $model === '' ? 'Shelf $shelf' : '');
+        $this->controller("{$model} \$this->authorize('view', \$crate);", $model === '' ? 'Crate $crate' : '');
         $more = static fn (string $answer): string => "    public function before(): ?bool\n    {\n        return {$answer};\n    }\n";
         $this->change([self::POLICY => [$this->policy(more: $more('null')), $this->policy(more: $more('true'))]]);
 
@@ -326,15 +326,15 @@ final class PolicyAbilitySelectionTest extends TestCase
     public static function modelsWithAType(): iterable
     {
         yield 'a typed model' => [''];
-        yield 'a model with no known type' => ["\$shelf = request()->route('shelf');"];
+        yield 'a model with no known type' => ["\$crate = request()->route('crate');"];
     }
 
     #[Test]
     #[DataProvider('modelsWithAType')]
     public function an_ability_in_a_parent_of_the_policy_selects_the_tests_of_a_check(string $model): void
     {
-        $this->controller("{$model} \$this->authorize('view', \$shelf);", $model === '' ? 'Shelf $shelf' : '');
-        $this->write(self::POLICY, "<?php\nnamespace App\\Policies;\n\nclass ShelfPolicy extends BaseRules\n{\n}\n");
+        $this->controller("{$model} \$this->authorize('view', \$crate);", $model === '' ? 'Crate $crate' : '');
+        $this->write(self::POLICY, "<?php\nnamespace App\\Policies;\n\nclass CratePolicy extends BaseRules\n{\n}\n");
         $this->change(['app/Policies/BaseRules.php' => [$this->policy('false', class: 'BaseRules'), $this->policy('true', class: 'BaseRules')]]);
 
         $this->assertContains(self::PAGE_TEST, $this->select()['tests']);
@@ -354,19 +354,19 @@ final class PolicyAbilitySelectionTest extends TestCase
     /** @return iterable<string, array{string, int}> */
     public static function checksOfARemovedAbility(): iterable
     {
-        yield 'by its name' => ["Gate::authorize('printAll', request()->route('shelf'));", 2];
-        yield 'in kebab case' => ["\$this->authorize('print-all', request()->route('shelf'));", 2];
-        yield 'by the action' => ["\$found = request()->route('shelf'); \$this->authorize(\$found);", 2];
-        yield 'another ability' => ["\$this->authorize('view', \$shelf); \$name = 'printAll';", 0];
+        yield 'by its name' => ["Gate::authorize('printAll', request()->route('crate'));", 2];
+        yield 'in kebab case' => ["\$this->authorize('print-all', request()->route('crate'));", 2];
+        yield 'by the action' => ["\$found = request()->route('crate'); \$this->authorize(\$found);", 2];
+        yield 'another ability' => ["\$this->authorize('view', \$crate); \$name = 'printAll';", 0];
     }
 
     #[Test]
     public function a_removed_ability_of_a_policy_with_another_name_needs_the_full_suite(): void
     {
-        $this->write('app/Models/Shelf.php', $this->model('Shelf', '#[\\Illuminate\\Database\\Eloquent\\Attributes\\UsePolicy(\\App\\Shelving\\ShelfRights::class)]'));
-        $this->controller("Gate::authorize('printAll', request()->route('shelf'));");
-        $rights = static fn (string $ability): string => "<?php\nnamespace App\\Shelving;\n\nclass ShelfRights\n{\n    public function view(): bool\n    {\n        return true;\n    }\n{$ability}}\n";
-        $this->rewrite(['app/Shelving/ShelfRights.php' => [$rights("    public function printAll(): bool\n    {\n        return true;\n    }\n"), $rights('')]]);
+        $this->write('app/Models/Crate.php', $this->model('Crate', '#[\\Illuminate\\Database\\Eloquent\\Attributes\\UsePolicy(\\App\\Crating\\CrateRights::class)]'));
+        $this->controller("Gate::authorize('printAll', request()->route('crate'));");
+        $rights = static fn (string $ability): string => "<?php\nnamespace App\\Crating;\n\nclass CrateRights\n{\n    public function view(): bool\n    {\n        return true;\n    }\n{$ability}}\n";
+        $this->rewrite(['app/Crating/CrateRights.php' => [$rights("    public function printAll(): bool\n    {\n        return true;\n    }\n"), $rights('')]]);
 
         $this->assertSame(2, $this->select()['exit']);
     }
@@ -375,21 +375,21 @@ final class PolicyAbilitySelectionTest extends TestCase
     #[DataProvider('otherChecks')]
     public function a_check_that_cannot_run_the_policy_selects_nothing(string $check): void
     {
-        $this->write('app/Policies/BoxPolicy.php', $this->policy(class: 'BoxPolicy'));
+        $this->write('app/Policies/BarrelPolicy.php', $this->policy(class: 'BarrelPolicy'));
         $this->controller($check);
         $this->change([self::POLICY => [$this->policy('false'), $this->policy('true')]]);
 
-        $this->assertSame(['tests/Unit/ShelfPolicyTest.php'], $this->select()['tests']);
+        $this->assertSame(['tests/Unit/CratePolicyTest.php'], $this->select()['tests']);
     }
 
     /** @return iterable<string, array{string}> */
     public static function otherChecks(): iterable
     {
-        yield 'another model' => ['$this->authorize(\'view\', new Box());'];
+        yield 'another model' => ['$this->authorize(\'view\', new Barrel());'];
         yield 'no model' => ["Gate::authorize('view');"];
-        yield 'another ability on an unknown model' => ["\$this->authorize('print', request()->route('shelf'));"];
-        yield 'an ability that the policy does not have' => ["\$this->authorize('print', \$shelf);"];
-        yield 'an amount' => ['$shelf->terminal->authorize(100, $shelf);'];
-        yield 'a method of the same name' => ["\$shelf->check('labels', \$shelf);"];
+        yield 'another ability on an unknown model' => ["\$this->authorize('print', request()->route('crate'));"];
+        yield 'an ability that the policy does not have' => ["\$this->authorize('print', \$crate);"];
+        yield 'an amount' => ['$crate->terminal->authorize(100, $crate);'];
+        yield 'a method of the same name' => ["\$crate->check('labels', \$crate);"];
     }
 }
