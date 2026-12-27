@@ -5,6 +5,23 @@ All notable changes to `sandermuller/richter` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.92.7 - 2026-12-27
+
+### Changed
+
+- A check on an unknown model now links to [every policy with that ability](https://sandermuller.github.io/richter/coverage#ability-checks-without-a-known-model), as context.
+- `richter:affected-tests` now exits 2 when a policy loses an ability that code still checks.
+- Moved the graph cache to format 46, so the first run rebuilds the graph.
+
+### Fixed
+
+- Fixed missing tests of code that checks a changed policy, such as `$this->authorize('view', $post)`.
+- Fixed missing tests of views that check a changed policy with `@can`.
+- Fixed missing tests of routes that check a changed policy with `can` middleware.
+- Fixed an incomplete selection when a provider [gives the changed class to a package](https://sandermuller.github.io/richter/coverage#classes-that-a-provider-gives-to-a-package), such as `Fortify::createUsersUsing()`.
+
+**Full Changelog**: https://github.com/SanderMuller/richter/compare/v0.92.6...v0.92.7
+
 ## v0.92.6 - 2026-12-26
 
 ### Changed
