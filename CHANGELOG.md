@@ -5,6 +5,23 @@ All notable changes to `sandermuller/richter` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.92.10 - 2026-12-28
+
+### Changed
+
+- Moved the graph cache to format 49, so the first run rebuilds the graph.
+
+### Fixed
+
+- Fixed a changed middleware missing the tests of `Route::view()` and `Route::inertia()` pages.
+- Fixed missing exposure labels on those routes, which could report a guarded page as "no guard found".
+- Fixed views given to Laravel Fortify, such as `Fortify::loginView('auth.login')`, having no link to their route.
+- Fixed a determinable but empty selection for a view that a Fortify closure renders.
+- Fixed classes used only in a single-file Livewire component reading as `UNRESOLVED` when a page embeds it.
+- Fixed `affected-tests` missing tests that render a reached view or single-file component by name.
+
+**Full changelog:** https://github.com/SanderMuller/richter/compare/v0.92.9...v0.92.10
+
 ## v0.92.9 - 2026-12-28
 
 ### Changed
