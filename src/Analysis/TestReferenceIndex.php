@@ -30,6 +30,13 @@ final class TestReferenceIndex
      */
     private const array SHALLOW_ASSERTIONS = ['assertOk', 'assertSuccessful'];
 
+    /**
+     * A string that can be a URI, up to its query or to the quote that opened it: `'/class="wide"/'` is a regex,
+     * and its text up to the first `"` is no URI. A `^` or a backslash is from a regex too, but in
+     * `"href=\"/posts\""` the last backslash belongs to the quote. A variable part can hold quotes.
+     */
+    private const string LITERAL_URI = '/([\'"])(\/(?:[^\'"\s?^\\\\{]++|\{\$[^{}\s]*+\}|\{)*+)(?:\?|\\\\?\1)/';
+
     /** @var array<string, list<string>> uri => test files containing it */
     private array $uris = [];
 
@@ -168,11 +175,9 @@ final class TestReferenceIndex
             $this->record($this->routeNames, $name, $file);
         }
 
-        if (preg_match_all('/[\'"](\/[^\'"\s]*)[\'"]/', $source, $matches) > 0) {
-            foreach ($matches[1] as $uri) {
-                // A query string is not part of the route template.
-                $template = strstr($uri, '?', before_needle: true);
-                $this->record($this->uris, $template === false || $template === '' ? $uri : $template, $file);
+        if (preg_match_all(self::LITERAL_URI, $source, $matches) > 0) {
+            foreach ($matches[2] as $uri) {
+                $this->record($this->uris, $uri, $file);
             }
         }
 

@@ -8,7 +8,9 @@ use Illuminate\Foundation\Application;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
+use Iterator;
 use Override;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
@@ -310,6 +312,28 @@ final class TestReferenceIndexTest extends TestCase
         $index = $this->index('<?php $this->get("/errors/log?verbose=1");');
 
         $this->assertTrue($index->hasReference('route::GET::/errors/log'));
+    }
+
+    /** @return Iterator<string, array{string, bool}> the code of a test, and whether it can request `/{page}` */
+    public static function strings(): Iterator
+    {
+        yield 'a property in the path' => ['$this->get("/{$post->id}");', true];
+        yield 'a property without braces' => ['$this->get("/$post->id");', true];
+        yield 'an array key with quotes' => ['$this->get("/{$data[\'id\']}");', true];
+        yield 'an array key with quotes in the query' => ['$this->get("/1?tab={$data[\'tab\']}");', true];
+        yield 'a tag in the path' => ["\$this->get('/<script>');", true];
+        yield 'a link with escaped quotes' => ['$this->assertStringContainsString("href=\"/1\"", $html);', true];
+        yield 'an attribute in a regex' => ["preg_match('/name=\"([^\"]+)\"/', \$html);", false];
+        yield 'a tag that ends after an attribute' => ["Blade::render('<x-card :post=\"\$post\"/>');", false];
+        yield 'the start of a regex' => ["preg_match('/^' . \$slug . '$/', \$url);", false];
+        yield 'a regex with an escape' => ["preg_match('/\\bslug-' . \$id . '/', \$text);", false];
+    }
+
+    #[Test]
+    #[DataProvider('strings')]
+    public function only_a_string_that_can_be_a_uri_references_a_route(string $code, bool $references): void
+    {
+        $this->assertSame($references, $this->index("<?php {$code}")->hasReference('route::GET::/{page}'));
     }
 
     #[Test]
