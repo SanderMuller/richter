@@ -5,6 +5,15 @@ All notable changes to `sandermuller/richter` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.92.12 - 2026-12-28
+
+### Fixed
+
+- Fixed `affected-tests` selecting needless tests for a route that is only a parameter, such as `/{page}`. A regex or a piece of HTML in a test, such as `'/>'`, counted as a request to it.
+- Fixed `detect-changes` showing such a route as referenced by a test when no test requests it.
+
+**Full changelog:** https://github.com/SanderMuller/richter/compare/v0.92.11...v0.92.12
+
 ## v0.92.11 - 2026-12-28
 
 ### Changed
