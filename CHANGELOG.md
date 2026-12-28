@@ -5,6 +5,14 @@ All notable changes to `sandermuller/richter` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.92.13 - 2026-12-28
+
+### Changed
+
+- `affected-tests` no longer asks for the full suite when a class gains an app interface that no app code checks for. It selects the tests that reach the class and the tests that name the interface. See [An added interface asks for the full suite](https://sandermuller.github.io/richter/troubleshooting#an-added-interface-asks-for-the-full-suite) for the conditions.
+
+**Full changelog:** https://github.com/SanderMuller/richter/compare/v0.92.12...v0.92.13
+
 ## v0.92.12 - 2026-12-28
 
 ### Fixed
