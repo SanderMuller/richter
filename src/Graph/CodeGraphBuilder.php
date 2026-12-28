@@ -230,6 +230,9 @@ final class CodeGraphBuilder
         // chain declares names a framework method, not a member of this application.
         $edges = InstanceCallResolution::keepResolvable($edges, $tracerBranch['inheritance'], $tracerBranch['declares']);
 
+        // Read from the router, as the checks of the routes below are.
+        array_push($edges, ...ViewRenderTracer::routeEdges($projectRoot));
+
         // Taken out first: the passes below would otherwise read the models that the markers name as
         // nodes of the graph. Before the lone names too, because a marker would count as another edge.
         $modelWrites = ModelWrites::markersIn($edges);

@@ -3,6 +3,7 @@
 namespace SanderMuller\Richter\Tests\Feature;
 
 use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\Route;
 use Iterator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
@@ -85,6 +86,20 @@ final class BladeClassUseSelectionTest extends TestCase
         $this->changeBehind('{{ app(\App\Shelves\ShelfStamp::class)->label() }}', ['app/Shelves/ShelfStamp.php' => self::declared('final class ShelfStamp')]);
 
         $this->assertSame(['exit' => 2, 'tests' => ['tests/Feature/ShelfPageTest.php'], 'reasons' => ['changed file(s) could not be placed in the graph (UNRESOLVED): app/Shelves/ShelfStamp.php']], $this->select());
+    }
+
+    /** `Route::view()` renders the view from a framework controller, with no app code between them. */
+    #[Test]
+    public function a_view_that_a_route_renders_directly_is_reached(): void
+    {
+        $view = '{{ app(\App\Shelves\ShelfLedger::class)->label() }}';
+        $this->write('resources/views/ledger/shelf-list.blade.php', $view);
+        $this->write('tests/Feature/ShelfLedgerPageTest.php', "<?php\nit('shows the ledger', fn () => \$this->get('/shelf-ledger')->assertOk());\n");
+        $this->write('routes/ledger.php', "<?php\nuse Illuminate\\Support\\Facades\\Route;\nRoute::view('/shelf-ledger', 'ledger.shelf-list');\n");
+        Route::group([], base_path('routes/ledger.php'));
+        $this->changeBehind($view, ['app/Shelves/ShelfLedger.php' => self::declared('final class ShelfLedger')]);
+
+        $this->assertSame(['exit' => 0, 'tests' => ['tests/Feature/ShelfLedgerPageTest.php', 'tests/Feature/ShelfPageTest.php'], 'reasons' => []], $this->select());
     }
 
     /** @return Iterator<string, array{string, string}> the view, and the interface of the enum */

@@ -252,8 +252,11 @@ final class GraphCache
      *
      * 46 → 47: an event name that is joined from parts, such as `$this->dispatch("saved.{$name}")`, is no job. A 46
      * entry lists that dispatch as unfollowable, so a selection stays not determinable.
+     *
+     * 47 → 48: a `Route::view()` route links to its view. A 47 entry lacks those routes, so a class that such a view
+     * uses reads as not placed, and a change to the view misses the tests of the route.
      */
-    private const int FORMAT_VERSION = 47;
+    private const int FORMAT_VERSION = 48;
 
     private ?CodeGraph $memoized = null;
 
