@@ -45,7 +45,7 @@ This page lists what richter follows, and [what it misses](#known-limits).
 
 | Link | Example |
 |---|---|
-| Views that code renders | `view('posts.show')`, `Route::view()`, or the `$view` property of a Filament page |
+| Views that code renders | `view('posts.show')`, `Route::view()`, `Fortify::loginView()`, or the `$view` property of a Filament page |
 | Includes and Livewire components in a view | `@include`, `<livewire:post-comments>` |
 | Class components in a view | `<x-alert>`, to `App\View\Components\Alert` |
 | App classes that a view uses | `Status::cases()`, `new Invoice($order)`, `app(Printer::class)`, `@inject` |

@@ -45,6 +45,24 @@ final class RouteMiddleware
     }
 
     /**
+     * A copy of the route to ask for its middleware. Laravel builds a controller to ask it for that, and a
+     * constructor can do anything, an `exit` too. The object in this copy answers in its place.
+     */
+    public static function withoutController(Route $route): Route
+    {
+        $copy = clone $route;
+        $copy->controller = new class {
+            /** @return array{} */
+            public function getMiddleware(): array
+            {
+                return [];
+            }
+        };
+
+        return $copy;
+    }
+
+    /**
      * Null when a group that the route uses or excludes reaches itself: Laravel's own expansion has no cycle guard,
      * so `a -> b -> a` would exhaust the stack. A cycle in a group that this route does not use is no problem.
      *

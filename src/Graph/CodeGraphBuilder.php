@@ -35,6 +35,7 @@ use SanderMuller\Richter\Tracers\ConstantReferenceTracer;
 use SanderMuller\Richter\Tracers\DispatchEdgeTracer;
 use SanderMuller\Richter\Tracers\EntryPointTracer;
 use SanderMuller\Richter\Tracers\FacadeEdgeTracer;
+use SanderMuller\Richter\Tracers\FortifyViews;
 use SanderMuller\Richter\Tracers\InstanceCallEdgeTracer;
 use SanderMuller\Richter\Tracers\LivewireEmbedTracer;
 use SanderMuller\Richter\Tracers\McpServerTracer;
@@ -231,7 +232,10 @@ final class CodeGraphBuilder
         $edges = InstanceCallResolution::keepResolvable($edges, $tracerBranch['inheritance'], $tracerBranch['declares']);
 
         // Read from the router, as the checks of the routes below are.
-        array_push($edges, ...ViewRenderTracer::routeEdges($projectRoot));
+        $viewRoutes = ViewRoutes::in($projectRoot, $edges, $metadata);
+        $metadata = $viewRoutes->metadata;
+        $edges = [...FortifyViews::withoutMarkers($edges), ...$viewRoutes->edges];
+        array_push($routeMiddlewareEdges, ...$viewRoutes->middlewareEdges);
 
         // Taken out first: the passes below would otherwise read the models that the markers name as
         // nodes of the graph. Before the lone names too, because a marker would count as another edge.

@@ -557,6 +557,9 @@ final class AffectedTests
             $selected = [...$selected, ...$registering];
         }
 
+        // A test can render a view with no route: `Livewire::test('profile.edit-form')`, or `view('posts.show')`.
+        $selected = [...$selected, ...ViewReferences::testsRendering([...$result['seeds'] ?? [], ...array_column($result['selectionCallers'] ?? [], 'node')], $tests, $provenance)];
+
         // The import axis is broad but DIRECTIONAL — every changed class, every class that reaches
         // the change, and a rename's vanished old FQCN — because a unit test of an intermediate
         // caller never references an entry point. {@see classesToMatch()} says why the downstream

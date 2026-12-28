@@ -25,7 +25,8 @@ use Throwable;
  * Emits `livewire-embed` edges from the view node to the component class for `<livewire:name>`,
  * `@livewire('name')` and `@livewire(X::class)`. A name resolves through Livewire's own registry
  * when the analysed project is the running app, else through Livewire's naming convention, and
- * links only when the class is an app class.
+ * links only when the class is an app class. A component that is a view of its own has no class, so
+ * its name links to that view ({@see LivewireViews}).
  *
  * A view that renders a component it picks at runtime (`<livewire:dynamic-component :is="…">`,
  * `<livewire:is>`, `@livewire($name)`) names no component. For that view, the edges go to each
@@ -102,6 +103,8 @@ final class LivewireEmbedTracer
         $namespace = $this->componentNamespace($projectRoot);
         $useRegistry = RunningApplication::isProject($projectRoot);
         $edges = [];
+        $contents = [];
+        $componentViews = [];
 
         foreach (Finder::create()->files()->in($viewsRoot)->name('*.blade.php')->sortByName() as $file) {
             $view = BladeViews::viewNameFromPath(substr($file->getPathname(), strlen($projectRoot) + 1));
@@ -111,16 +114,25 @@ final class LivewireEmbedTracer
             }
 
             $source = BladeViews::nodeId($view);
-            $content = (string) file_get_contents($file->getPathname());
+            $contents[$source] = (string) file_get_contents($file->getPathname());
 
-            foreach ($this->embeddedComponents($content, $namespace, $useRegistry) as $class) {
-                if (isset($inheritance[$class])) {
-                    $edges[] = ['source' => $source, 'target' => $class, 'type' => self::EDGE_TYPE];
-                }
+            foreach (LivewireViews::isComponent($contents[$source]) ? LivewireViews::namesOf($source) : [] as $name) {
+                $componentViews[$name][] = $source;
+            }
+        }
+
+        $isApp = static fn (string $class): bool => isset($inheritance[$class]);
+
+        foreach ($contents as $source => $content) {
+            $targets = [...array_filter($this->embeddedClasses($content), $isApp), ...$this->runtimePicks($content, $inheritance, $namespace)];
+
+            foreach ($this->embeddedNames($content) as $name) {
+                $class = $this->classFor($name, $namespace, $useRegistry);
+                array_push($targets, ...$isApp($class) ? [$class] : $componentViews[LivewireViews::key($name)] ?? []);
             }
 
-            foreach ($this->runtimePicks($content, $inheritance, $namespace) as $class) {
-                $edges[] = ['source' => $source, 'target' => $class, 'type' => self::EDGE_TYPE];
+            foreach ($targets as $target) {
+                $edges[] = ['source' => $source, 'target' => $target, 'type' => self::EDGE_TYPE];
             }
         }
 
@@ -128,11 +140,11 @@ final class LivewireEmbedTracer
     }
 
     /**
-     * The classes a view names a component by, through a tag or a directive.
+     * The names a view embeds a component by, through a tag or a directive.
      *
      * @return list<string>
      */
-    private function embeddedComponents(string $content, string $namespace, bool $useRegistry): array
+    private function embeddedNames(string $content): array
     {
         $names = [];
 
@@ -144,13 +156,13 @@ final class LivewireEmbedTracer
             array_push($names, ...$matches[1]);
         }
 
-        $classes = array_map(fn (string $name): string => $this->classFor($name, $namespace, $useRegistry), array_unique($names));
+        return array_values(array_unique($names));
+    }
 
-        if (preg_match_all(self::DIRECTIVE_CLASS_PATTERN, $content, $matches) > 0) {
-            array_push($classes, ...$matches[1]);
-        }
-
-        return array_values(array_unique($classes));
+    /** @return list<string> */
+    private function embeddedClasses(string $content): array
+    {
+        return preg_match_all(self::DIRECTIVE_CLASS_PATTERN, $content, $matches) > 0 ? array_values(array_unique($matches[1])) : [];
     }
 
     /**

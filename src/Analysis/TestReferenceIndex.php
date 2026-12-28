@@ -68,12 +68,15 @@ final class TestReferenceIndex
 
     private readonly BuiltUrls $builtUrls;
 
+    private readonly ViewReferences $views;
+
     /** @param  string|null  $projectRoot  where an include by `base_path()` is read ({@see InertIncludes}) */
     public function __construct(?string $projectRoot = null)
     {
         $this->supportUsers = new TestSupportUsers(TestSupportOptIns::fromConfig(), $projectRoot);
         $this->helperCalls = new TestHelperCalls();
         $this->selectionOnly = new SelectionOnlyTests();
+        $this->views = new ViewReferences();
         $this->factories = new FactoryReferences();
         $this->mentions = new MemberMentions($this->supportUsers, $projectRoot);
         $this->builtUrls = new BuiltUrls($this->mentions, $this->supportUsers, $projectRoot);
@@ -189,6 +192,7 @@ final class TestReferenceIndex
             $this->selectionOnly->add($source, $file);
             $this->mentions->add($source, $file);
             $this->builtUrls->add($source, $file);
+            $this->views->add($source, $file);
         }
     }
 
@@ -294,6 +298,23 @@ final class TestReferenceIndex
     public function testsRegisteringRoutesIn(string $group): array
     {
         return $this->selectionOnly->registeringRoutesIn($group);
+    }
+
+    /**
+     * The runnable tests that render a view by its name ({@see ViewReferences}), themselves or through a
+     * support file. For test selection only.
+     *
+     * @internal richter's own analyzers call it; it can change in a minor release
+     *
+     * @return list<string>
+     */
+    public function testsRendering(string $viewNode): array
+    {
+        $files = $this->views->naming($viewNode);
+        $direct = self::runnableOnly($files);
+        $support = array_values(array_diff($files, $direct));
+
+        return $this->unique([...$direct, ...array_merge(...array_map(fn (string $file): array => $this->runnableUsersOf([$file]) ?? [], $support))]);
     }
 
     /**

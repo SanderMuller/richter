@@ -2,18 +2,16 @@
 
 namespace SanderMuller\Richter\Tracers;
 
-use Illuminate\Routing\ViewController;
-use Illuminate\Support\Facades\Route;
 use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\StaticCall;
+use PhpParser\Node\FunctionLike;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt\ClassLike;
-use PhpParser\Node\Stmt\ClassMethod;
 use SanderMuller\Richter\Graph\BladeViews;
+use SanderMuller\Richter\Graph\ViewRoutes;
 use SanderMuller\Richter\Support\AppFiles;
-use SanderMuller\Richter\Support\RunningApplication;
 
 /**
  * Connects a `view('posts.show')` call to the view it renders, for the classes a route-anchored
@@ -38,8 +36,7 @@ use SanderMuller\Richter\Support\RunningApplication;
  * Brain's own type is reused rather than a parallel one: the relation is the same, and the merge
  * dedupes by (source, target, type), so a controller Brain already covered yields one edge, not two.
  *
- * `Route::view('/about', 'about')` renders its view from a framework controller. Brain drops the routes of
- * vendor controllers, so {@see routeEdges()} reads them from the router.
+ * A view that a controller of a package renders is not here: {@see ViewRoutes} links it to its route.
  *
  * Dev/CI tooling only.
  */
@@ -49,34 +46,6 @@ final readonly class ViewRenderTracer
     private const string VIEW_FACADE = 'Illuminate\\Support\\Facades\\View';
 
     public function __construct(private string $projectRoot) {}
-
-    /**
-     * The edge from each `Route::view()` route to its view. None when the project is not the running app.
-     *
-     * @return list<array{source: string, target: string, type: string}>
-     */
-    public static function routeEdges(string $projectRoot): array
-    {
-        if (! RunningApplication::isProject($projectRoot)) {
-            return [];
-        }
-
-        $edges = [];
-
-        foreach (Route::getRoutes()->getRoutes() as $route) {
-            $view = $route->defaults['view'] ?? null;
-
-            if (! is_string($view) || ltrim((string) $route->getControllerClass(), '\\') !== ViewController::class || ! BladeViews::existsIn($projectRoot, $view)) {
-                continue;
-            }
-
-            foreach (array_diff($route->methods(), ['HEAD']) as $verb) {
-                $edges[] = ['source' => "route::{$verb}::/" . ltrim($route->uri(), '/'), 'target' => BladeViews::nodeId($view), 'type' => 'action-to-view'];
-            }
-        }
-
-        return $edges;
-    }
 
     /**
      * The edges one file's class-likes contribute: rendering member → view node.
@@ -115,6 +84,8 @@ final readonly class ViewRenderTracer
                 foreach ($this->viewsRendered($method) as $view) {
                     $edges[] = ['source' => $source, 'target' => BladeViews::nodeId($view), 'type' => 'action-to-view'];
                 }
+
+                array_push($edges, ...FortifyViews::markers($method, $this->projectRoot, $this->viewsRendered(...)));
             }
         }
 
@@ -122,15 +93,15 @@ final readonly class ViewRenderTracer
     }
 
     /**
-     * The dotted view names a method renders by literal name and that exist as Blade files here.
+     * The dotted view names a method or a closure renders by literal name and that exist as Blade files here.
      *
      * @return list<string>
      */
-    private function viewsRendered(ClassMethod $method): array
+    private function viewsRendered(FunctionLike $method): array
     {
         $views = [];
 
-        foreach (AppFiles::nodesOwnedBy($method, $this->isViewRender(...)) as $call) {
+        foreach (array_column(AppFiles::nodesOwnedByWithNesting($method, $this->isViewRender(...)), 0) as $call) {
             /** @var FuncCall|StaticCall $call */
             $argument = ($call->getArgs()[0] ?? null)?->value;
 

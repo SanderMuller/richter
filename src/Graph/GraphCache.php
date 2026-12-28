@@ -255,8 +255,13 @@ final class GraphCache
      *
      * 47 → 48: a `Route::view()` route links to its view. A 47 entry lacks those routes, so a class that such a view
      * uses reads as not placed, and a change to the view misses the tests of the route.
+     *
+     * 48 → 49: a `Route::view()` or `Route::inertia()` route links to its middleware and has an exposure, the
+     * route of a Laravel Fortify page links to the view that the app gives to Fortify, and a view links to the
+     * single-file Livewire components it embeds. A 48 entry lacks them, so a changed middleware misses the tests
+     * of those routes.
      */
-    private const int FORMAT_VERSION = 48;
+    private const int FORMAT_VERSION = 49;
 
     private ?CodeGraph $memoized = null;
 

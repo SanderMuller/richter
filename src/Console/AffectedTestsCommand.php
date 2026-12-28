@@ -349,7 +349,11 @@ final class AffectedTestsCommand extends Command
         if ($reason['axis'] === SelectionProvenance::AXIS_ENTRY_POINT) {
             $node = $reason['node'] ?? null;
 
-            return $node === null ? 'it references a reached entry point' : "it references entry point {$node}";
+            return match (true) {
+                $node === null => 'it references a reached entry point',
+                str_starts_with($node, 'view::') => "it names {$node}, which the change reaches",
+                default => "it references entry point {$node}",
+            };
         }
 
         if ($reason['axis'] === SelectionProvenance::AXIS_METHOD_CALL) {

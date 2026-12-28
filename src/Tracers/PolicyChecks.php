@@ -138,16 +138,8 @@ final class PolicyChecks
     /** @return list<string> */
     private static function middlewareOf(RoutingRoute $route): array
     {
-        // Laravel builds a controller to ask it for its middleware, and a constructor can do anything, an
-        // `exit` too. This object answers in its place: {@see AbilityCheck} reads the constructor.
-        $copy = clone $route;
-        $copy->controller = new class {
-            /** @return array{} */
-            public function getMiddleware(): array
-            {
-                return [];
-            }
-        };
+        // {@see AbilityCheck} reads the constructor of the controller.
+        $copy = RouteMiddleware::withoutController($route);
 
         try {
             $names = $copy->gatherMiddleware();
