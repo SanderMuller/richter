@@ -205,7 +205,8 @@ final class ChangedSymbols
         SiblingReadIndex::remember(SiblingReadIndex::build(
             $changed,
             static fn (string $directory): array => SiblingReadIndex::baseDirectoryListing($mergeBase, $directory, $prefix),
-            static fn (string $file): ?string => self::baseSource($mergeBase, $file, $prefix),
+            static fn (array $files): array => BaseTreeFiles::read($mergeBase, $files, $prefix)
+                ?? array_filter(array_combine($files, array_map($baseOf, $files)), is_string(...)),
             static fn (string $file): ?string => self::headSource($head, $file, $prefix),
         ));
 

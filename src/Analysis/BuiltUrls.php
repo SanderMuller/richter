@@ -30,7 +30,7 @@ final class BuiltUrls
     private const string BUILDS_A_STRING = '/[\'"]\s*\.|\.=?\s*[\'"]|\{\$|"[^"\n]*\$\w|<<<|(?:sprintf|implode|join|url|URL::to)\s*\(/';
 
     /** A route name that is not one literal. The key of these files in {@see $files}. */
-    private const string BUILDS_A_ROUTE_NAME = '/(?:route|signedRoute)\s*\(\s*(?![\'"][^\'"$]*[\'"]\s*[,)])/i';
+    private const string BUILDS_A_ROUTE_NAME = '/route\s*\(\s*(?![\'"][^\'"$]*[\'"]\s*[,)])/i';
 
     /** @var array<string, list<string>> path segment, or {@see BUILDS_A_ROUTE_NAME} => the files that hold it and build a string */
     private array $files = [];
@@ -64,7 +64,9 @@ final class BuiltUrls
             return;
         }
 
-        preg_match_all('#(?<=[/\'"])[\w.\-]+|[\w.\-]+(?=/)#', $source, $matches);
+        // `(*SKIP)(*F)` is only for speed: without it the regex tries a run that no `/` follows again from
+        // each character.
+        preg_match_all('#(?<=[/\'"])[\w.\-]++|[\w.\-]++(?:(?=/)|(*SKIP)(*F))#', $source, $matches);
 
         // The empty segment holds every file, for a route such as `/@{user}`.
         foreach (array_unique(['', ...$matches[0]]) as $segment) {

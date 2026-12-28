@@ -414,6 +414,13 @@ final class TestSupportUsers
         }
     }
 
+    /** Two searches, because one regex with both alternatives is slower on a file that has neither. */
+    private function declaresFunctionOrIncludes(string $source): bool
+    {
+        return preg_match('/^\s*+function\s+\w+\s*\(/im', $source) === 1
+            || ((stripos($source, 'include') !== false || stripos($source, 'require') !== false) && preg_match('/\b(?:include|require)(?:_once)?\b/i', $source) === 1);
+    }
+
     /** Records what the file declares and includes, and whether it runs code on load. */
     private function readHelper(string $source, string $file): void
     {
@@ -421,7 +428,7 @@ final class TestSupportUsers
 
         // A test is parsed only for the functions it declares and the files it includes. Every other
         // file is read whole: an include of it is only safe when it runs no code of its own.
-        if ($runnable && preg_match('/^\s*function\s+\w+\s*\(|\b(?:include|require)(?:_once)?\b/im', $source) !== 1) {
+        if ($runnable && ! $this->declaresFunctionOrIncludes($source)) {
             return;
         }
 

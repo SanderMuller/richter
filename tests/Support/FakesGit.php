@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Process;
 use SanderMuller\Richter\Tests\TestCase;
 
 /**
- * `Process::fake()` with the three git calls most fakes forget answered first.
+ * `Process::fake()` with the git calls most fakes forget answered first.
  *
  * Patterns match in order, first hit wins. A `*show*` pattern for `git show` therefore also answers
  * `git rev-parse --show-prefix`, and hands file contents back as a path prefix. A fake with no
@@ -15,7 +15,8 @@ use SanderMuller\Richter\Tests\TestCase;
  * listing run against whatever repository hosts the suite. The defaults go in front: a test that
  * passes its own answer for one of them keeps that answer, in that front position.
  *
- * The listing defaults to an empty directory, which is what the lane reads a failed listing as.
+ * The listing defaults to an empty directory, which is what the lane reads a failed listing as. The
+ * batch read fails, so that each file is read with `git show`, which the tests answer.
  *
  * {@see TestCase} turns on stray-process prevention, so any other unanswered command now fails the
  * test instead of running.
@@ -31,6 +32,7 @@ trait FakesGit
             '*show-prefix*' => Process::result(),
             '*status*' => Process::result(''),
             '*ls-tree*' => Process::result(''),
+            '*cat-file*--batch*' => Process::result('', '', 1),
         ];
 
         foreach (array_keys($defaults) as $pattern) {

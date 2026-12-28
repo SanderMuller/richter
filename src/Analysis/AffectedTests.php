@@ -151,12 +151,12 @@ final class AffectedTests
         $unreadFiles = UnreadFileImpact::candidates(array_values(array_diff($outOfScope, $inertDependencyFiles)), RichterConfig::inertTestPaths());
         $sourceOf = static fn (string $file): ?string => is_file(base_path($file)) ? (string) file_get_contents(base_path($file)) : null;
 
-        // Neither the graph nor the test index is built unless an unread file or a changed test
-        // needs one: a docs-only diff must stay as cheap as it was.
+        // Both are lazy: a docs-only diff must stay as cheap as it was.
         $graphOnce = self::once(static fn (): CodeGraph => $graphs->graph(fresh: $fresh));
+        $testsOnce = self::once(static fn (): TestReferenceIndex => TestReferenceIndex::fromTests(base_path('tests'), base_path()));
         $unread = $unreadFiles === [] && $changedTests === [] ? UnreadFileImpact::none() : UnreadFileImpact::assess(
             $unreadFiles,
-            self::once(static fn (): TestReferenceIndex => TestReferenceIndex::fromTests(base_path('tests'), base_path())),
+            $testsOnce,
             $graphOnce,
             $sourceOf,
             base_path(),
@@ -168,9 +168,8 @@ final class AffectedTests
         );
 
         // One of each index for the selection and the explanation: both read the same tests.
-        $selectionTestsOnce = self::once(static fn (): TestReferenceIndex => TestReferenceIndex::forProject($graphOnce()));
         $frontendTestsOnce = self::once(self::configuredFrontendTestIndex(...));
-        $unread = WithheldReaders::added($unread, $explainWithheld, $graphOnce, $head, $selectionTestsOnce, $frontendTestsOnce);
+        $unread = WithheldReaders::added($unread, $explainWithheld, $graphOnce, $head, $testsOnce, $frontendTestsOnce);
 
         if ($changed === [] && $unread['readers'] === []) {
             // The exclusion applies here too: a diff that edits ONLY a Dusk test never reaches
@@ -202,7 +201,9 @@ final class AffectedTests
         // One index for the selection and, under `$fullAnalysis` on the working tree, the analysis, so
         // one report gives one answer to "is this surface proven". Under a named head the selection
         // still reads it: those are the tests that will run.
-        $selectionTests = $selectionTestsOnce();
+        $selectionTests = $testsOnce();
+        $selectionTests->useGraph($graph);
+
         $testsUsed = $fullAnalysis && RichterConfig::analysesWorkingTree($head) ? $selectionTests : null;
         // Parity lanes off: they only produce findings, which the selection never reads —
         // and the consumer lane would otherwise pay a whole frontend-tree scan on a CI

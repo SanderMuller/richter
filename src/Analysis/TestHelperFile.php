@@ -166,7 +166,8 @@ final class TestHelperFile
         $calls = [];
         $strings = [];
 
-        preg_match_all('/(?<!->)(?<!::)(?<![\w$\\\\])(?:[\w\\\\]+\\\\)?(\w+)\s*\(|[\'"](?:[\w\\\\]+\\\\)?(\w+)[\'"]/', $source, $words, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
+        // The two parts with `(*SKIP)(*F)` are only for speed: a name that cannot match is skipped as a whole.
+        preg_match_all('/[\w\\\\]++(?!\s*+\()(*SKIP)(*F)|(?<!->)(?<!::)(?<![\w$\\\\])(?:[\w\\\\]+\\\\)?(\w+)\s*\(|[\w\\\\]++(*SKIP)(*F)|[\'"](?:[\w\\\\]+\\\\)?(\w+)[\'"]/', $source, $words, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
 
         foreach ($words as [, $call, $string]) {
             if ($call !== null) {

@@ -64,7 +64,7 @@ final class SiblingReadParityTest extends TestCase
         return SiblingReadIndex::build(
             [$changed],
             static fn (string $directory): array => $directoryListing,
-            static fn (string $file): ?string => $baseFiles[$file] ?? null,
+            static fn (array $files): array => array_intersect_key($baseFiles, array_flip($files)),
             static fn (string $file): ?string => $headFiles[$file] ?? null,
         );
     }
@@ -274,7 +274,7 @@ final class SiblingReadParityTest extends TestCase
         $index = SiblingReadIndex::build(
             [$changed, $model],
             static fn (string $directory): array => [],
-            static fn (string $file): ?string => ['app/Models/Order.php' => self::MODEL][$file] ?? null,
+            static fn (array $files): array => array_intersect_key(['app/Models/Order.php' => self::MODEL], array_flip($files)),
             static fn (string $file): ?string => ['app/Models/Order.php' => self::MODEL][$file] ?? null,
         );
 

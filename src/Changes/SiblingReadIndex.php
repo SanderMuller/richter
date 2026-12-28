@@ -12,7 +12,7 @@ use SanderMuller\Richter\Support\GitProjectPaths;
  * reachable and carried to the analyzer, which cannot reach them.
  *
  * `ImpactAnalyzer` receives a graph and already-classified changes; it holds no ref and no source.
- * Every base-tree read and all merge-base knowledge lives in {@see ChangedSymbols}, so the evidence
+ * {@see ChangedSymbols} holds the merge base and starts every base-tree read, so the evidence
  * index and the nullability index are built there and the checker consumes them without touching a
  * file.
  *
@@ -64,10 +64,11 @@ final class SiblingReadIndex
     /**
      * @param  list<ChangedFileSymbols>  $changed
      * @param  Closure(string): list<string>  $listBaseDirectory  base-tree file paths in one directory
-     * @param  Closure(string): (string|null)  $baseSource
+     * @param  Closure(list<string>): array<string, string>  $baseSources  the base-tree sources by path; an absent
+     *   or unreadable file is left out: silence, never a guess
      * @param  Closure(string): (string|null)  $headSource
      */
-    public static function build(array $changed, Closure $listBaseDirectory, Closure $baseSource, Closure $headSource): self
+    public static function build(array $changed, Closure $listBaseDirectory, Closure $baseSources, Closure $headSource): self
     {
         $changedPaths = [];
         $receivers = [];
@@ -83,13 +84,7 @@ final class SiblingReadIndex
         $evidencePaths = self::evidencePaths($changedPaths, $receivers, $listBaseDirectory);
         $evidence = [];
 
-        foreach (array_keys($evidencePaths) as $path) {
-            $source = $baseSource($path);
-
-            if ($source === null) {
-                continue;       // absent from the base tree, or unreadable: silence, never a guess
-            }
-
+        foreach ($baseSources(array_keys($evidencePaths)) as $source) {
             foreach (SiblingReads::in($source) as $key => $byStyle) {
                 foreach ($byStyle as $style => $sites) {
                     $evidence[$key][$style] = array_merge($evidence[$key][$style] ?? [], $sites);
