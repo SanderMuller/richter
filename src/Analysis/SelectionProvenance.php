@@ -123,10 +123,11 @@ final class SelectionProvenance
     }
 
     /**
-     * @param  'support'|'factory'|'config'|'seeder'|'path'|'class'|'attribute'  $via  how the changed file reaches the
+     * @param  'support'|'factory'|'config'|'seeder'|'path'|'class'|'attribute'|'interface'  $via  how the changed file reaches the
      *   test: the test uses the support class or calls the helper functions it declares, imports the
      *   model or the factory class, names the config key, the seeder or the path, names the changed
-     *   wire-only class or runs its type generator, or runs the tool that reads a changed attribute
+     *   wire-only class or runs its type generator, runs the tool that reads a changed attribute, or
+     *   names an interface that the changed class gained
      */
     public function reachedFromUnreadFile(string $test, string $file, string $via): void
     {

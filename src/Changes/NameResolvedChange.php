@@ -5,10 +5,13 @@ namespace SanderMuller\Richter\Changes;
 use Closure;
 use PhpParser\Node;
 use PhpParser\Node\AttributeGroup;
+use PhpParser\Node\Name;
 use PhpParser\Node\Stmt;
+use PhpParser\Node\Stmt\Class_;
 use PhpParser\Node\Stmt\ClassConst;
 use PhpParser\Node\Stmt\ClassLike;
 use PhpParser\Node\Stmt\ClassMethod;
+use PhpParser\Node\Stmt\Enum_;
 use PhpParser\Node\Stmt\EnumCase;
 use PhpParser\Node\Stmt\GroupUse;
 use PhpParser\Node\Stmt\Namespace_;
@@ -206,6 +209,62 @@ final class NameResolvedChange
      */
     private static function units(string $src, array $toolingAttributes): ?array
     {
+        $ast = self::resolved($src, $toolingAttributes);
+
+        if ($ast === null) {
+            return null;
+        }
+
+        $printer = new Standard();
+        $classes = new NodeFinder()->findInstanceOf($ast, ClassLike::class);
+        $units = [...self::headers($classes, $printer), self::OUTSIDE => $printer->prettyPrint(self::outsideStatements($ast))];
+
+        /** @var ClassLike $class */
+        foreach ($classes as $class) {
+            foreach ($class->stmts as $stmt) {
+                foreach (self::memberUnits($stmt) as $key => $unit) {
+                    $units[$key] = ($units[$key] ?? '') . $printer->prettyPrint([$unit]);
+                    $units[self::OWNER . $key] = ($units[self::OWNER . $key] ?? '') . '|' . $class->name?->toString();
+                }
+            }
+        }
+
+        return $units;
+    }
+
+    /**
+     * The interfaces of the one named class or enum in the source, and the print of its header
+     * without them, with the code outside it. Null for any other source.
+     *
+     * @param  list<string>  $toolingAttributes  the `richter.tests.tooling_attributes` entries
+     * @return array{interfaces: list<string>, code: string}|null
+     */
+    public static function withoutInterfaces(string $src, array $toolingAttributes): ?array
+    {
+        $ast = self::resolved($src, $toolingAttributes) ?? [];
+        $named = array_values(array_filter(new NodeFinder()->findInstanceOf($ast, ClassLike::class), static fn (ClassLike $class): bool => $class->name !== null));
+        $class = $named[0] ?? null;
+
+        if (count($named) !== 1 || (! $class instanceof Class_ && ! $class instanceof Enum_)) {
+            return null;
+        }
+
+        $interfaces = array_map(static fn (Name $name): string => $name->toString(), array_values($class->implements));
+        $class->implements = [];
+        $printer = new Standard();
+
+        return ['interfaces' => $interfaces, 'code' => implode("\n", self::headers([$class], $printer)) . "\n" . $printer->prettyPrint(self::outsideStatements($ast))];
+    }
+
+    /**
+     * The statements without comments and listed attributes, and with every name resolved. Null when
+     * the source does not parse.
+     *
+     * @param  list<string>  $toolingAttributes
+     * @return array<Stmt>|null
+     */
+    private static function resolved(string $src, array $toolingAttributes): ?array
+    {
         $ast = AppFiles::parse($src);
 
         if ($ast === null) {
@@ -245,21 +304,7 @@ final class NameResolvedChange
             })->traverse($ast);
         }
 
-        $printer = new Standard();
-        $classes = new NodeFinder()->findInstanceOf($ast, ClassLike::class);
-        $units = [...self::headers($classes, $printer), self::OUTSIDE => $printer->prettyPrint(self::outsideStatements($ast))];
-
-        /** @var ClassLike $class */
-        foreach ($classes as $class) {
-            foreach ($class->stmts as $stmt) {
-                foreach (self::memberUnits($stmt) as $key => $unit) {
-                    $units[$key] = ($units[$key] ?? '') . $printer->prettyPrint([$unit]);
-                    $units[self::OWNER . $key] = ($units[self::OWNER . $key] ?? '') . '|' . $class->name?->toString();
-                }
-            }
-        }
-
-        return $units;
+        return $ast;
     }
 
     /**

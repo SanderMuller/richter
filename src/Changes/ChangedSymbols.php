@@ -357,7 +357,7 @@ final class ChangedSymbols
         $classLevelChange = $baseSrc !== null && self::hasClassLevelChange($hunk, $head, $base, $differs);
 
         if ($classLevelChange) {
-            $members = McpMetadataChange::pinnedTo($members, $headSrc, $baseSrc) ?? [...$members, self::coarseClassChange()];
+            $members = McpMetadataChange::pinnedTo($members, $headSrc, $baseSrc) ?? [...$members, self::coarseClassChange(InterfaceAddition::in($headSrc, $baseSrc, $classSource, $toolingAttributes))];
         }
 
         $members = NameResolvedChange::addTo($members, $hunk, $head, $base, $headSrc, $baseSrc, $classLevelChange, $toolingAttributes);
@@ -537,9 +537,10 @@ final class ChangedSymbols
         return $additionOnlyConfigEdit ? MemberChange::CHANGE_ADDED : MemberChange::CHANGE_MODIFIED;
     }
 
-    private static function coarseClassChange(): MemberChange
+    /** @param  list<string>  $addedInterfaces  {@see InterfaceAddition} */
+    private static function coarseClassChange(array $addedInterfaces = []): MemberChange
     {
-        return new MemberChange('', MemberChange::KIND_CLASS, MemberChange::CHANGE_MODIFIED, resolvable: false);
+        return new MemberChange('', MemberChange::KIND_CLASS, MemberChange::CHANGE_MODIFIED, resolvable: false, addedInterfaces: $addedInterfaces);
     }
 
     /**

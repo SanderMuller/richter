@@ -66,7 +66,7 @@ final class WireOnlyClasses
                 continue;
             }
 
-            $reached = self::testsReachedBy([...$named, ...$generatorTests], $tests);
+            $reached = $tests->runnableReachedBy([...$named, ...$generatorTests]);
 
             if ($reached === null) {
                 continue;
@@ -107,33 +107,6 @@ final class WireOnlyClasses
         }
 
         return $candidates;
-    }
-
-    /**
-     * The runnable tests among the files, plus the tests that use each support file among them.
-     * Null when one support file's users cannot be listed, or it has none to show: each is asked
-     * alone, so one with users cannot hide one without.
-     *
-     * @param  list<string>  $files
-     * @return list<string>|null
-     */
-    private static function testsReachedBy(array $files, TestReferenceIndex $tests): ?array
-    {
-        $files = array_values(array_unique($files));
-        $runnable = TestReferenceIndex::runnableOnly($files);
-        $reached = $runnable;
-
-        foreach (array_diff($files, $runnable) as $support) {
-            $users = $tests->runnableUsersOf([$support]);
-
-            if ($users === null || $users === []) {
-                return null;
-            }
-
-            $reached = [...$reached, ...$users];
-        }
-
-        return array_values(array_unique($reached));
     }
 
     /** Whether the source declares exactly the one class, and marks it with `#[TypeScript]`. */

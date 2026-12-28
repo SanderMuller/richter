@@ -61,6 +61,17 @@ The new version follows more of your code. See [What drifts](08-risk-levels.md#w
 
 Exit 2 means that you must run the full suite. [When the full suite runs](23-full-suite-runs.md) lists each printed reason with its fix. The most common one is a [dispatch that richter cannot follow](27-unfollowable-dispatches.md).
 
+### An added interface asks for the full suite
+
+A class that gains an app interface needs no full suite when only tests can see the interface. Richter then selects the tests that reach the class and the tests that name the interface. All of these must be true:
+
+- nothing else in the class declaration changed;
+- the interface only declares methods, extends no other interface and has no attribute;
+- outside `tests/`, code names it only in `implements`, imports and comments;
+- outside `tests/`, no code lists all interfaces of another class, as `class_implements($class)` does. A lookup of one name is fine: `in_array(Billable::class, class_implements($class))`.
+
+With `--head`, a changed class declaration always asks for the full suite.
+
 ### A brand-new file is ignored
 
 Run `git add` on it. Until then it is in no diff. See [Untracked files](23-full-suite-runs.md#untracked-files).

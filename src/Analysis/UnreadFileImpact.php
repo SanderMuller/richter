@@ -36,9 +36,10 @@ use SanderMuller\Richter\Tracers\FactoryModels;
  *
  * {@see ToolingAttributes::addTo()} also writes to `selected` for an application file that a lane
  * did read: a changed attribute that only a tool reads. `untestedAttributes` holds, for a reason of
- * its own, each such file with the entries whose globs select no test.
+ * its own, each such file with the entries whose globs select no test. {@see AddedInterfaces} writes to
+ * `selected` for a changed class that gained an interface which only tests check for.
  *
- * @phpstan-type UnreadReason array{file: string, via: 'support'|'factory'|'config'|'seeder'|'path'|'class'|'attribute'}
+ * @phpstan-type UnreadReason array{file: string, via: 'support'|'factory'|'config'|'seeder'|'path'|'class'|'attribute'|'interface'}
  * @phpstan-type UnreadBlocker array{file: string, cause: 'reader'|'provider'|'support'|'key', provider?: string}
  * @phpstan-type UnreadWithheld array{file: string, via: 'factory'|'config'|'seeder'|'path', blockers: list<UnreadBlocker>, reader?: string}
  * @phpstan-type UnreadImpact array{selected: array<string, list<UnreadReason>>, vetoed: list<string>, readers: array<string, list<UnreadReason>>, withheld?: array<string, list<UnreadWithheld>>, withheldReaders?: array<string, list<UnreadWithheld>>, droppedIncludes?: array<string, list<string>>, untestedAttributes?: array<string, list<string>>}

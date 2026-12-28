@@ -248,6 +248,8 @@ final class AffectedTests
 
         $unread = ToolingAttributes::addTo($unread, $changed, RichterConfig::toolingAttributes(), self::partitionUnrunnable($suiteRunnable, $unrunnable)['kept']);
 
+        ['changed' => $selectionChanges, 'unread' => $unread] = AddedInterfaces::settle($selectionChanges, $unread, $head, base_path(), $selectionTests);
+
         $selection = self::select(
             $selectionAnalysis,
             $selectionChanges,
@@ -705,7 +707,7 @@ final class AffectedTests
         $unresolved = array_diff(array_keys($result['coverage'], 'unresolved', strict: true), $providers);
         // A self-contained component did not lower the confidence, so it is not named.
         $unpinned = $result['lowConfidence']
-            ? array_filter(SelfContainedComponent::withoutComponents($changed, $graph), static fn (ChangedFileSymbols $file): bool => $file->needsCoarseSeed() && ! $file->isServiceProvider)
+            ? array_filter(SelfContainedComponent::withoutComponents($changed, $graph), static fn (ChangedFileSymbols $file): bool => $file->uncertainMembers() !== [] && ! $file->isServiceProvider)
             : [];
 
         $deleted = array_column(array_filter($changed, static fn (ChangedFileSymbols $file): bool => $file->isDeletedFile), 'file');
@@ -723,9 +725,9 @@ final class AffectedTests
             $reasons[] = 'changed file(s) could not be placed in the graph (UNRESOLVED): ' . self::renderCapped($unresolved);
         }
 
-        // `lowConfidence` is set from these very members, so an empty list without a deleted file
-        // or a provider does not happen in practice. The fallback keeps the veto when it does.
-        if ($members !== '' || ($result['lowConfidence'] && [...$deleted, ...$providers] === [])) {
+        // `lowConfidence` is set from these very members, so an empty list without a deleted file, a
+        // provider or a settled declaration does not happen in practice. The fallback keeps the veto when it does.
+        if ($members !== '' || ($result['lowConfidence'] && [...$deleted, ...$providers, ...AddedInterfaces::settledIn($changed)] === [])) {
             $reasons[] = 'a changed member could not be pinned to a graph node (low confidence): '
                 . ($members === '' ? 'the member could not be named' : $members);
         }
@@ -747,7 +749,7 @@ final class AffectedTests
     {
         return implode('; ', array_map(static fn (ChangedFileSymbols $file): string => sprintf('%s (%s)', $file->file, implode(', ', array_map(
             static fn (MemberChange $member): string => $member->name === '' ? 'class declaration' : "{$member->kind} {$member->name}",
-            $file->unpinnableMembers(),
+            $file->uncertainMembers(),
         ))), $files));
     }
 

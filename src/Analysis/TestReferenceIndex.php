@@ -360,6 +360,33 @@ final class TestReferenceIndex
     }
 
     /**
+     * The runnable tests among the files, plus the tests that use each support file among them.
+     * Null when one support file's users cannot be listed, or it has none to show: each is asked
+     * alone, so one with users cannot hide one without.
+     *
+     * @param  list<string>  $files
+     * @return list<string>|null
+     */
+    public function runnableReachedBy(array $files): ?array
+    {
+        $files = array_values(array_unique($files));
+        $runnable = self::runnableOnly($files);
+        $reached = $runnable;
+
+        foreach (array_diff($files, $runnable) as $support) {
+            $users = $this->runnableUsersOf([$support]);
+
+            if ($users === null || $users === []) {
+                return null;
+            }
+
+            $reached = [...$reached, ...$users];
+        }
+
+        return array_values(array_unique($reached));
+    }
+
+    /**
      * Why {@see runnableUsersOf()} gives no tests for the support files. Ask only when it gives none.
      *
      * @param  list<string>  $files

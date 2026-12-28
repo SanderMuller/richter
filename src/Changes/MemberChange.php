@@ -2,6 +2,7 @@
 
 namespace SanderMuller\Richter\Changes;
 
+use SanderMuller\Richter\Analysis\AddedInterfaces;
 use SanderMuller\Richter\Analysis\ImpactAnalyzer;
 use SanderMuller\Richter\Tracers\ConstantReferenceTracer;
 
@@ -38,6 +39,10 @@ final readonly class MemberChange
         public bool $resolvable,
         /** @var bool whether the diff removed this enum case and no code can read it now ({@see RemovedEnumCase}) */
         public bool $unread = false,
+        /** @var list<string> the app interfaces that a changed class declaration gained, when nothing else in it changed ({@see InterfaceAddition}) */
+        public array $addedInterfaces = [],
+        /** @var bool whether no application code checks for those interfaces, so the class seed is complete ({@see AddedInterfaces}) */
+        public bool $settled = false,
     ) {}
 
     public function isAdditive(): bool

@@ -2,6 +2,7 @@
 
 namespace SanderMuller\Richter\Changes;
 
+use SanderMuller\Richter\Analysis\AddedInterfaces;
 use SanderMuller\Richter\Analysis\Hazard;
 use SanderMuller\Richter\Analysis\HazardFindings;
 use SanderMuller\Richter\Analysis\Hazards\GuardArrival;
@@ -136,6 +137,17 @@ final readonly class ChangedFileSymbols
         ), $this->directSeeds);
     }
 
+    /** The same change, with the class declaration marked as settled: it only gained interfaces that no application code checks for ({@see AddedInterfaces}). */
+    public function withSettledDeclaration(): self
+    {
+        return $this->copy(array_map(
+            static fn (MemberChange $member): MemberChange => $member->addedInterfaces === []
+                ? $member
+                : new MemberChange($member->name, $member->kind, $member->change, $member->resolvable, addedInterfaces: $member->addedInterfaces, settled: true),
+            $this->members,
+        ), $this->directSeeds);
+    }
+
     /**
      * @param  list<MemberChange>  $members
      * @param  list<string>  $directSeeds
@@ -210,6 +222,16 @@ final readonly class ChangedFileSymbols
             $this->members,
             static fn (MemberChange $member): bool => ! $member->isAdditive() && ! $member->resolvable,
         ));
+    }
+
+    /**
+     * The members of the coarse seed that leave the selection uncertain.
+     *
+     * @return list<MemberChange>
+     */
+    public function uncertainMembers(): array
+    {
+        return array_values(array_filter($this->unpinnableMembers(), static fn (MemberChange $member): bool => ! $member->settled));
     }
 
     public function hasOnlyAdditiveOrCosmeticChanges(): bool

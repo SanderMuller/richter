@@ -372,6 +372,7 @@ final class AffectedTestsCommand extends Command
                 'path' => "it names the path of the changed file {$file}",
                 'class' => "it names, or runs the type generator for, the changed class in {$file}, which no application code names",
                 'attribute' => "it runs the tool that reads a changed attribute in {$file} (tests.tooling_attributes)",
+                'interface' => "it checks for an interface that the changed class in {$file} now implements, and no application code does",
                 default => "it uses the changed support file {$file}",
             };
         }
