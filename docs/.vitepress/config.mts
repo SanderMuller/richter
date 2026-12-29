@@ -116,10 +116,14 @@ export default defineConfig({
             { text: 'Packagist', link: 'https://packagist.org/packages/sandermuller/richter' },
         ],
 
-        sidebar: sections.map(section => ({
-            text: section.text,
-            items: section.pages.map(page => ({ text: page.text, link: link(page.file) })),
-        })),
+        sidebar: [
+            ...sections.map(section => ({
+                text: section.text,
+                items: section.pages.map(page => ({ text: page.text, link: link(page.file) })),
+            })),
+            // Not in pages.ts: it is not part of the guide's reading order or the llms.txt index.
+            { text: 'About', items: [{ text: 'About the author', link: '/about' }] },
+        ],
 
         socialLinks: [
             { icon: 'github', link: 'https://github.com/SanderMuller/richter' },
@@ -127,6 +131,12 @@ export default defineConfig({
 
         docFooter: {
             next: false,
+        },
+
+        // VitePress shows this footer only on pages without a sidebar, so here
+        // that is the home page. AuthorCredit.vue covers the guide pages.
+        footer: {
+            message: 'Built by <a href="https://github.com/SanderMuller">Sander Muller</a>, freelance Laravel developer at <a href="https://www.scode.nl">Scode</a>.',
         },
 
         editLink: {

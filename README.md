@@ -109,6 +109,14 @@ Read the full documentation at **[sandermuller.github.io/richter](https://sander
 - [Benchmarking](https://sandermuller.github.io/richter/benchmark): scoring accuracy against replayable history
 - [Troubleshooting](https://sandermuller.github.io/richter/troubleshooting): empty reports, UNRESOLVED files, a level that reads medium everywhere, exit 2
 
+## About the author
+
+[<img src="https://www.scode.nl/open-source.png" width="420" alt="Scode: I build and launch Laravel products for a fixed price per deliverable">](https://www.scode.nl)
+
+I'm [Sander Muller](https://github.com/SanderMuller), a freelance Laravel developer from the Netherlands. At [Scode](https://www.scode.nl) I build and launch Laravel products for a fixed price per deliverable.
+
+Do you have a project in mind? [Tell me about it](https://www.scode.nl/#contact), or have a look at [my other packages](https://packagist.org/packages/sandermuller/).
+
 ## Testing
 
 ```bash
